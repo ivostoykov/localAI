@@ -1,5 +1,15 @@
 # Local AI - Changelog
 
+## [1.31.13] - 2026-11-29
+
+### Fixes
+
+- Copy now works in the Chrome sidebar for code blocks, plain text and Markdown. Code blocks show a tick on success, and the sidebar reports clipboard errors (#139).
+
+### Changes
+
+- The tool functions toggle now sits next to the thinking toggle in the ribbon (#139).
+
 ## [1.31.12] - 2026-11-28
 
 ### Changes
