@@ -1,5 +1,11 @@
 # Local AI - Changelog
 
+## [1.31.14] - 2026-11-29
+
+### Fixes
+
+- Chrome Web Store package republished with the Chrome manifest; 1.31.13 was uploaded with the Firefox manifest, so Chrome started no background worker and the toolbar icon did not open the sidebar. No code changes.
+
 ## [1.31.13] - 2026-11-29
 
 ### Fixes
