@@ -155,8 +155,6 @@ async function initRibbon() {
     shadowRoot?.getElementById('closeSidebarBtn')?.addEventListener('click', async e => await onCloseSidebarClick(e, shadowRoot), false);
     shadowRoot?.getElementById('laiAbort')?.addEventListener('click', async e => await laiAbortRequest(e), false);
 
-    shadowRoot?.getElementById('laiSessionHistoryMenu')?.querySelectorAll('img').forEach(el => laiSetImg(el));
-
     const sessionListDialog = shadowRoot?.querySelector('#sessionListContainer');
     sessionListDialog?.addEventListener('keydown', sessionListKeydown);
     sessionListDialog?.querySelector('#sessionListClose')?.addEventListener('click', () => closeSessionListDialog());

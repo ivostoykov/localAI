@@ -1001,7 +1001,9 @@ function laiShowCopyHint(e, anchor = e.target?.closest('.lai-chat-item-button'))
     if (!shadowRoot) { return; }
     const hint = shadowRoot.getElementById('laiCopyHint');
 
-    hint.style.cssText = 'right: ""; left: ""; opacity: 0; z-index: 10';
+    if (!hint) return;
+
+    hint.style.opacity = 0;
     hint.classList.remove('invisible');
 
     var hintWidth = hint.offsetWidth;
@@ -1077,6 +1079,7 @@ async function copyChatElementContent(e, type) {
         laiShowCopyHint(evt, button)
     } catch (err) {
         console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Failed to copy text: ${err.message}`, err);
+        showMessage(`Copy failed: ${err.message}`, 'error');
     }
 }
 
@@ -1135,6 +1138,7 @@ async function copyChatElementContentAsMarkdown(e, type) {
         laiShowCopyHint(e, button);
     } catch (err) {
         console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Failed to copy markdown: ${err.message}`, err);
+        showMessage(`Copy failed: ${err.message}`, 'error');
     }
 }
 
@@ -1165,7 +1169,7 @@ async function editUserInput(e, type) {
     userInputField.focus();
 }
 
-function laiSourceTextClicked(e) {
+async function laiSourceTextClicked(e) {
     const clickedSourceTitle = e.target.closest('.lai-source-title');
     if (!clickedSourceTitle) { return; }
     const thePre = clickedSourceTitle.closest('pre');
@@ -1176,12 +1180,14 @@ function laiSourceTextClicked(e) {
     const parsedEl = parser.parseFromString(theCode.textContent, 'text/html');
     const textToCopy = parsedEl.documentElement.textContent;
 
-    navigator.clipboard.writeText(textToCopy)
-        .then(() => {
-            clickedSourceTitle.classList.toggle('copied');
-            setTimeout(() => clickedSourceTitle.classList.toggle('copied'), 3000);
-        })
-        .catch(err => console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Failed to copy text: ${err.message}`, err));
+    try {
+        await navigator.clipboard.writeText(textToCopy);
+        clickedSourceTitle.classList.add('copied');
+        setTimeout(() => clickedSourceTitle.classList.remove('copied'), 3000);
+    } catch (err) {
+        console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Failed to copy text: ${err.message}`, err);
+        showMessage(`Copy failed: ${err.message}`, 'error');
+    }
 }
 
 let panelViewRevision = 0;

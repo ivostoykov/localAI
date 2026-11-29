@@ -407,3 +407,25 @@ describe('content host guard wiring', () => {
         expect(deps.clearSidebarBlockedBadge).not.toHaveBeenCalled();
     });
 });
+
+describe('sidebar clipboard delegation', () => {
+    it.each([
+        ['chrome-extension://dynamic/sidebar.html', 'stable', "clipboard-write 'src' chrome-extension://stable"],
+        ['moz-extension://uuid/sidebar.html', 'localai@example.org', "clipboard-write 'src'"],
+    ])('mounts %s with the expected origin allowlist', async (src, id, allow) => {
+        const frame = {};
+        const deps = {
+            sidebarFrameTimer: undefined, sidebarFrameCanRetry: true,
+            sidebarFrame: undefined, sidebarPort: undefined, sidebarChannel: undefined,
+            sidebarReady: false,
+            document: { createElement: vi.fn(() => frame) },
+            chrome: { runtime: { id, getURL: vi.fn(() => src), sendMessage: vi.fn(async () => ({ ok: true })) } },
+        };
+        const { mountSidebarFrame } = load(functionCode('mountSidebarFrame'), ['mountSidebarFrame'])(deps);
+        const container = { append: vi.fn() };
+
+        await mountSidebarFrame(container, false);
+
+        expect(container.append).toHaveBeenCalledWith(expect.objectContaining({ src, allow }));
+    });
+});

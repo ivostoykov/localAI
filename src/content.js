@@ -909,8 +909,11 @@ async function mountSidebarFrame(container, retry = true) {
   }
   const frame = document.createElement('iframe');
   frame.title = 'Local AI';
-  frame.allow = 'clipboard-write';
   frame.src = chrome.runtime.getURL('sidebar.html');
+  // Chrome's dynamic resource URL commits on the stable extension origin.
+  frame.allow = frame.src.startsWith('chrome-extension://')
+    ? `clipboard-write 'src' chrome-extension://${chrome.runtime.id}`
+    : "clipboard-write 'src'";
   sidebarFrame = frame;
   container.append(frame);
   if (retry) {

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { JSDOM } from 'jsdom';
 import fs from 'fs';
 import path from 'path';
@@ -151,5 +151,49 @@ describe('solomd2html fence closing rules (#75)', () => {
         expect(root.querySelector('.code-block code').textContent).toBe('const a = 1');
         expect(root.querySelectorAll('p')).toHaveLength(2);
         expect(root.querySelector('p').textContent).toBe('text before');
+    });
+});
+
+describe.each([true, false])('fenced code copy with streamReply=%s', streamReply => {
+    it.each([true, false])('reports the clipboard result and resets (success=%s)', async success => {
+        const dom = new JSDOM('<div id="root"></div>');
+        const writeText = vi.fn();
+        const error = new Error('Clipboard denied');
+        if (success) writeText.mockResolvedValue();
+        else writeText.mockRejectedValue(error);
+        Object.defineProperty(dom.window.navigator, 'clipboard', { value: { writeText } });
+        const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const showMessage = vi.fn();
+        vi.stubGlobal('showMessage', showMessage);
+        vi.stubGlobal('requestAnimationFrame', callback => callback());
+
+        try {
+            const root = dom.window.document.getElementById('root');
+            await loadParser(dom.window)('```js\nconst x = 1;\n```', root, { streamReply });
+            vi.useFakeTimers();
+
+            const button = root.querySelector('.code-copy-btn');
+            button.click();
+            await Promise.resolve();
+
+            expect(writeText).toHaveBeenCalledExactlyOnceWith('const x = 1;');
+            expect(button.textContent).toBe(success ? '✅' : '❌');
+            expect(button.title).toBe(success ? 'Copied' : 'Copy failed');
+            if (success) {
+                expect(log).not.toHaveBeenCalled();
+                expect(showMessage).not.toHaveBeenCalled();
+            } else {
+                expect(log).toHaveBeenCalledWith(expect.stringContaining('Failed to copy code'), error);
+                expect(showMessage).toHaveBeenCalledWith('Copy failed: Clipboard denied', 'error');
+            }
+            vi.advanceTimersByTime(1500);
+            expect(button.textContent).toBe('📋');
+            expect(button.title).toBe('Copy');
+        } finally {
+            vi.useRealTimers();
+            vi.unstubAllGlobals();
+            log.mockRestore();
+            dom.window.close();
+        }
     });
 });
