@@ -199,3 +199,14 @@ return recycleActiveSession;`
         expect(clearChatHistoryUI.mock.invocationCallOrder[0]).toBeLessThan(createNewSessionClicked.mock.invocationCallOrder[0]);
     });
 });
+
+it('places the tool functions toggle immediately after thinking in the ribbon', () => {
+    const dom = new JSDOM(sidebarHtml);
+    try {
+        const section = dom.window.document.getElementById('laiSessionHistoryMenu');
+        expect(section.querySelector('#modelThinking + #toolFunctions')).not.toBeNull();
+        expect(section.classList.contains('center')).toBe(false);
+    } finally {
+        dom.window.close();
+    }
+});

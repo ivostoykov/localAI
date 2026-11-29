@@ -54,7 +54,7 @@ global.chrome = {
 const isMessagePersistableCode = utilsCode.match(/function isMessagePersistable\([\s\S]*?\n}\n/)[0];
 
 // Extract the functions we want to test
-const laiMainExports = '; return { laiExtractDataFromResponse, composeStreamingPreviewText, appendStreamChunkToRecipient, resetStreamTracking, clearStreamingRecipient, finaliseStreamRecipient, messageProcessor, setActiveStreamRequestId: value => activeStreamRequestId = value, getActiveStreamRequestId: () => activeStreamRequestId, setActiveStreamSeq: value => activeStreamSeq = value, getActiveStreamSeq: () => activeStreamSeq, isMessagePersistable, setMarkdownSource, getMarkdownSource, copyChatElementContent, copyChatElementContentAsMarkdown, addInputCardToUIChatHistory, laiShowCopyHint, restoreTabSessionFromBackground, laiAbortRequest, laiSwapSidebarWithButton, openSidebarPanelIfClosed, reportTabBinding, fetchTabStartupState, acknowledgeTabRequestSnapshot, getStreamResyncInFlight: () => streamResyncInFlight, checkCommandHandler, getSelectionText, showAttachment, userInputFocused, userInputBlurred };';
+const laiMainExports = '; return { laiExtractDataFromResponse, composeStreamingPreviewText, appendStreamChunkToRecipient, resetStreamTracking, clearStreamingRecipient, finaliseStreamRecipient, messageProcessor, setActiveStreamRequestId: value => activeStreamRequestId = value, getActiveStreamRequestId: () => activeStreamRequestId, setActiveStreamSeq: value => activeStreamSeq = value, getActiveStreamSeq: () => activeStreamSeq, isMessagePersistable, setMarkdownSource, getMarkdownSource, copyChatElementContent, copyChatElementContentAsMarkdown, laiSourceTextClicked, addInputCardToUIChatHistory, laiShowCopyHint, restoreTabSessionFromBackground, laiAbortRequest, laiSwapSidebarWithButton, openSidebarPanelIfClosed, reportTabBinding, fetchTabStartupState, acknowledgeTabRequestSnapshot, getStreamResyncInFlight: () => streamResyncInFlight, checkCommandHandler, getSelectionText, showAttachment, userInputFocused, userInputBlurred };';
 const frameCode = fs.readFileSync('src/sidebar-frame.js', 'utf8');
 const viewCode = frameCode.slice(frameCode.indexOf('async function applySidebarState'), frameCode.indexOf('function showSidebarConnectionFailure'));
 const executeLaiMainCode = new Function('document', 'window', 'manifest', 'chrome', 'getLineNumber', 'isMessagePersistable',
@@ -62,6 +62,7 @@ const executeLaiMainCode = new Function('document', 'window', 'manifest', 'chrom
 );
 
 let laiExtractDataFromResponse, composeStreamingPreviewText, appendStreamChunkToRecipient, resetStreamTracking, clearStreamingRecipient, finaliseStreamRecipient, messageProcessor, setActiveStreamRequestId, getActiveStreamRequestId, isMessagePersistable;
+let laiSourceTextClicked;
 let setMarkdownSource, getMarkdownSource, copyChatElementContent, copyChatElementContentAsMarkdown, addInputCardToUIChatHistory, laiShowCopyHint;
 
 describe('lai-main.js', () => {
@@ -96,6 +97,7 @@ describe('lai-main.js', () => {
         getMarkdownSource = exports.getMarkdownSource;
         copyChatElementContent = exports.copyChatElementContent;
         copyChatElementContentAsMarkdown = exports.copyChatElementContentAsMarkdown;
+        laiSourceTextClicked = exports.laiSourceTextClicked;
         addInputCardToUIChatHistory = exports.addInputCardToUIChatHistory;
         laiShowCopyHint = exports.laiShowCopyHint;
     });
@@ -896,6 +898,24 @@ Third line of thinking`;
             Object.defineProperty(element, 'innerText', { get: () => visibleText(element), configurable: true });
         });
 
+        it.each(['text', 'markdown', 'source'])('reports a rejected %s copy', async kind => {
+            const error = new Error('Clipboard denied');
+            writeText.mockRejectedValue(error);
+            const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                element.innerHTML = '<pre><span class="lai-source-title">Source</span>Answer</pre>';
+                setMarkdownSource(element, '**Answer**');
+                if (kind === 'text') await copyChatElementContent(event, 'ai');
+                if (kind === 'markdown') await copyChatElementContentAsMarkdown(event, 'ai');
+                if (kind === 'source') await laiSourceTextClicked({ target: element.querySelector('.lai-source-title') });
+                expect(writeText).toHaveBeenCalledTimes(1);
+                expect(log).toHaveBeenCalledWith(expect.stringContaining('Failed to copy'), error);
+                expect(global.showMessage).toHaveBeenCalledWith('Copy failed: Clipboard denied', 'error');
+            } finally {
+                log.mockRestore();
+            }
+        });
+
         it.each([true, false])('excludes reasoning with open=%s and restores all inline displays', async open => {
             element.innerHTML = `<details class="think-block" ${open ? 'open' : ''}><summary>Thought</summary>Secret</details><p>Answer</p><details class="think-block" style="display: block !important"><summary>Thought</summary>More reasoning</details>`;
             const blocks = [...element.querySelectorAll('.think-block')];
@@ -1081,6 +1101,23 @@ Third line of thinking`;
             await Promise.resolve();
 
             expect(writeText.mock.calls).toEqual([['AI reply'], ['**AI reply**']]);
+        });
+
+        it('shows and hides the copy hint in the sidebar document', () => {
+            vi.useFakeTimers();
+            try {
+                const hint = document.getElementById('laiCopyHint');
+                hint.classList.add('invisible');
+                laiShowCopyHint({ clientX: 45, clientY: 60 }, null);
+
+                vi.advanceTimersByTime(10);
+                expect(hint.classList.contains('invisible')).toBe(false);
+                expect(hint.style.opacity).toBe('1');
+                vi.advanceTimersByTime(2490);
+                expect(hint.classList.contains('invisible')).toBe(true);
+            } finally {
+                vi.useRealTimers();
+            }
         });
 
         it('positions the copy hint from the button for keyboard activation', () => {

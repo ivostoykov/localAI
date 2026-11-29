@@ -238,12 +238,7 @@ async function parseAndRender(markdownText, rootEl, options = {}) {
             btn.className = 'code-copy-btn';
             btn.textContent = '📋';
             btn.title = 'Copy';
-            btn.addEventListener('click', () => {
-                navigator.clipboard.writeText(code.textContent).then(() => {
-                    btn.textContent = '✅';
-                    setTimeout(() => btn.textContent = '📋', 1500);
-                });
-            });
+            if (!config.streamReply) attachCopyHandler(btn);
 
             ribbon.appendChild(btn);
         }
@@ -532,18 +527,32 @@ async function parseAndRender(markdownText, rootEl, options = {}) {
         return currentType !== newType;
     }
 
-    function attachCopyHandler(el) {
-        if (el.classList.contains('code-copy-btn') && !el.dataset.bound) {
-            el.dataset.bound = '1';
-            el.addEventListener('click', () => {
-                const code = el.closest('.code-block')?.querySelector('code')?.textContent;
-                if (!code) return;
-                navigator.clipboard.writeText(code).then(() => {
-                    el.textContent = '✅';
-                    setTimeout(() => el.textContent = '📋', 1500);
-                });
-            });
-        }
+    function attachCopyHandler(button) {
+        if (!button.classList.contains('code-copy-btn')) return;
+
+        let resetTimer;
+        button.addEventListener('click', async () => {
+            const code = button.closest('.code-block')?.querySelector('code');
+            if (!code) return;
+
+            try {
+                await navigator.clipboard.writeText(code.textContent);
+                button.textContent = '✅';
+                button.title = 'Copied';
+            } catch (error) {
+                console.error('[solomd2html] Failed to copy code', error);
+                button.textContent = '❌';
+                button.title = 'Copy failed';
+                if (typeof showMessage === 'function') {
+                    showMessage(`Copy failed: ${error.message}`, 'error');
+                }
+            }
+            clearTimeout(resetTimer);
+            resetTimer = setTimeout(() => {
+                button.textContent = '📋';
+                button.title = 'Copy';
+            }, 1500);
+        });
     }
 
     function _getLineNumber() {
