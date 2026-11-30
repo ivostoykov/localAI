@@ -211,11 +211,28 @@ async function onCloseSidebarClick(e, shadowRoot) {
 
 async function recycleActiveSession(e, shadowRoot) {
     if (!shadowRoot) { shadowRoot = getShadowRoot(); }
-    await deleteActiveSession();
+    if (!shadowRoot) {
+        console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - recycleActiveSession: extension DOM not found.`);
+        showMessage('The session controls are not available.', 'error');
+        return false;
+    }
+    const storedSession = await getStoredSession();
+    if (!storedSession) {
+        console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - recycleActiveSession: no stored session to delete.`);
+        showMessage('No session to delete.', 'error');
+        return false;
+    }
+    const deleted = await deleteActiveSession();
+    if (!deleted) {
+        console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - recycleActiveSession: stored session ${storedSession.id} could not be deleted.`, { sessionId: storedSession.id });
+        showMessage('Failed to delete the session.', 'error');
+        return false;
+    }
     await reportTabBinding({ sessionId: null });
     showMessage("Active session deleted.", "success");
     clearChatHistoryUI();
     await createNewSessionClicked(e, shadowRoot);
+    return true;
 }
 
 async function recycleAllSessions(e, shadowRoot) {
@@ -329,12 +346,17 @@ function laiShowSuggestions(trigger) {
         }
     } else {
         const filter = (trigger.filter ?? '').toLowerCase();
+        const predefinedCount = userPredefinedCmd.length;
         const allCmds = [...userPredefinedCmd, ...aiUserCommands];
         items = allCmds
-            .filter(cmd => cmd.commandName.toLowerCase().startsWith(filter))
-            .map(cmd => ({
+            .map((cmd, index) => ({
+                cmd,
+                shadowed: index >= predefinedCount ? getShadowedCommandSuffix(cmd.commandName) : ''
+            }))
+            .filter(({ cmd }) => cmd.commandName.toLowerCase().startsWith(filter))
+            .map(({ cmd, shadowed }) => ({
                 label: `/${cmd.commandName}`,
-                description: cmd.commandDescription ?? '',
+                description: `${cmd.commandDescription ?? ''}${shadowed}`,
                 suffix: cmd.commandName.substring(filter.length)
             }));
     }
@@ -1161,8 +1183,8 @@ async function editUserInput(e, type) {
             await setActiveSession(currentSession);
             await reportTabBinding({ sessionId: currentSession.id });
         } else {
-            await deleteActiveSession();
-            await reportTabBinding({ sessionId: null });
+            const deleted = await deleteActiveSession();
+            if (deleted) { await reportTabBinding({ sessionId: null }); }
         }
     }
 
@@ -2163,10 +2185,65 @@ function getRegExpMatches(regex, userInput) {
     return matches;
 }
 
+function parseSessionSystemCommand(value) {
+    const trimmed = (value ?? '').trim();
+    const exact = trimmed.match(/^\/(new|delete)$/i);
+    if (exact) { return { command: exact[1].toLowerCase(), hasArguments: false }; }
+    const withArguments = trimmed.match(/^\/(new|delete)\s+/i);
+    if (withArguments) { return { command: withArguments[1].toLowerCase(), hasArguments: true }; }
+    return null;
+}
+
+async function abortStreamingForSessionCommand() {
+    const requestId = activeStreamRequestId;
+    if (!requestId) { return; }
+    console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Aborting the streaming reply before a session command.`, { requestId });
+    await laiAbortRequest();
+    const deadline = Date.now() + 10000;
+    while (activeStreamRequestId === requestId && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    if (activeStreamRequestId === requestId) {
+        console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - The stream did not settle after abort; continuing with the session command.`, { requestId });
+    }
+}
+
+async function runSessionSystemCommand(command, userInput) {
+    const shadowRoot = getShadowRoot();
+    if (!shadowRoot) {
+        console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - /${command}: extension DOM not found.`);
+        showMessage('The session controls are not available.', 'error');
+        return;
+    }
+    userInput.value = '';
+    laiHideSuggestions();
+    await abortStreamingForSessionCommand();
+    if (command === 'delete') {
+        const deletedSessionId = laiActiveSessionId;
+        const deleted = await recycleActiveSession(null, shadowRoot);
+        if (deleted) {
+            console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Deleted session ${deletedSessionId} via /delete.`, { sessionId: deletedSessionId });
+        }
+        return;
+    }
+    await createNewSessionClicked(null, shadowRoot);
+}
+
 async function checkCommandHandler(userInput) {
     let res = false;
     // const userInput = e.target;
     if (!userInput || (userInput?.value?.trim() || '') === '') { return res; }
+
+    const sessionCommand = parseSessionSystemCommand(userInput.value);
+    if (sessionCommand) {
+        if (sessionCommand.hasArguments) {
+            console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - /${sessionCommand.command} takes no arguments; the prompt was left unsent.`, { value: userInput.value });
+            showMessage(`/${sessionCommand.command} takes no arguments. Send /${sessionCommand.command} on its own.`, 'info');
+            return true;
+        }
+        await runSessionSystemCommand(sessionCommand.command, userInput);
+        return true;
+    }
 
     const matches = getRegExpMatches(/\/(\w+)(?:\((\w+)\))?[\t\n\s]?/gi, userInput);
     if (matches.length < 1) { return res; }
@@ -2384,7 +2461,7 @@ function showHelp() {
     const theSidebar = shadowRoot.querySelector('#laiSidebar');
     const template = shadowRoot.getElementById('helpTemplate').content.cloneNode(true);
     const helpPopup = template.getElementById('helpPopup');
-    const ul = template.querySelector('ul');
+    const ul = template.querySelector('#placeholderCommandList');
 
     for (const command in commandPlaceholders) {
         const li = document.createElement('li');
@@ -2398,6 +2475,29 @@ function showHelp() {
                 userInput.value = (`${userInput?.value.trim()} ${command}`).trim();
             }
         });
+    }
+
+    const systemList = template.querySelector('#systemCommandList');
+    for (const cmd of userPredefinedCmd ?? []) {
+        const li = document.createElement('li');
+        const cmdName = document.createElement('strong');
+        const label = `/${cmd.commandName}`;
+        cmdName.textContent = label;
+        li.append(cmdName, document.createTextNode(`: ${cmd.commandDescription ?? ''}`));
+        systemList.appendChild(li);
+        li.addEventListener('click', () => {
+            const userInput = shadowRoot.getElementById('laiUserInput');
+            if (userInput) { userInput.value = (`${userInput.value.trim()} ${label}`).trim(); }
+        });
+    }
+    for (const cmd of aiUserCommands ?? []) {
+        const shadowed = getShadowedCommandSuffix(cmd.commandName);
+        if (!shadowed) { continue; }
+        const li = document.createElement('li');
+        const cmdName = document.createElement('strong');
+        cmdName.textContent = `/${cmd.commandName}`;
+        li.append(cmdName, document.createTextNode(`: ${cmd.commandDescription || 'No description provided.'}${shadowed}`));
+        systemList.appendChild(li);
     }
 
     helpPopup.querySelector('.help-close-btn').addEventListener('click', (e) => { e.target.closest('div#helpPopup').remove() })

@@ -176,17 +176,17 @@ describe('session control wiring (#135)', () => {
 
     it('recycles the active session by calling the new-session function directly', async () => {
         const recycleCode = extractFunction(laiMainCode, 'recycleActiveSession');
-        const deleteActiveSession = vi.fn(async () => undefined);
+        const deleteActiveSession = vi.fn(async () => true);
         const reportTabBinding = vi.fn(async () => undefined);
         const showMessage = vi.fn();
         const clearChatHistoryUI = vi.fn();
         const createNewSessionClicked = vi.fn(async () => undefined);
         const recycleActiveSession = new Function(
             'deleteActiveSession', 'reportTabBinding', 'showMessage', 'clearChatHistoryUI', 'createNewSessionClicked',
-            'getShadowRoot', 'manifest', 'getLineNumber',
+            'getStoredSession', 'getShadowRoot', 'manifest', 'getLineNumber',
             `${recycleCode}
 return recycleActiveSession;`
-        )(deleteActiveSession, reportTabBinding, showMessage, clearChatHistoryUI, createNewSessionClicked, () => null, { name: 'Local AI helper' }, () => 'test');
+        )(deleteActiveSession, reportTabBinding, showMessage, clearChatHistoryUI, createNewSessionClicked, async () => ({ id: 'session-1' }), () => null, { name: 'Local AI helper' }, () => 'test');
         const shadowRoot = {};
 
         await recycleActiveSession({}, shadowRoot);

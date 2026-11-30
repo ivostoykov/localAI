@@ -15,6 +15,9 @@ const executeSessionsCode = new Function('chrome', 'manifest', 'getLineNumber', 
 
 let funcs;
 
+const failNextStorageWrite = () => vi.spyOn(fakeBrowser.storage.local, 'set')
+    .mockRejectedValueOnce(new Error('storage failure'));
+
 describe('sessions.js', () => {
     beforeEach(async () => {
         await fakeBrowser.storage.local.clear();
@@ -170,12 +173,42 @@ describe('sessions.js', () => {
     });
 
     describe('deleteSession', () => {
-        it('deletes session by ID', async () => {
+        it('returns true and deletes session by ID', async () => {
             const session = await funcs.createNewSession('To Delete');
-            await funcs.deleteSession(session.id);
-            const result = await fakeBrowser.storage.local.get(allSessionsStorageKey);
 
+            expect(await funcs.deleteSession(session.id)).toBe(true);
+
+            const result = await fakeBrowser.storage.local.get(allSessionsStorageKey);
             expect(result[allSessionsStorageKey] || []).toHaveLength(0);
+        });
+
+        it('returns false when the session is not stored', async () => {
+            const session = await funcs.createNewSession('Stored');
+
+            expect(await funcs.deleteSession('missing-session')).toBe(false);
+
+            const result = await fakeBrowser.storage.local.get(allSessionsStorageKey);
+            expect(result[allSessionsStorageKey][0].id).toBe(session.id);
+        });
+
+        it('returns false without an active session', async () => {
+            expect(await funcs.deleteSession()).toBe(false);
+        });
+
+        it('returns false and keeps the session when the catalogue cannot be stored', async () => {
+            const session = await funcs.createNewSession('Keep Me');
+            const stored = failNextStorageWrite();
+            let deleted;
+            try {
+                deleted = await funcs.deleteSession(session.id);
+            } finally {
+                stored.mockRestore();
+            }
+
+            expect(deleted).toBe(false);
+            const result = await fakeBrowser.storage.local.get(allSessionsStorageKey);
+            expect(result[allSessionsStorageKey].map(record => record.id)).toEqual([session.id]);
+            expect(await funcs.getActiveSessionId()).toBe(session.id);
         });
 
         it('deletes active session when no ID provided', async () => {

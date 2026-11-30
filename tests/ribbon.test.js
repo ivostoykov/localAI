@@ -100,7 +100,7 @@ describe('ribbon.js model list', () => {
         closeAllDropDownRibbonMenus = vi.fn(async () => undefined);
         swapActiveModel = vi.fn(async () => undefined);
         getAndShowModels = vi.fn(async () => undefined);
-        deleteSessionById = vi.fn(async () => undefined);
+        deleteSessionById = vi.fn(async () => true);
         updateStatusBar = vi.fn();
         resetStatusbar = vi.fn();
         recycleAllSessions = vi.fn(async () => undefined);
@@ -414,7 +414,7 @@ return { sessionHistoryClicked, popSessionList, sessionListBlockClicked, loadSes
         ownSessionId = null;
         fetchOpenSessions = vi.fn(async () => ({ openSessionIds, ownSessionId }));
         restoreHistorySessionClicked = vi.fn(async () => undefined);
-        deleteSessionById = vi.fn(async () => undefined);
+        deleteSessionById = vi.fn(async () => true);
         recycleAllSessions = vi.fn(async () => undefined);
         getActiveSessionId = vi.fn(async () => 'session-current');
         reportTabBinding = vi.fn(async () => undefined);
@@ -588,6 +588,18 @@ return { sessionHistoryClicked, popSessionList, sessionListBlockClicked, loadSes
         expect(reportTabBinding).toHaveBeenCalledWith({ sessionId: null });
         expect(rows().map(row => row.dataset.sessionId)).toEqual(['session-2']);
         expect(dialog().classList.contains('invisible')).toBe(false);
+    });
+
+    it('keeps the row and reports an error when the delete fails', async () => {
+        sessions = [{ id: 'session-1', title: 'Keep' }];
+        deleteSessionById.mockResolvedValueOnce(false);
+        await openDialog();
+
+        await exports.sessionListBlockClicked(clickEvent(rowAction(rows()[0], 'delete'), rows()[0]));
+
+        expect(rows()).toHaveLength(1);
+        expect(showMessage).toHaveBeenCalledWith('Failed to delete session "Keep".', 'error');
+        expect(reportTabBinding).not.toHaveBeenCalled();
     });
 
     it('shows the empty state when the last row is deleted', async () => {

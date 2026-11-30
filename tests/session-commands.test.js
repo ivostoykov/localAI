@@ -1,0 +1,275 @@
+import { describe, it, expect, vi } from 'vitest';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const laiMainCode = fs.readFileSync(path.join(__dirname, '../src/lai-main.js'), 'utf-8');
+
+const extractFunction = (source, name) => {
+    const match = source.match(new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n}\\n`));
+    if (!match) { throw new Error(`Function ${name} not found`); }
+    return match[0];
+};
+
+const sessionCommandCode = [
+    extractFunction(laiMainCode, 'parseSessionSystemCommand'),
+    extractFunction(laiMainCode, 'abortStreamingForSessionCommand'),
+    extractFunction(laiMainCode, 'runSessionSystemCommand')
+].join('\n');
+
+function loadSessionCommands({
+    streamRequestId = null,
+    recycleActiveSession = vi.fn(async () => true),
+    createNewSessionClicked = vi.fn(async () => undefined),
+    laiAbortRequest = vi.fn(async () => undefined),
+    showMessage = vi.fn(),
+    shadowRoot = {},
+    sessionId = 'session-7'
+} = {}) {
+    const api = new Function(
+        'laiActiveSessionId', 'laiAbortRequest', 'recycleActiveSession', 'createNewSessionClicked',
+        'getShadowRoot', 'showMessage', 'laiHideSuggestions', 'manifest', 'getLineNumber',
+        `let activeStreamRequestId = ${JSON.stringify(streamRequestId)};
+${sessionCommandCode}
+return {
+    parseSessionSystemCommand,
+    runSessionSystemCommand,
+    getActiveStreamRequestId: () => activeStreamRequestId,
+    setActiveStreamRequestId: value => activeStreamRequestId = value
+};`
+    )(
+        sessionId, laiAbortRequest, recycleActiveSession, createNewSessionClicked,
+        () => shadowRoot, showMessage, vi.fn(), { name: 'Local AI helper' }, () => 'test:1'
+    );
+    return { api, recycleActiveSession, createNewSessionClicked, laiAbortRequest, showMessage, shadowRoot };
+}
+
+describe('/new and /delete parsing (#142)', () => {
+    const { api } = loadSessionCommands();
+
+    it.each([
+        ['/delete', 'delete', false],
+        ['/new', 'new', false],
+        ['  /DELETE \n', 'delete', false],
+        ['/New', 'new', false],
+        ['/delete now', 'delete', true],
+        ['/new idea', 'new', true],
+        ['/delete\tall', 'delete', true]
+    ])('parses %j', (value, command, hasArguments) => {
+        expect(api.parseSessionSystemCommand(value)).toEqual({ command, hasArguments });
+    });
+
+    it.each(['/news', '/delete-x', '/deleted', '/new_x', '/ delete', 'delete', '/'])(
+        'does not treat %j as a session command',
+        value => {
+            expect(api.parseSessionSystemCommand(value)).toBeNull();
+        }
+    );
+});
+
+describe('session command handling (#142)', () => {
+    const loadHandler = (runSessionSystemCommand = vi.fn(async () => undefined)) => {
+        const code = [
+            extractFunction(laiMainCode, 'parseSessionSystemCommand'),
+            extractFunction(laiMainCode, 'checkCommandHandler')
+        ].join('\n');
+        const showMessage = vi.fn();
+        const laiHideSuggestions = vi.fn();
+        const getRegExpMatches = (regex, input) => [...String(input?.value ?? '').matchAll(regex)];
+        return {
+            showMessage,
+            handler: new Function(
+                'runSessionSystemCommand', 'showMessage', 'laiHideSuggestions',
+                'manifest', 'getLineNumber', 'getShadowRoot', 'aiUserCommands', 'getRegExpMatches',
+                `${code}
+return checkCommandHandler;`
+            )(
+                runSessionSystemCommand,
+                showMessage,
+                laiHideSuggestions,
+                { name: 'Local AI helper' },
+                () => 'test:1',
+                () => ({}),
+                [],
+                getRegExpMatches
+            )
+        };
+    };
+
+    it('runs an exact /DELETE', async () => {
+        const runSessionSystemCommand = vi.fn(async () => undefined);
+        const { handler } = loadHandler(runSessionSystemCommand);
+        const userInput = { value: '/DELETE' };
+
+        expect(await handler(userInput)).toBe(true);
+
+        expect(runSessionSystemCommand).toHaveBeenCalledWith('delete', userInput);
+    });
+
+    it('runs an exact /new with surrounding whitespace', async () => {
+        const runSessionSystemCommand = vi.fn(async () => undefined);
+        const { handler } = loadHandler(runSessionSystemCommand);
+        const userInput = { value: '  /new  ' };
+
+        expect(await handler(userInput)).toBe(true);
+
+        expect(runSessionSystemCommand).toHaveBeenCalledWith('new', userInput);
+    });
+
+    it('rejects trailing text without running the command or sending the prompt', async () => {
+        const runSessionSystemCommand = vi.fn(async () => undefined);
+        const { handler, showMessage } = loadHandler(runSessionSystemCommand);
+        const userInput = { value: '/delete now' };
+
+        expect(await handler(userInput)).toBe(true);
+
+        expect(runSessionSystemCommand).not.toHaveBeenCalled();
+        expect(userInput.value).toBe('/delete now');
+        expect(showMessage).toHaveBeenCalledWith(
+            '/delete takes no arguments. Send /delete on its own.',
+            'info'
+        );
+    });
+
+    it('leaves /news to the ordinary command path', async () => {
+        const runSessionSystemCommand = vi.fn(async () => undefined);
+        const { handler, showMessage } = loadHandler(runSessionSystemCommand);
+
+        expect(await handler({ value: '/news' })).toBe(false);
+
+        expect(runSessionSystemCommand).not.toHaveBeenCalled();
+        expect(showMessage).not.toHaveBeenCalled();
+    });
+});
+
+describe('session command execution (#142)', () => {
+    it('aborts a streaming reply and waits for it to settle before deleting', async () => {
+        let setStreamRequestId;
+        const observed = [];
+        const laiAbortRequest = vi.fn(async () => {
+            setTimeout(() => setStreamRequestId(null), 5);
+        });
+        const built = loadSessionCommands({
+            streamRequestId: 'request-1',
+            laiAbortRequest,
+            recycleActiveSession: vi.fn(async () => {
+                observed.push(built.api.getActiveStreamRequestId());
+                return true;
+            })
+        });
+        setStreamRequestId = built.api.setActiveStreamRequestId;
+
+        await built.api.runSessionSystemCommand('delete', { value: '/delete' });
+
+        expect(laiAbortRequest).toHaveBeenCalledOnce();
+        expect(observed).toEqual([null]);
+        expect(built.recycleActiveSession).toHaveBeenCalledOnce();
+    });
+
+    it('aborts a streaming reply before starting a new session', async () => {
+        let setStreamRequestId;
+        const observed = [];
+        const built = loadSessionCommands({
+            streamRequestId: 'request-2',
+            laiAbortRequest: vi.fn(async () => {
+                setTimeout(() => setStreamRequestId(null), 5);
+            }),
+            createNewSessionClicked: vi.fn(async () => {
+                observed.push(built.api.getActiveStreamRequestId());
+            })
+        });
+        setStreamRequestId = built.api.setActiveStreamRequestId;
+
+        await built.api.runSessionSystemCommand('new', { value: '/new' });
+
+        expect(observed).toEqual([null]);
+    });
+
+    it('does not abort when no reply is streaming', async () => {
+        const built = loadSessionCommands();
+
+        await built.api.runSessionSystemCommand('new', { value: '/new' });
+
+        expect(built.laiAbortRequest).not.toHaveBeenCalled();
+        expect(built.createNewSessionClicked).toHaveBeenCalledWith(null, built.shadowRoot);
+    });
+
+    it('logs the deleted session id only when /delete succeeded', async () => {
+        const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+        try {
+            const built = loadSessionCommands();
+            await built.api.runSessionSystemCommand('delete', { value: '/delete' });
+            expect(debug.mock.calls.some(call => String(call[0]).includes('session-7'))).toBe(true);
+
+            debug.mockClear();
+            const failing = loadSessionCommands({ recycleActiveSession: vi.fn(async () => false) });
+            await failing.api.runSessionSystemCommand('delete', { value: '/delete' });
+            expect(debug.mock.calls.some(call => String(call[0]).includes('session-7'))).toBe(false);
+        } finally {
+            debug.mockRestore();
+        }
+    });
+
+    it('leaves the prompt area alone when the extension DOM is missing', async () => {
+        const built = loadSessionCommands({ shadowRoot: null });
+        const userInput = { value: '/delete' };
+
+        await built.api.runSessionSystemCommand('delete', userInput);
+
+        expect(userInput.value).toBe('/delete');
+        expect(built.recycleActiveSession).not.toHaveBeenCalled();
+        expect(built.showMessage).toHaveBeenCalledWith('The session controls are not available.', 'error');
+    });
+});
+
+describe('recycleActiveSession deletion guard (#142)', () => {
+    const loadRecycle = ({ storedSession = { id: 'session-1' }, deleteActiveSession = vi.fn(async () => true) } = {}) => {
+        const deps = {
+            reportTabBinding: vi.fn(async () => undefined),
+            showMessage: vi.fn(),
+            clearChatHistoryUI: vi.fn(),
+            createNewSessionClicked: vi.fn(async () => undefined),
+            getStoredSession: vi.fn(async () => storedSession)
+        };
+        const recycle = new Function(
+            'deleteActiveSession', 'reportTabBinding', 'showMessage', 'clearChatHistoryUI', 'createNewSessionClicked',
+            'getStoredSession', 'getShadowRoot', 'manifest', 'getLineNumber',
+            `${extractFunction(laiMainCode, 'recycleActiveSession')}
+return recycleActiveSession;`
+        )(deleteActiveSession, deps.reportTabBinding, deps.showMessage, deps.clearChatHistoryUI,
+            deps.createNewSessionClicked, deps.getStoredSession, () => ({}),
+            { name: 'Local AI helper' }, () => 'test:1');
+        return { recycle, ...deps, deleteActiveSession };
+    };
+
+    it('shows the guard and changes nothing when there is no stored session', async () => {
+        const built = loadRecycle({ storedSession: null });
+
+        expect(await built.recycle({}, {})).toBe(false);
+
+        expect(built.deleteActiveSession).not.toHaveBeenCalled();
+        expect(built.showMessage).toHaveBeenCalledWith('No session to delete.', 'error');
+        expect(built.reportTabBinding).not.toHaveBeenCalled();
+        expect(built.clearChatHistoryUI).not.toHaveBeenCalled();
+        expect(built.createNewSessionClicked).not.toHaveBeenCalled();
+    });
+
+    it('surfaces a failed deletion and leaves the panel alone', async () => {
+        const built = loadRecycle({ deleteActiveSession: vi.fn(async () => false) });
+
+        expect(await built.recycle({}, {})).toBe(false);
+
+        expect(built.showMessage).toHaveBeenCalledWith('Failed to delete the session.', 'error');
+        expect(built.clearChatHistoryUI).not.toHaveBeenCalled();
+        expect(built.createNewSessionClicked).not.toHaveBeenCalled();
+    });
+
+    it('reports success and returns true when the session was deleted', async () => {
+        const built = loadRecycle();
+
+        expect(await built.recycle({}, {})).toBe(true);
+        expect(built.clearChatHistoryUI).toHaveBeenCalledOnce();
+        expect(built.createNewSessionClicked).toHaveBeenCalledOnce();
+    });
+});

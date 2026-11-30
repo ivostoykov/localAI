@@ -111,6 +111,8 @@ The active session's title sits at the bottom centre of the ribbon, between `+` 
 
 The `♻` button deletes the current session after an inline `Delete? ✓ ✗` confirmation: `✓` deletes it and starts a new session, while `✗`, `Escape` or a click elsewhere cancels. Until the session has a stored record the `♻` button is dimmed with the tooltip `No session to delete`. A long title is shortened with an ellipsis and the full title is available in its tooltip; until the session has a stored title it reads `New session`. The three controls are buttons reachable with `Tab`.
 
+The same two actions are available from the keyboard: send `/new` to start a new session (the current one stays saved), or `/delete` to delete the current session and start a new one. `/delete` skips the inline confirmation. Both commands must be the whole prompt, so `/delete now` is not executed and the text is left in the prompt area. A streaming reply is aborted first.
+
 <img src="src/img/think.svg" height="30" alt="Think"/> - Toggle thinking. When the model [is changed](#changing-ollama-model) the thinking status is adjusted with the model capability.
 
 <img src="media/temperature.svg" height="30" alt="Modifiers"/> - Show some of the model's [modifiers](#modifiers).
@@ -270,7 +272,9 @@ To list all available commands type `/list` and press `Enter`.
 
 On the top of the list there are two buttons: `Close` (<img src="src/img/remove-all.svg" height="26" alt="Close"/>) on the right and `New` (<img src="src/img/new.svg" height="26" alt="New"/>) on the left. Custom commands could be imported (<img src="src/img/import.svg" height="26" alt="Close"/>) and exported (<img src="src/img/export.svg" height="26" alt="Close"/>) from here.
 
-Following are a few predefined commands which connot be changed, with their descriptions: `/add`, `/list`, `/error` and `/session` (opens the [sessions dialog](#session)).
+Following are a few predefined commands which connot be changed, with their descriptions: `/add`, `/list`, `/error`, `/session` (opens the [sessions dialog](#session)), `/new` (starts a new session; the current one stays saved) and `/delete` (deletes the current session and starts a new one).
+
+A custom command whose name matches a system command is shadowed by the system command. The hint box, `/list` and `/help` mark it as `(shadowed by system command)`.
 
 The rest in the list are the commands created by the User. Above each command there are a few buttons:
 

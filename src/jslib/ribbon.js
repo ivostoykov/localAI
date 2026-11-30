@@ -260,20 +260,6 @@ function laiShowSystemInstructions(e) {
     }
 }
 
-async function createNewSessionClicked(e, shadowRoot) {
-    shadowRoot.getElementById('laiChatMessageList').replaceChildren();
-    const userInput = shadowRoot.getElementById('laiUserInput')
-    if (userInput) {
-        userInput.value = '';
-        userInput.focus();
-    } else {
-        console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ['laiUserInput'] element not found!`, userInput);
-    }
-    await deleteActiveSessionId();
-    await reportTabBinding({ sessionId: null });
-    showMessage('New session created.', 'success');
-}
-
 async function sessionHistoryClicked(e) {
     e.preventDefault();
     e.stopPropagation();
@@ -531,7 +517,11 @@ async function deleteSessionFromSessionList(row) {
     const title = row.dataset.title || '';
     const wasActiveSession = !!sessionId && (await getActiveSessionId()) === sessionId;
     try {
-        await deleteSessionById(sessionId);
+        const deleted = await deleteSessionById(sessionId);
+        if (!deleted) {
+            showMessage(`Failed to delete session "${title}".`, 'error');
+            return;
+        }
         if (wasActiveSession) { await reportTabBinding({ sessionId: null }); }
         row.remove();
         const dialog = getShadowRoot()?.querySelector('#sessionListContainer');
@@ -645,6 +635,7 @@ function popUserCommandList(el) {
     finalContainer.addEventListener('click', () => newCloseBtn.click());
 
     const allCmds = [...userPredefinedCmd, ...aiUserCommands];
+    const predefinedCount = userPredefinedCmd.length;
 
     for (let i = 0; i < allCmds.length; i++) {
         const cmd = allCmds[i];
@@ -656,7 +647,8 @@ function popUserCommandList(el) {
         cmdItem.classList.add('user-cmd-item-command');
         const cmdName = document.createElement('b');
         cmdName.textContent = `/${cmd.commandName}`;
-        const cmdDescription = document.createTextNode(` - ${cmd.commandDescription || 'No description provided.'}`);
+        const shadowed = i >= predefinedCount ? getShadowedCommandSuffix(cmd.commandName) : '';
+        const cmdDescription = document.createTextNode(` - ${cmd.commandDescription || 'No description provided.'}${shadowed}`);
         cmdItem.append(cmdName, cmdDescription);
 
         el.appendChild(cmdItemButtons);
@@ -1046,9 +1038,8 @@ async function renderSessionNameLabel() {
     const sessionId = laiActiveSessionId;
     let storedSession = null;
     if (sessionId) {
-        const sessions = await getAllSessions();
+        storedSession = await getStoredSession(sessionId);
         if (seq !== laiSessionNameRenderSeq) { return; }
-        storedSession = sessions.find(session => session?.id === sessionId) ?? null;
     }
     const title = storedSession?.title?.trim() ?? '';
     if (label) {
