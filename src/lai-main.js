@@ -219,7 +219,7 @@ async function recycleActiveSession(e, shadowRoot) {
     const storedSession = await getStoredSession();
     if (!storedSession) {
         console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - recycleActiveSession: no stored session to delete.`);
-        showMessage('No session to delete.', 'error');
+        showMessage('No session to delete.');
         return false;
     }
     const deleted = await deleteActiveSession();
@@ -2354,6 +2354,7 @@ async function checkCommandHandler(userInput) {
                 res = true;
                 break;
             default:
+                if (isSystemCommandName(cmd)) { res = false; break; }
                 const idx = aiUserCommands.findIndex(el => el.commandName.toLowerCase() === cmd);
                 if (idx > -1) {
                     userInput.value = `${userInput?.value}${userInput?.value?.trim().length > 0 ? ' ' : ''}${aiUserCommands[idx]?.commandBody || ''}`;

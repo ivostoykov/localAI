@@ -2295,6 +2295,7 @@ describe('user prompt Markdown rendering (#41)', () => {
         global.showMessage = vi.fn();
         global.getShadowRoot = vi.fn(() => document);
         global.getSideBar = vi.fn(() => document.body);
+        global.isSystemCommandName = vi.fn(name => ['new', 'delete'].includes(String(name).toLowerCase()));
         global.getOptions = vi.fn(async () => ({ aiUrl: 'http://localhost:11434/api/chat' }));
         global.getModelModifiers = vi.fn(() => null);
         global.getOrCreateActiveSessionId = vi.fn(async () => 'session-41');

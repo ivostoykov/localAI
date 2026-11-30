@@ -69,7 +69,8 @@ describe('/new and /delete parsing (#142)', () => {
 });
 
 describe('session command handling (#142)', () => {
-    const loadHandler = (runSessionSystemCommand = vi.fn(async () => undefined)) => {
+    const systemNames = ['add', 'edit', 'error', 'list', 'model', 'session', 'new', 'delete', 'debug', 'help'];
+    const loadHandler = (runSessionSystemCommand = vi.fn(async () => undefined), { userCommands = [] } = {}) => {
         const code = [
             extractFunction(laiMainCode, 'parseSessionSystemCommand'),
             extractFunction(laiMainCode, 'checkCommandHandler')
@@ -82,6 +83,7 @@ describe('session command handling (#142)', () => {
             handler: new Function(
                 'runSessionSystemCommand', 'showMessage', 'laiHideSuggestions',
                 'manifest', 'getLineNumber', 'getShadowRoot', 'aiUserCommands', 'getRegExpMatches',
+                'isSystemCommandName',
                 `${code}
 return checkCommandHandler;`
             )(
@@ -91,8 +93,9 @@ return checkCommandHandler;`
                 { name: 'Local AI helper' },
                 () => 'test:1',
                 () => ({}),
-                [],
-                getRegExpMatches
+                userCommands,
+                getRegExpMatches,
+                name => systemNames.includes(String(name).toLowerCase())
             )
         };
     };
@@ -130,6 +133,27 @@ return checkCommandHandler;`
             '/delete takes no arguments. Send /delete on its own.',
             'info'
         );
+    });
+
+    it('does not expand a custom command shadowed by a system command', async () => {
+        const userInput = { value: 'please /new later' };
+        const { handler } = loadHandler(vi.fn(), {
+            userCommands: [{ commandName: 'new', commandBody: 'EXPANDED' }]
+        });
+
+        expect(await handler(userInput)).toBe(false);
+        expect(userInput.value).toBe('please /new later');
+    });
+
+    it('still expands an ordinary custom command', async () => {
+        const userInput = { value: 'please /summary' };
+        const { handler } = loadHandler(vi.fn(), {
+            userCommands: [{ commandName: 'summary', commandBody: 'Summarise the page' }]
+        });
+
+        expect(await handler(userInput)).toBe(true);
+        expect(userInput.value).toContain('Summarise the page');
+        expect(userInput.value).not.toContain('/summary');
     });
 
     it('leaves /news to the ordinary command path', async () => {
@@ -249,7 +273,7 @@ return recycleActiveSession;`
         expect(await built.recycle({}, {})).toBe(false);
 
         expect(built.deleteActiveSession).not.toHaveBeenCalled();
-        expect(built.showMessage).toHaveBeenCalledWith('No session to delete.', 'error');
+        expect(built.showMessage).toHaveBeenCalledWith('No session to delete.');
         expect(built.reportTabBinding).not.toHaveBeenCalled();
         expect(built.clearChatHistoryUI).not.toHaveBeenCalled();
         expect(built.createNewSessionClicked).not.toHaveBeenCalled();
