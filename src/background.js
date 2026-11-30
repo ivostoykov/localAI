@@ -23,6 +23,7 @@ importBackgroundScript('jslib/draft-store.js');
 importBackgroundScript('jslib/sidebar-badge.js');
 importBackgroundScript('jslib/speech-log.js');
 importBackgroundScript('jslib/speech-session.js');
+importBackgroundScript('jslib/external-tools-deprecation.js');
 
 const controllers = new Map(); // Map to manage AbortControllers per tab for concurrent fetchDataAction calls
 const originRequestControllers = new Map(); // every active request per originating tab, so closing the tab can abort them all
@@ -50,6 +51,35 @@ importBackgroundScript('jslib/search-engines.js');
 importBackgroundScript('jslib/web-search.js');
 importBackgroundScript('jslib/decision-model.js');
 importBackgroundScript('jslib/page-navigation.js');
+
+// TODO(#143): Remove the update-time reminder with external tools.
+chrome.runtime.onInstalled.addListener(handleExternalToolsDeprecationUpdate);
+
+async function handleExternalToolsDeprecationUpdate(details) {
+    const version = chrome.runtime.getManifest().version;
+    if (details.reason !== 'update' || details.previousVersion === version) {
+        console.debug('External tools deprecation reminder skipped: no version update.');
+        return;
+    }
+
+    try {
+        const stored = await readExternalToolsDeprecation('aiTools');
+        if (stored[externalToolsDeprecationFlag] || !Array.isArray(stored.aiTools) || stored.aiTools.length === 0) {
+            console.debug('External tools deprecation reminder skipped: suppressed or no configured functions.');
+            return;
+        }
+
+        await chrome.storage.local.set({ [externalToolsDeprecationPending]: version });
+        try {
+            await chrome.runtime.openOptionsPage();
+        } catch (error) {
+            await chrome.storage.local.remove(externalToolsDeprecationPending);
+            throw error;
+        }
+    } catch (error) {
+        console.debug('Could not open the external tools deprecation reminder:', error);
+    }
+}
 
 init();
 clearLegacyPageContentStorage();

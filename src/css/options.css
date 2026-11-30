@@ -430,3 +430,17 @@ code, pre {
 .deprecation-notice {
   color: #b42318;
 }
+
+#externalToolsDeprecationDialog {
+    max-width: min(28rem, calc(100% - 4rem));
+}
+
+#externalToolsDeprecationDialog .checkbox-group {
+    gap: 0.5rem;
+}
+
+#externalToolsDeprecationDialog menu {
+    text-align: right;
+    margin-bottom: 0;
+    padding-bottom: 0;
+}
