@@ -382,6 +382,9 @@ If a valid URL is provided, documents dropped into the panel will be converted b
 
 ### Functions (Tools)
 
+> [!WARNING]
+> External tools are deprecated and will be removed in a future release. Open **Functions** and select **Export Functions** to save a copy of your function definitions.
+
 ![User Commands](media/functions.png)
 
 > ![Note]
@@ -418,9 +421,18 @@ The **External tools** field on the options page holds an endpoint URL. When the
 
 For those seeking ideas on implementing the functions, I've created a small project available [here](https://github.com/ivostoykov/llmTools). It can be used "as is" or modified to suit specific needs. For any suggestions, issues, or assistance related to this project, please use the project's own [issue tracking system](https://github.com/ivostoykov/llmTools/issues).
 
+## Page Content Filtering
+
+Tick **Enable content filtering** to leave parts of a page out of the text sent to the model.
+
+- **Default selectors to remove** applies to every page. Enter CSS selectors separated by commas. For example, `nav, footer` leaves out navigation menus and footers.
+- **Site-specific selectors to remove** adds rules for individual sites. Use one line per domain, for example `example.com:.sidebar,.advert` to leave out elements with the class `sidebar` or `advert` on that site.
+
+<img src="media/options_filtering.png" height="800px" alt="Filtering settings showing the default and site-specific selector boxes"/>
+
 ## User Prompts
 
-![User Commands](media/user_cmd.png)
+<img src="media/user_cmd.png" height="800px" alt="New Session"/>
 
 Each command is listed as a card.
 
