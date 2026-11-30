@@ -10,6 +10,7 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf-8');
 
 const MANIFEST = { name: 'Local AI helper', version: '1.29.80' };
 const OPTIONS_SOURCE = read('src/options.js');
+const DEPRECATION_FLAG = 'hideExternalToolsDeprecationNotice';
 const EXPORTED_API = [
     'buildFullExport', 'validateFullImport', 'describeCollections', 'downloadJson',
     'exportAllAsFile', 'exportAsFile', 'importAllFromFile', 'importFromFile', 'importUserCommand'
@@ -20,12 +21,14 @@ function loadOptionsPage() {
     const { window } = dom;
     window.chrome = {
         runtime: { getManifest: () => MANIFEST },
-        storage: fakeBrowser.storage
+        storage: { ...fakeBrowser.storage, onChanged: { addListener: vi.fn() } }
     };
     window.confirm = vi.fn(() => true);
     window.URL.createObjectURL = vi.fn(() => 'blob:local-ai-test');
     window.URL.revokeObjectURL = vi.fn();
-    window.eval(`${OPTIONS_SOURCE}\n;window.__api = { ${EXPORTED_API.join(', ')} };`);
+    window.Object.defineProperty(window.navigator, 'locks', { value: { request: async (_name, task) => task() } });
+    window.eval(`${read('src/jslib/external-tools-deprecation.js')}
+${OPTIONS_SOURCE}\n;window.__api = { ${EXPORTED_API.join(', ')} };`);
     return { window, document: window.document, api: window.__api };
 }
 
@@ -402,6 +405,60 @@ describe('options global export/import', () => {
 
             expect(readDownload(downloads.blobs[0])).toEqual([]);
             expect(downloads.names[0]).toMatch(/^localAI_tool_functions_\d{8}\.json$/);
+        });
+    });
+
+    describe('external tools deprecation suppression', () => {
+        it('suppresses the reminder after a non-empty Functions download starts', async () => {
+            await fakeBrowser.storage.local.set({ aiTools: [{ type: 'tool' }] });
+            const downloads = captureDownloads(window);
+
+            await api.exportAsFile({ target: { id: 'exportFuncBtn' } });
+
+            expect(readDownload(downloads.blobs[0])).toEqual([{ type: 'tool' }]);
+            expect(await fakeBrowser.storage.local.get(DEPRECATION_FLAG)).toEqual({ [DEPRECATION_FLAG]: true });
+        });
+
+        it('keeps the reminder enabled when triggering the download throws', async () => {
+            await fakeBrowser.storage.local.set({ aiTools: [{ type: 'tool' }] });
+            window.HTMLAnchorElement.prototype.click = () => { throw new Error('download blocked'); };
+
+            await api.exportAsFile({ target: { id: 'exportFuncBtn' } });
+
+            expect(messageBox(document).textContent).toContain('download blocked');
+            expect(await fakeBrowser.storage.local.get(DEPRECATION_FLAG)).toEqual({});
+        });
+
+        it('keeps the reminder enabled after an empty Functions download', async () => {
+            await fakeBrowser.storage.local.set({ aiTools: [] });
+            const downloads = captureDownloads(window);
+
+            await api.exportAsFile({ target: { id: 'exportFuncBtn' } });
+
+            expect(readDownload(downloads.blobs[0])).toEqual([]);
+            expect(await fakeBrowser.storage.local.get(DEPRECATION_FLAG)).toEqual({});
+        });
+
+        it('leaves the flag out of Export All and does not suppress after exporting', async () => {
+            await fakeBrowser.storage.local.set({ aiTools: [{ type: 'tool' }] });
+            const downloads = captureDownloads(window);
+
+            await api.exportAllAsFile();
+            expect(await fakeBrowser.storage.local.get(DEPRECATION_FLAG)).toEqual({});
+
+            await fakeBrowser.storage.local.set({ [DEPRECATION_FLAG]: true });
+            await api.exportAllAsFile();
+            expect(readDownload(downloads.blobs[1]).data).toEqual({ aiTools: [{ type: 'tool' }] });
+        });
+
+        it.each([true, false])('keeps the local flag (%s) when importing an opposing value', async flag => {
+            await fakeBrowser.storage.local.set({ [DEPRECATION_FLAG]: flag });
+            const file = makeFile(window, fullEnvelope({ data: { aiTools: [], [DEPRECATION_FLAG]: !flag } }));
+
+            await api.importAllFromFile(file, { getTools: vi.fn() });
+
+            expect(messageBox(document).textContent).toContain('imported successfully');
+            expect(await fakeBrowser.storage.local.get(DEPRECATION_FLAG)).toEqual({ [DEPRECATION_FLAG]: flag });
         });
     });
 

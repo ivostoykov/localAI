@@ -361,6 +361,22 @@
     </main>
   </div>
 
+  <!-- TODO(#143): Remove this dialog with external tools. -->
+  <dialog id="externalToolsDeprecationDialog" aria-label="External tools deprecation"
+          aria-describedby="externalToolsDeprecationMessage">
+    <p id="externalToolsDeprecationMessage">External tools are deprecated and will be removed in a future release.
+      Use <strong>Export Functions</strong> in the Functions section to save them now.</p>
+    <form method="dialog">
+      <div class="checkbox-group">
+        <input id="hideExternalToolsDeprecationCheckbox" type="checkbox" />
+        <label for="hideExternalToolsDeprecationCheckbox">Do not show this message again</label>
+      </div>
+      <menu>
+        <button autofocus>OK</button>
+      </menu>
+    </form>
+  </dialog>
+
   <dialog id="laiDialog">
     <div class="dialog-container">
       <div class="dialog-title">
@@ -420,6 +436,7 @@
   </template>
 
   <!-- <script src="jslib/log.js"></script> -->
+  <script src="jslib/external-tools-deprecation.js"></script>
   <script src="options.js"></script>
 </body>
 

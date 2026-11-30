@@ -29,6 +29,7 @@ document.addEventListener('DOMContentLoaded', async (e) => {
     await attachDataListListeners(e);
     await getAiUserCommands();
     attachListeners(e);
+    watchExternalToolsDeprecationDialog();
 });
 
 document.addEventListener('keydown', (e) => {
@@ -116,19 +117,79 @@ document.querySelectorAll('.menu-item').forEach(item => {
             console.error(`[${getLineNumber()}]: Section [${sectionClicked}] is empty or missing!`);
             return;
         }
-        await mainMenuSwitched(sectionClicked);
-
-        document.querySelectorAll('.menu-item')?.forEach(menu => {
-            if (menu?.dataset?.section === sectionClicked) { menu.classList.add('active'); }
-            else { menu.classList.remove('active'); }
-        })
-
-        document.querySelectorAll('.content-section').forEach(section => {
-            if (section?.id === sectionClicked) { section.classList.remove('invisible'); }
-            else { section.classList.add('invisible'); }
-        });
+        await selectOptionsSection(sectionClicked);
     });
 });
+
+async function selectOptionsSection(sectionId) {
+    await mainMenuSwitched(sectionId);
+    document.querySelectorAll('.menu-item').forEach(menu => {
+        menu.classList.toggle('active', menu.dataset.section === sectionId);
+    });
+    document.querySelectorAll('.content-section').forEach(section => {
+        section.classList.toggle('invisible', section.id !== sectionId);
+    });
+}
+
+// TODO(#143): Remove the reminder dialog and listener with external tools.
+function watchExternalToolsDeprecationDialog() {
+    attachExternalToolsDeprecationDialogListeners(document.getElementById('externalToolsDeprecationDialog'));
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+        if (areaName === 'local' && changes[externalToolsDeprecationPending]?.newValue === manifest.version) {
+            void showPendingExternalToolsDeprecation();
+        }
+    });
+    void showPendingExternalToolsDeprecation();
+}
+
+async function showPendingExternalToolsDeprecation() {
+    try {
+        // Options can be open in multiple tabs. Keep the lock until dismissal is stored.
+        await navigator.locks.request(externalToolsDeprecationPending, async () => {
+            const stored = await readExternalToolsDeprecation();
+            if (stored[externalToolsDeprecationPending] !== manifest.version || stored[externalToolsDeprecationFlag]) {
+                console.debug('External tools deprecation reminder skipped: no pending reminder or already suppressed.');
+                return;
+            }
+
+            await selectOptionsSection('tools');
+            const dialog = document.getElementById('externalToolsDeprecationDialog');
+            const checkbox = document.getElementById('hideExternalToolsDeprecationCheckbox');
+            checkbox.checked = false;
+
+            await new Promise(resolve => {
+                dialog.addEventListener('close', resolve, { once: true });
+                dialog.showModal();
+            });
+
+            if (checkbox.checked) {
+                await suppressDeprecationDialog('checkbox');
+            }
+            await chrome.storage.local.remove(externalToolsDeprecationPending);
+        });
+    } catch (error) {
+        console.debug('Could not show or dismiss the external tools deprecation reminder:', error);
+        showMessage('Could not show or dismiss the external tools deprecation reminder.', 'error');
+    }
+}
+
+function attachExternalToolsDeprecationDialogListeners(dialog) {
+    function dismiss(event) {
+        event.preventDefault();
+        dialog.close();
+    }
+
+    dialog.addEventListener('cancel', dismiss);
+    dialog.addEventListener('submit', dismiss);
+    dialog.addEventListener('click', event => {
+        if (event.target === dialog) {
+            const { left, right, top, bottom } = dialog.getBoundingClientRect();
+            if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) {
+                dismiss(event);
+            }
+        }
+    });
+}
 
 function updateTempValue(e) {
     const val = parseFloat(e.target.value);
@@ -852,11 +913,23 @@ async function exportAsFile(e) {
             break;
     }
 
-    if (!storageKey) { return; }
+    if (!storageKey) {
+        console.debug('Export skipped: unknown collection.');
+        showMessage('Could not find the collection to export.', 'error');
+        return;
+    }
 
-    const obj = await chrome.storage.local.get([storageKey]);
-    const json = obj[storageKey] || [];
-    downloadJson(json, fileName);
+    try {
+        const obj = await chrome.storage.local.get([storageKey]);
+        const json = obj[storageKey] || [];
+        downloadJson(json, fileName);
+        if (storageKey === 'aiTools' && Array.isArray(json) && json.length > 0) {
+            await suppressDeprecationDialog('export');
+        }
+    } catch (error) {
+        console.debug('Could not complete the export:', error);
+        showMessage(`Export failed - ${error?.message}`, 'error');
+    }
 }
 
 const FULL_EXPORT_COLLECTIONS = ['laiOptions', 'aiUserCommands', 'aiTools'];
@@ -876,8 +949,11 @@ function downloadJson(json, fileName) {
     const link = document.createElement('a');
     link.href = url;
     link.download = `${fileName}.json`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    try {
+        link.click();
+    } finally {
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
 }
 
 function buildFullExport(stored = {}, version = '', now = new Date()) {

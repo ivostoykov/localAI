@@ -22,9 +22,11 @@ function loadOptions(backgroundResponder) {
             getManifest: () => ({ name: 'Local AI helper', version: '1.29.85' }),
             sendMessage
         },
-        storage: fakeBrowser.storage
+        storage: { ...fakeBrowser.storage, onChanged: { addListener: vi.fn() } }
     };
-    window.eval(`${source}\n;window.__api = { getOptions, getDecisionModelDefaults, saveSettings, attachDataListListeners };`);
+    window.Object.defineProperty(window.navigator, 'locks', { value: { request: async (_name, task) => task() } });
+    window.eval(`${read('src/jslib/external-tools-deprecation.js')}
+${source}\n;window.__api = { getOptions, getDecisionModelDefaults, saveSettings, attachDataListListeners };`);
     return { window, document: window.document, api: window.__api, sendMessage };
 }
 

@@ -1,5 +1,11 @@
 # Local AI - Changelog
 
+## [1.31.15] - 2026-11-30
+
+### Changes
+
+- After an extension update, users with configured external functions see a deprecation reminder in the Functions section. They can stop future reminders by ticking the checkbox or exporting their functions (#143).
+
 ## [1.31.14] - 2026-11-29
 
 ### Fixes
