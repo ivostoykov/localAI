@@ -67,24 +67,46 @@ async function createSessionRecord(text = `Session ${new Date().toISOString().re
     return newSession;
 }
 
+// Shared "has a stored record" check for the session controls (#142).
+async function getStoredSession(sessionId = null) {
+    try {
+        const id = sessionId || await getActiveSessionId();
+        if (!id) { return null; }
+        const sessions = await getAllSessions();
+        return (sessions ?? []).find(session => session?.id === id) ?? null;
+    } catch (e) {
+        console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Read session error: ${e.message}`, e);
+        return null;
+    }
+}
+
 async function deleteSession(sessionId = null) {
     try {
         if (!sessionId) {
             sessionId = await getActiveSessionId();
-            console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - No active session found.`);
+            if (!sessionId) {
+                console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - No active session found.`);
+                return false;
+            }
         }
 
         const sessions = await getAllSessions();
-        if (sessions.length < 1) { return; }
+        if (sessions.length < 1) {
+            console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Session ${sessionId} not found: no stored sessions.`);
+            return false;
+        }
 
         const idx = sessions.findIndex(s => s?.id === sessionId);
         if (idx < 0) {
             console.warn(`Session with id ${sessionId} not found!`);
-            return;
+            return false;
         }
 
-        sessions.splice(idx, 1);
-        await setAllSessions(sessions);
+        const remainingSessions = sessions.filter((_, index) => index !== idx);
+        if (!await setAllSessions(remainingSessions)) {
+            console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Session ${sessionId} not deleted: storing the session catalogue failed.`);
+            return false;
+        }
 
         const activeSessionId = await getActiveSessionId();
         if (activeSessionId === sessionId) {
@@ -92,8 +114,10 @@ async function deleteSession(sessionId = null) {
         }
 
         await deleteSessionMemory(sessionId);
+        return true;
     } catch (e) {
         console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Delete session error: ${e.message}`, e);
+        return false;
     }
 }
 

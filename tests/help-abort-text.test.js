@@ -17,10 +17,22 @@ const executeLaiMainCode = new Function(
     'chrome',
     'getShadowRoot',
     'commandPlaceholders',
+    'userPredefinedCmd',
+    'aiUserCommands',
+    'getShadowedCommandSuffix',
     laiMainCode + '; return { showHelp, laiHandleStreamActions };'
 );
 
-function setup({ placeholders = {} } = {}) {
+const systemCommands = [
+    { commandName: 'help', commandDescription: 'Show the help and stop' },
+    { commandName: 'new', commandDescription: 'Start a new session (the current session stays saved)' },
+    { commandName: 'delete', commandDescription: 'Delete the current session and start a new one' }
+];
+
+const shadowSuffix = name => 'help new delete'.split(' ').includes(String(name).toLowerCase())
+    ? ' (shadowed by system command)' : '';
+
+function setup({ placeholders = {}, userCommands = [], predefined = systemCommands } = {}) {
     const dom = new JSDOM(`<!DOCTYPE html><html><body>
         <div id="laiSidebar">
             <textarea id="laiUserInput"></textarea>
@@ -29,7 +41,8 @@ function setup({ placeholders = {} } = {}) {
         <template id="helpTemplate">
             <div id="helpPopup">
                 <button class="help-close-btn"></button>
-                <ul></ul>
+                <ul id="placeholderCommandList"></ul>
+                <ul id="systemCommandList"></ul>
             </div>
         </template>
     </body></html>`);
@@ -41,7 +54,10 @@ function setup({ placeholders = {} } = {}) {
         () => 'test:1',
         chrome,
         () => document,
-        placeholders
+        placeholders,
+        predefined,
+        userCommands,
+        shadowSuffix
     );
 
     return { document, ...exports };
@@ -84,6 +100,34 @@ describe('showHelp rendering (#101)', () => {
         document.querySelector('#helpPopup li').click();
 
         expect(document.getElementById('laiUserInput').value).toBe('prefix /help');
+    });
+
+    it('lists the session slash commands and marks shadowed custom commands', () => {
+        const { document, showHelp } = setup({
+            userCommands: [
+                { commandName: 'new', commandDescription: 'User new' },
+                { commandName: 'summary', commandDescription: 'Summarise' }
+            ]
+        });
+
+        showHelp();
+
+        const entries = [...document.querySelectorAll('#systemCommandList li')].map(li => li.textContent);
+        expect(entries).toContain('/new: Start a new session (the current session stays saved)');
+        expect(entries).toContain('/delete: Delete the current session and start a new one');
+        expect(entries).toContain('/new: User new (shadowed by system command)');
+        expect(entries.some(entry => entry.startsWith('/summary'))).toBe(false);
+    });
+
+    it('inserts the slash command from the system list into the prompt', () => {
+        const { document, showHelp } = setup();
+
+        showHelp();
+        const newEntry = [...document.querySelectorAll('#systemCommandList li')]
+            .find(li => li.querySelector('strong').textContent === '/new');
+        newEntry.click();
+
+        expect(document.getElementById('laiUserInput').value).toBe('/new');
     });
 });
 

@@ -12,9 +12,9 @@ const renderCode = ribbonCode.match(/var laiSessionNameRenderSeq = 0;\n[\s\S]*?a
 const storageHandlerCode = ribbonCode.match(/function onSessionsStorageChanged\([\s\S]*?\n}\n/)[0];
 const installListenersCode = frameCode.match(/function installSidebarListeners\([\s\S]*?\n}\n/)[0];
 
-const loadRender = (getShadowRoot, getAllSessions) => new Function(
+const loadRender = (getShadowRoot, getStoredSession) => new Function(
     'getShadowRoot',
-    'getAllSessions',
+    'getStoredSession',
     `
 var laiActiveSessionId = null;
 ${renderCode}
@@ -23,7 +23,7 @@ return {
     setActiveId: id => { laiActiveSessionId = id; }
 };
 `
-)(getShadowRoot, getAllSessions);
+)(getShadowRoot, getStoredSession);
 const loadStorageHandler = renderSessionNameLabel => new Function(
     'allSessionsStorageKey',
     'renderSessionNameLabel',
@@ -48,7 +48,10 @@ describe('session name label (#130)', () => {
         getShadowRoot = vi.fn(() => dom.window.document);
     });
 
-    const makeLabel = () => loadRender(getShadowRoot, vi.fn(async () => sessions));
+    const makeLabel = () => loadRender(
+        getShadowRoot,
+        vi.fn(async id => sessions.find(session => session?.id === id) ?? null)
+    );
 
     it('shows the stored title and the full title in the tooltip', async () => {
         sessions = [{ id: 's1', title: 'Discussed migration plan' }];
@@ -126,17 +129,17 @@ describe('session name label (#130)', () => {
 
     it('discards a stale catalogue read after a fast switch', async () => {
         const pending = [];
-        const getAllSessions = vi.fn(() => new Promise(resolve => pending.push(resolve)));
-        const { renderSessionNameLabel, setActiveId } = loadRender(getShadowRoot, getAllSessions);
+        const getStoredSession = vi.fn(() => new Promise(resolve => pending.push(resolve)));
+        const { renderSessionNameLabel, setActiveId } = loadRender(getShadowRoot, getStoredSession);
 
         setActiveId('a');
         const first = renderSessionNameLabel();
         setActiveId('b');
         const second = renderSessionNameLabel();
 
-        pending[1]([{ id: 'b', title: 'Second session' }]);
+        pending[1]({ id: 'b', title: 'Second session' });
         await second;
-        pending[0]([{ id: 'a', title: 'First session' }]);
+        pending[0]({ id: 'a', title: 'First session' });
         await first;
 
         expect(label.textContent).toBe('Second session');

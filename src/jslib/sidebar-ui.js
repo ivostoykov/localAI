@@ -30,8 +30,21 @@ var userPredefinedCmd = [
   { "commandName": "pagetext", "commandDescription": "Enable page content filtering (show text only)" },
   { "commandName": "rawpage", "commandDescription": "Disable page content filtering (show raw HTML)" },
   { "commandName": "pin", "commandDescription": "Toggle panel pin" },
+  { "commandName": "new", "commandDescription": "Start a new session (the current session stays saved)" },
+  { "commandName": "delete", "commandDescription": "Delete the current session and start a new one" },
   { "commandName": "help", "commandDescription": "Show the help and stop" }
 ];
+
+// System commands win when a custom command uses the same name (#142).
+function isSystemCommandName(commandName) {
+  const name = (commandName ?? '').toLowerCase();
+  if (!name) { return false; }
+  return userPredefinedCmd.some(cmd => cmd.commandName.toLowerCase() === name);
+}
+
+function getShadowedCommandSuffix(commandName) {
+  return isSystemCommandName(commandName) ? ' (shadowed by system command)' : '';
+}
 
 function getRibbon() { return getShadowRoot()?.querySelector('div.lai-ribbon'); }
 function getActiveModel() {

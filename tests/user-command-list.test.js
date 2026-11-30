@@ -19,6 +19,7 @@ const executeRibbonCode = new Function(
     'checkExtensionState',
     'userPredefinedCmd',
     'aiUserCommands',
+    'getShadowedCommandSuffix',
     'userCmdItemBtns',
     ribbonCode + '; return { popUserCommandList };'
 );
@@ -47,6 +48,8 @@ function setupCommandList({ predefined = [], user = [] } = {}) {
         () => true,
         predefined,
         user,
+        commandName => predefined.some(cmd => cmd.commandName.toLowerCase() === String(commandName).toLowerCase())
+            ? ' (shadowed by system command)' : '',
         { edit: null, execute: null, paste: null, delete: null }
     );
 
@@ -71,6 +74,18 @@ describe('user command list rendering (#101)', () => {
 
         expect(entries[0].querySelector('.user-cmd-item-command').textContent)
             .toBe('/summary - No description provided.');
+    });
+
+    it('marks a custom command shadowed by a system command', () => {
+        const entries = setupCommandList({
+            predefined: [{ commandName: 'new', commandDescription: 'Start a new session' }],
+            user: [{ commandName: 'new', commandDescription: 'User new' }]
+        });
+
+        expect(entries).toHaveLength(2);
+        expect(entries[0].querySelector('.user-cmd-item-command').textContent).toBe('/new - Start a new session');
+        expect(entries[1].querySelector('.user-cmd-item-command').textContent)
+            .toBe('/new - User new (shadowed by system command)');
     });
 
     it('keeps markup in an imported name and description as literal text', () => {

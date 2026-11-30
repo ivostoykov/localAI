@@ -2295,6 +2295,7 @@ describe('user prompt Markdown rendering (#41)', () => {
         global.showMessage = vi.fn();
         global.getShadowRoot = vi.fn(() => document);
         global.getSideBar = vi.fn(() => document.body);
+        global.isSystemCommandName = vi.fn(name => ['new', 'delete'].includes(String(name).toLowerCase()));
         global.getOptions = vi.fn(async () => ({ aiUrl: 'http://localhost:11434/api/chat' }));
         global.getModelModifiers = vi.fn(() => null);
         global.getOrCreateActiveSessionId = vi.fn(async () => 'session-41');
@@ -2883,7 +2884,7 @@ return { setWatermarkLinkHrefs };`)();
 describe('recycleActiveSession (#135)', () => {
     it('clears the chat UI before starting a new session', async () => {
         const recycleCode = laiMainCode.match(/async function recycleActiveSession\([\s\S]*?\n}\n/)[0];
-        const deleteActiveSession = vi.fn(async () => undefined);
+        const deleteActiveSession = vi.fn(async () => true);
         const reportTabBinding = vi.fn(async () => undefined);
         const showMessage = vi.fn();
         const clearChatHistoryUI = vi.fn();
@@ -2891,12 +2892,12 @@ describe('recycleActiveSession (#135)', () => {
 
         const recycleActiveSession = new Function(
             'deleteActiveSession', 'reportTabBinding', 'showMessage', 'clearChatHistoryUI',
-            'createNewSessionClicked', 'getShadowRoot', 'manifest', 'getLineNumber',
+            'createNewSessionClicked', 'getStoredSession', 'getShadowRoot', 'manifest', 'getLineNumber',
             `${recycleCode}
 return recycleActiveSession;`
         )(
             deleteActiveSession, reportTabBinding, showMessage, clearChatHistoryUI,
-            createNewSessionClicked, () => null, global.manifest, () => 'test:1'
+            createNewSessionClicked, async () => ({ id: 'session-1' }), () => null, global.manifest, () => 'test:1'
         );
 
         await recycleActiveSession({}, {});

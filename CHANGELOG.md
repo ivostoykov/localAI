@@ -1,5 +1,12 @@
 # Local AI - Changelog
 
+## [1.31.16] - 2026-11-30
+
+### Changes
+
+- New `/new` and `/delete` prompt commands: `/new` starts a session like `+`, and `/delete` deletes the current session after aborting a streaming reply, then starts a new one like `♻` → `✓`. Both are matched only as the whole prompt, in any case; `/delete now` and `/new idea` are left unsent with a hint. A custom command named `new` or `delete` is now shadowed by the system command and marked in the hint box, `/list` and `/help` (#142).
+- Session deletion now reports whether it happened. A failed deletion leaves the conversation and the session record untouched and shows an error, and a sessions-dialog row is kept when its delete fails (#142).
+
 ## [1.31.15] - 2026-11-30
 
 ### Changes
