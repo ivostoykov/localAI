@@ -1,5 +1,15 @@
 # Local AI - Changelog
 
+## [1.31.17] - 2026-12-02
+
+### Fixes
+
+- Insert Prompt now opens the predefined prompt picker and keeps it within the sidebar at narrow widths (#146).
+
+### Changes
+
+- Removed the outer sidebar margin and obsolete commented-out CSS (#146).
+
 ## [1.31.16] - 2026-11-30
 
 ### Changes

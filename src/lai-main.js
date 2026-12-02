@@ -84,7 +84,9 @@ async function initSidebar(deadline) {
 
     const userAreaContainer = shadowRoot.querySelector('.lai-user-area');
     userAreaContainer.querySelector('#libraryBtn')?.addEventListener('mousedown', e => libraryBtnClicked(e), { capture: false });
-    userAreaContainer.querySelector('#quickPromptBtn')?.addEventListener('mousedown', async e => await quickPromptClicked(e), { capture: false });
+    const quickPromptBtn = userAreaContainer.querySelector('#quickPromptBtn');
+    quickPromptBtn?.addEventListener('mousedown', e => e.preventDefault());
+    quickPromptBtn?.addEventListener('click', quickPromptClicked);
     userAreaContainer.querySelector('#eraserBtn')?.addEventListener('mousedown', e => eraseUserInputArea(e));
     userAreaContainer.querySelector('#debugBtn')?.addEventListener('mousedown', async e => await debugBtnClicked(e));
     userAreaContainer.querySelector('#pageFilterBtn')?.addEventListener('mousedown', async e => await pageFilterBtnClicked(e));
