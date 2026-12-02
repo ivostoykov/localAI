@@ -4,9 +4,6 @@ local-ai,
 local-ai *,
 #localAI,
 #localAI * {
-    /* font-size: 16px !important;
-    all: initial !important;
-    font-family: initial !important; */
     position: relative;
     all: initial;
     box-sizing: border-box;
@@ -29,7 +26,6 @@ local-ai *,
     height: 100vh;
     display: flex;
     flex-direction: column;
-    margin: 0 .2rem;
     padding: 0 .2rem;
     z-index: 9999;
     transition: right 0.5s;

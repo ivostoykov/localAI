@@ -18,8 +18,14 @@ async function quickPromptClicked(e) {
         return;
     }
 
+    const root = getRootElement();
+    if (!root) {
+        console.error(`${manifest?.name ?? "Extension"} - [${getLineNumber()}]: Sidebar root not found!`);
+        return;
+    }
+
     const clone = tmpl.content.cloneNode(true);
-    shadowRoot.appendChild(clone);
+    root.appendChild(clone);
 
     const menu = shadowRoot.querySelector('.prompt-menu');
     if (!menu) {
@@ -47,10 +53,11 @@ async function quickPromptClicked(e) {
     menu.querySelector('.clear-btn')?.addEventListener('click', clearBtnClicked);
     menu.querySelector('.bottom-cmd')?.addEventListener('click', quickPromptBtnClicked);
 
-    menu.style.left = `${e.clientX + 20}px`;
     menu.style.zIndex = getHighestZIndex();
 
     menu.classList.remove('invisible');
+    const maxLeft = document.documentElement.clientWidth - menu.offsetWidth - 8;
+    menu.style.left = `${Math.max(8, Math.min(e.clientX + 20, maxLeft))}px`;
     searchInput.focus();
 
 }
