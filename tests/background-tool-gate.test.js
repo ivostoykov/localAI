@@ -27,6 +27,20 @@ const roleBoundaryCode = [
 
 const load = deps => new Function('deps', `with (deps) { ${gateCode}\n${roleBoundaryCode}\nreturn { fetchDataAction, resolveToolCalls, buildExternalToolUrl, getOfferedToolNames }; }`)(deps);
 
+const skillLibrarySource = fs.readFileSync(path.join(__dirname, '../src/jslib/skill-library.js'), 'utf-8');
+const internalToolsSource = fs.readFileSync(path.join(__dirname, '../src/jslib/internal-tools.js'), 'utf-8');
+const loadSkills = new Function(
+    'chrome', 'storageSkillsKey',
+    `${skillLibrarySource}\n${internalToolsSource}
+    return { createSkillLibrary, READ_SKILL_TOOL, INTERNAL_TOOL_DEFINITIONS, getInternalToolNames, execInternalTool };`
+);
+const skill = {
+    name: 'check-draft',
+    description: 'Review a draft before sending',
+    body: '  Private skill instructions.\r\n`Keep this exact.`  '
+};
+const secondSkill = { name: 'plan-draft', description: 'Plan a draft', body: 'Another private body.' };
+
 const INTERNAL = [
     { type: 'function', function: { name: 'browse_url', parameters: { type: 'object', properties: { url: { type: 'string' } } } } },
     { type: 'function', function: { name: 'get_current_page', parameters: { type: 'object', properties: {} } } }
@@ -36,8 +50,10 @@ const call = (name, args = {}) => ({ function: { name, arguments: args } });
 const toolsReply = (...calls) => ({ message: { role: 'assistant', content: '', tool_calls: calls } });
 const finalReply = { message: { role: 'assistant', content: 'Final answer' } };
 
-function createEnv({ bodies, externalTools = [], toolFunc = 'http://tools.local/api', canUseTools = true }) {
+function createEnv({ bodies, externalTools = [], toolFunc = 'http://tools.local/api', canUseTools = true, skills = [] }) {
     const sentBodies = [];
+    const storage = { local: { get: vi.fn(async () => ({ aiSkills: structuredClone(skills) })) } };
+    const skillTools = loadSkills({ storage }, 'aiSkills');
     const deps = {
         controllers: new Map(),
         originRequestControllers: new Map(),
@@ -54,7 +70,12 @@ function createEnv({ bodies, externalTools = [], toolFunc = 'http://tools.local/
         chrome: { runtime: {}, tabs: { sendMessage: vi.fn(async () => undefined), get: vi.fn(async id => ({ id })) } },
         getLaiOptions: vi.fn(async () => ({ toolFunc, debug: false })),
         getPromptTools: vi.fn(async () => [...INTERNAL, ...externalTools]),
-        getInternalToolNames: () => INTERNAL.map(tool => tool.function.name),
+        createSkillLibrary: skillTools.createSkillLibrary,
+        READ_SKILL_TOOL: skillTools.READ_SKILL_TOOL,
+        getInternalToolNames: () => [
+            ...INTERNAL.map(tool => tool.function.name),
+            skillTools.READ_SKILL_TOOL.function.name
+        ],
         getAiUrl: vi.fn(async () => 'http://localhost:11434/api/chat'),
         showUIMessage: vi.fn(),
         validateAndGetTabId: vi.fn(async () => null),
@@ -82,7 +103,11 @@ function createEnv({ bodies, externalTools = [], toolFunc = 'http://tools.local/
             const next = bodies.shift() ?? finalReply;
             return { responseText: JSON.stringify(next), body: next };
         }),
-        execInternalTool: vi.fn(async () => 'internal result'),
+        execInternalTool: vi.fn(async (toolCall, tabId, context) =>
+            toolCall.function.name === 'read_skill'
+                ? skillTools.execInternalTool(toolCall, tabId, context)
+                : 'internal result'
+        ),
         fetchExtResponse: vi.fn(async () => ({ status: 200, json: async () => ({ temp: 21 }) })),
         updateUIStatusBar: vi.fn(async () => undefined),
         checkResponseTextAndBody: vi.fn(async () => undefined),
@@ -265,5 +290,139 @@ describe('buildExternalToolUrl (#97)', () => {
 
     it.each(['..', '.', '../x', 'a/b', 'a\\b', '%2e', '%2e%2e', 'a\tb', '', null, 42])('rejects the name %j', name => {
         expect(() => buildExternalToolUrl('http://tools.local/api', name)).toThrow();
+    });
+});
+
+describe('Skills in chat requests (#149)', () => {
+    const catalogueMessages = body => body.messages.filter(message => message.content?.includes('[SKILLS]:'));
+
+    it.each([false, true])('preserves the request shape with an empty store and tools enabled=%s', async tools => {
+        const env = createEnv({ bodies: [finalReply] });
+        expect((await env.run({ tools })).status).toBe('success');
+        const { messages, ...payload } = env.sentBodies[0];
+        expect(catalogueMessages({ messages })).toEqual([]);
+        expect(payload).toEqual({
+            model: 'model',
+            stream: true,
+            ...(tools ? { tools: INTERNAL, tool_choice: 'auto' } : {})
+        });
+        expect(env.deps.modelCanUseTools).toHaveBeenCalledTimes(tools ? 1 : 0);
+    });
+
+    it.each([false, true])('offers metadata only with tools enabled=%s', async tools => {
+        const env = createEnv({ bodies: [finalReply], skills: [skill, secondSkill] });
+        expect((await env.run({ tools })).status).toBe('success');
+        const [request] = env.sentBodies;
+        const messages = catalogueMessages(request);
+        expect(messages).toHaveLength(1);
+        expect(messages[0]).toMatchObject({
+            role: 'user',
+            content: expect.stringContaining('- check-draft: Review a draft before sending\n- plan-draft: Plan a draft')
+        });
+        expect(messages[0].content).toContain('Call read_skill');
+        expect(JSON.stringify(request)).not.toContain('Private skill instructions.');
+        expect(JSON.stringify(request)).not.toContain(secondSkill.body);
+        expect(request.tools).toEqual([...(tools ? INTERNAL : []), env.deps.READ_SKILL_TOOL]);
+        expect(request.tool_choice).toBe('auto');
+        expect(env.deps.modelCanUseTools).toHaveBeenCalledOnce();
+    });
+
+    it('uses the ordinary request shape for a model without tool support', async () => {
+        const env = createEnv({ bodies: [finalReply], skills: [skill], canUseTools: false });
+        expect((await env.run()).status).toBe('success');
+        const [request] = env.sentBodies;
+        expect(catalogueMessages(request)).toEqual([]);
+        expect(request).not.toHaveProperty('tools');
+        expect(request).not.toHaveProperty('tool_choice');
+        expect(env.deps.modelCanUseTools).toHaveBeenCalledOnce();
+    });
+
+    it('rejects a read_skill call when it was not offered', async () => {
+        const env = createEnv({ bodies: [toolsReply(call('read_skill', { name: skill.name })), finalReply] });
+        expect((await env.run()).status).toBe('success');
+        expectNothingExecuted(env.deps);
+        expect(env.toolMessages()[0].content).toContain('not offered on this request');
+    });
+
+    it('reads verbatim instructions in the same turn and keeps them out of user history and embeddings', async () => {
+        const env = createEnv({
+            bodies: [toolsReply(call('read_skill', { name: ' CHECK-DRAFT ' })), finalReply],
+            skills: [skill]
+        });
+        const saved = [];
+        env.deps.saveSession.mockImplementation(async session => {
+            saved.push(structuredClone(session.messages));
+            return true;
+        });
+        expect((await env.run({ tools: false })).status).toBe('success');
+        expect(env.sentBodies).toHaveLength(2);
+        expect(catalogueMessages(env.sentBodies[1])).toEqual(catalogueMessages(env.sentBodies[0]));
+        const read = { role: 'tool', tool_name: 'read_skill', content: `Skill: check-draft\n\n${skill.body}` };
+        expect(env.toolMessages()).toEqual([read]);
+        expect(saved[0]).toEqual([{ role: 'user', content: 'Do it' }]);
+        expect(saved.at(-1)).toEqual([
+            { role: 'user', content: 'Do it' },
+            read,
+            finalReply.message
+        ]);
+        expect(JSON.stringify(saved)).not.toContain('[SKILLS]');
+        expect(env.deps.backgroundMemory.storeToolCallEmbedding).not.toHaveBeenCalled();
+        expect(env.deps.backgroundMemory.storeTurnWithEmbeddings)
+            .toHaveBeenCalledWith('session-1', 1, 1, 'Do it', 'Final answer');
+    });
+
+    it.each([undefined, '', 'not-in-catalogue'])('returns a recoverable error for name %j', async name => {
+        const env = createEnv({
+            bodies: [toolsReply(call('read_skill', { name })), finalReply],
+            skills: [skill, secondSkill]
+        });
+        expect((await env.run({ tools: false })).status).toBe('success');
+        expect(env.sentBodies).toHaveLength(2);
+        expect(env.toolMessages()[0].content).toContain('Available skills: check-draft, plan-draft');
+        expect(env.deps.backgroundMemory.storeToolCallEmbedding).not.toHaveBeenCalled();
+    });
+
+    it('uses read_skill and an ordinary internal tool in one turn', async () => {
+        const env = createEnv({
+            bodies: [
+                toolsReply(call('read_skill', { name: skill.name }), call('get_current_page')),
+                finalReply
+            ],
+            skills: [skill]
+        });
+        expect((await env.run()).status).toBe('success');
+        expect(env.toolMessages().map(message => message.tool_name)).toEqual(['read_skill', 'get_current_page']);
+        expect(env.deps.backgroundMemory.storeToolCallEmbedding).toHaveBeenCalledExactlyOnceWith(
+            'session-1', 1, 1, 'get_current_page', 'internal result'
+        );
+    });
+
+    it('reserves read_skill for request assembly even if an external tool uses that name', async () => {
+        const tools = loadSkills({}, 'aiSkills');
+        expect(tools.getInternalToolNames()).toContain('read_skill');
+        expect(tools.READ_SKILL_TOOL.function.parameters).toMatchObject({
+            properties: { name: { type: 'string' } },
+            required: ['name']
+        });
+        const ext = external('weather');
+        const getPromptTools = new Function(
+            'chrome', 'storageToolsKey', 'INTERNAL_TOOL_DEFINITIONS',
+            `${extract('getPromptTools')}\nreturn getPromptTools;`
+        )(
+            { storage: { local: { get: async () => ({ aiTools: [ext, external('read_skill')] }) } } },
+            'aiTools', tools.INTERNAL_TOOL_DEFINITIONS
+        );
+        expect(await getPromptTools()).toEqual([
+            ...tools.INTERNAL_TOOL_DEFINITIONS.filter(tool => tool !== tools.READ_SKILL_TOOL),
+            ext
+        ]);
+    });
+
+    it('keeps ordinary chat working when skill storage cannot be read', async () => {
+        const env = createEnv({ bodies: [finalReply] });
+        env.deps.createSkillLibrary = () => ({ list: async () => { throw new Error('Storage unavailable'); } });
+        expect((await env.run()).status).toBe('success');
+        expect(catalogueMessages(env.sentBodies[0])).toEqual([]);
+        expect(env.sentBodies[0].tools).toEqual(INTERNAL);
     });
 });

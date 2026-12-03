@@ -149,6 +149,7 @@ describe('system role boundary (#105)', () => {
                 console: { debug: vi.fn(), warn: vi.fn(), error: vi.fn(), log: vi.fn() },
                 chrome: { runtime: {}, tabs: { sendMessage: vi.fn(async () => undefined), get: vi.fn(async id => ({ id })) } },
                 getLaiOptions: vi.fn(async () => ({ systemInstructions: options, toolFunc: '', debug: false })),
+                createSkillLibrary: () => ({ list: async () => [] }),
                 getPromptTools: vi.fn(async () => [{ type: 'function', function: { name: 'get_current_page', parameters: { type: 'object', properties: {} } } }]),
                 getInternalToolNames: () => ['get_current_page'],
                 getAiUrl: vi.fn(async () => 'http://localhost:11434/api/chat'),

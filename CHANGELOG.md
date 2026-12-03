@@ -6,6 +6,7 @@
 
 - The sidebar Skills button lets you create, view, edit and delete reusable Markdown instructions (#147).
 - Added `/skills` (`/skill`), the `/del` alias for `/delete`, and pictogram controls in the Skills panel (#157).
+- Tool-capable chat models can discover Skills by name and description and read relevant instructions on demand (#149).
 
 ## [1.31.17] - 2026-12-02
 
