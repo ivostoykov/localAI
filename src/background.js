@@ -46,6 +46,7 @@ importBackgroundScript('jslib/log.js');
 importBackgroundScript('background-memory.js');
 importBackgroundScript('jslib/sessions.js');
 importBackgroundScript('jslib/session-repository.js');
+importBackgroundScript('jslib/skill-library.js');
 importBackgroundScript('jslib/internal-tools.js');
 importBackgroundScript('jslib/search-engines.js');
 importBackgroundScript('jslib/web-search.js');
@@ -1481,9 +1482,20 @@ async function fetchDataAction(request, sender) {
         // The tools list is decided here only; never trust one supplied by the sender.
         delete request.data.tools;
         delete request.data.tool_choice;
-        if (promptTools.length > 0 && await modelCanUseTools(model, sender?.tab)) {
-            request.data["tools"] = promptTools;
-            request.data["tool_choice"] = "auto"
+        const skills = await createSkillLibrary().list().catch(error => {
+            console.warn('>>> Failed to load the Skills catalogue.', error);
+            return [];
+        });
+        if ((promptTools.length > 0 || skills.length > 0) && await modelCanUseTools(model, sender?.tab)) {
+            if (skills.length > 0) {
+                const catalogue = skills
+                    .map(({ name, description }) => `- ${name}: ${description.replace(/\s+/g, ' ').trim()}`)
+                    .join('\n');
+                const guidance = 'Call read_skill with a listed name when a skill is relevant to the task. You may ignore all skills.';
+                optimisedMessages.splice(timeContextIndex + 1, 0, createReferenceMessage('SKILLS', `\n${catalogue}\n${guidance}`));
+            }
+            request.data.tools = skills.length > 0 ? [...promptTools, READ_SKILL_TOOL] : promptTools;
+            request.data.tool_choice = 'auto';
         } else {
             await dumpInFrontConsole(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - tools are disabled in the settings or not supported by the model. Skipping them.`, laiOptions, 'debug', sender?.tab?.id)
             console.debug(`>>> [${getLineNumber()}] - tools are disabled in the settings or not supported by the model. Skipping them.`, laiOptions)
@@ -1574,16 +1586,18 @@ async function fetchDataAction(request, sender) {
                     activeSession.messages.push(newMessages);
                     sessionUpdatedWithTools = true;
 
-                    try {
-                        await backgroundMemory.storeToolCallEmbedding(
-                            activeSession.id,
-                            sender?.tab?.id,
-                            turnNumber,
-                            toolNamesUsed,
-                            toolData
-                        );
-                    } catch (embeddingError) {
-                        console.warn(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Failed to store tool call embedding:`, embeddingError);
+                    if (toolNamesUsed !== 'read_skill') {
+                        try {
+                            await backgroundMemory.storeToolCallEmbedding(
+                                activeSession.id,
+                                sender?.tab?.id,
+                                turnNumber,
+                                toolNamesUsed,
+                                toolData
+                            );
+                        } catch (embeddingError) {
+                            console.warn(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Failed to store tool call embedding:`, embeddingError);
+                        }
                     }
                 }
 
@@ -2351,7 +2365,8 @@ async function getPromptTools() {
         const commands = await chrome.storage.local.get([storageToolsKey]);
         const externalTools = commands[storageToolsKey] || [];
 
-        return [...INTERNAL_TOOL_DEFINITIONS, ...externalTools];
+        return [...INTERNAL_TOOL_DEFINITIONS, ...externalTools]
+            .filter(tool => tool?.function?.name !== 'read_skill');
     } catch (err) {
         console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ${err.message}`, err);
         return [];

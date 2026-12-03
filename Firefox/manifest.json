@@ -24,6 +24,7 @@
       "background-memory.js",
       "jslib/sessions.js",
       "jslib/session-repository.js",
+      "jslib/skill-library.js",
       "jslib/internal-tools.js",
       "jslib/search-engines.js",
       "jslib/web-search.js",

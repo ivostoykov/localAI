@@ -1168,6 +1168,7 @@ describe('prompt last-page data (#63)', () => {
         const deps = {
             console: { debug: vi.fn(), warn: vi.fn(), error: vi.fn(), log: vi.fn() },
             chrome, allSessionsStorageKey: 'aiSessions', manifest: { name: 'localAI' }, getLineNumber: () => 'test',
+            createSkillLibrary: () => ({ list: async () => [] }),
             getLaiOptions: async () => ({}), getAiModel: async () => 'model',
             resolveModelNameForRequest: async value => value, applyAutomaticModelOptions: async () => {},
             getSessionForRequest: async id => structuredClone(records.aiSessions.find(session => session.id === id)),
