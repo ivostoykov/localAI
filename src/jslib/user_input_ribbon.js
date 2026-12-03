@@ -120,11 +120,133 @@ function quickPromptFilterChanged(e) {
     }
 }
 
-function libraryBtnClicked(e) {
+async function libraryBtnClicked(e) {
     e.stopImmediatePropagation();
     e.stopPropagation();
-    updateStatusBar("Library is empty.");
-    setTimeout(resetStatusbar, 2000);
+    const opener = e.composedPath()[0].closest('#libraryBtn');
+    const root = getShadowRoot();
+    const sidebar = root?.querySelector('#laiSidebar');
+    const template = root?.getElementById('skillLibraryTemplate');
+    const entryTemplate = root?.getElementById('skillEntryTemplate');
+    if (!sidebar || !template || !entryTemplate) {
+        console.debug('Skills Library panel or template is unavailable.');
+        showMessage('Could not open the Skills Library.', 'error');
+        return;
+    }
+
+    const existing = sidebar.querySelector('#skillLibrary');
+    if (existing) {
+        existing.focus();
+    } else {
+        const panel = template.content.firstElementChild.cloneNode(true);
+        const library = createSkillLibrary();
+        const catalogue = panel.querySelector('.skill-catalogue');
+        const list = panel.querySelector('.skill-list');
+        const form = panel.querySelector('.skill-editor');
+        const name = form.querySelector('#skillName');
+        const description = form.querySelector('#skillDescription');
+        const body = form.querySelector('#skillBody');
+        const newButton = panel.querySelector('.skill-new');
+        let editing;
+        let editorOpener;
+        let displayedBody;
+
+        function openEditor(skill, button) {
+            editing = skill;
+            editorOpener = button;
+            name.value = skill?.name ?? '';
+            description.value = skill?.description ?? '';
+            body.value = skill?.body ?? '';
+            displayedBody = body.value;
+            catalogue.hidden = true;
+            form.hidden = false;
+            name.focus();
+        }
+
+        function closeEditor() {
+            form.hidden = true;
+            catalogue.hidden = false;
+            (editorOpener?.isConnected ? editorOpener : newButton).focus();
+        }
+
+        async function run(action) {
+            panel.inert = true;
+            try {
+                await action();
+            } catch (error) {
+                console.debug('Skills Library operation failed.', error);
+                showMessage(error.message, 'error');
+            } finally {
+                panel.inert = false;
+            }
+        }
+
+        async function refresh() {
+            const skills = await library.list();
+            list.replaceChildren(...skills.map(skill => {
+                const row = entryTemplate.content.firstElementChild.cloneNode(true);
+                row.querySelector('.skill-name').textContent = skill.name;
+                row.querySelector('.skill-description').textContent = skill.description;
+                const confirmation = row.querySelector('.skill-confirmation');
+                const deleteButton = row.querySelector('.skill-delete');
+                const confirmButton = row.querySelector('.skill-confirm-delete');
+                row.querySelector('.skill-edit').addEventListener('click', event => {
+                    openEditor(skill, event.composedPath()[0]);
+                });
+                deleteButton.addEventListener('click', () => {
+                    confirmation.hidden = false;
+                    confirmButton.focus();
+                });
+                row.querySelector('.skill-cancel-delete').addEventListener('click', () => {
+                    confirmation.hidden = true;
+                    deleteButton.focus();
+                });
+                confirmButton.addEventListener('click', async () => {
+                    await run(async () => {
+                        await library.delete(skill.name);
+                        await refresh();
+                        showMessage('Skill deleted.', 'success');
+                    });
+                    (confirmButton.isConnected ? confirmButton : newButton).focus();
+                });
+                return row;
+            }));
+            panel.querySelector('.skill-empty').hidden = skills.length !== 0;
+        }
+
+        panel.querySelector('.skill-close').addEventListener('click', () => {
+            panel.remove();
+            opener?.focus();
+        });
+        newButton.addEventListener('click', event => openEditor(undefined, event.composedPath()[0]));
+        form.querySelector('.skill-cancel').addEventListener('click', closeEditor);
+        name.addEventListener('input', event => {
+            const input = event.composedPath()[0];
+            const normalised = input.value.toLowerCase().replace(/\s+/g, '-');
+            if (input.value !== normalised) { input.value = normalised; }
+        });
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            const skill = {
+                name: name.value,
+                description: description.value,
+                body: editing && body.value === displayedBody ? editing.body : body.value
+            };
+            let saved = false;
+            await run(async () => {
+                if (editing) { await library.update(editing.name, skill); }
+                else { await library.create(skill); }
+                saved = true;
+                showMessage('Skill saved.', 'success');
+                await refresh();
+            });
+            if (saved) { closeEditor(); }
+            else { name.focus(); }
+        });
+        sidebar.appendChild(panel);
+        await run(refresh);
+        panel.focus();
+    }
 }
 
 function removeQuickPromptListFilter(e) {
