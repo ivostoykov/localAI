@@ -95,6 +95,7 @@ async function insertClickedPrompt(e, promptDiv) {
         return;
     }
 
+    clearSelectedSkills();
     userInput.value = prompt;
     userInput.focus();
 }
@@ -376,6 +377,7 @@ function eraseUserInputArea(e) {
         return;
     }
 
+    clearSelectedSkills();
     userInput.value = '';
     updateStatusBar("User input area updated.");
     setTimeout(resetStatusbar, 2000);

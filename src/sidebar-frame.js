@@ -128,6 +128,8 @@ function installSidebarListeners() {
     chrome.storage.onChanged.addListener(reconcileActiveSessionWithStorage);
     chrome.storage.onChanged.addListener(onModelOptionsChanged);
     chrome.storage.onChanged.addListener(onSessionsStorageChanged);
+    chrome.storage.onChanged.addListener(onComposerSkillsChanged);
+    void loadComposerSkills();
 
     document.addEventListener('keydown', event => {
         if (event.key !== 'Escape' || event.defaultPrevented || !sidebarChannel) { return; }
@@ -140,6 +142,7 @@ function installSidebarListeners() {
     });
 
     document.addEventListener('laiActiveSessionChanged', () => {
+        clearSelectedSkills();
         hideSessionDeleteConfirm();
         void sidebarDraft?.switchSession();
         void renderSessionNameLabel();
