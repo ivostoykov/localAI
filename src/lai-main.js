@@ -2190,9 +2190,10 @@ function getRegExpMatches(regex, userInput) {
 function parseSessionSystemCommand(value) {
     const match = (value ?? '').trim().match(/^\/(new|delete|del|skills|skill)(?:$|(\s))/i);
     if (!match) { return null; }
-    const name = match[1].toLowerCase();
+    const typedName = match[1];
+    const name = typedName.toLowerCase();
     const aliases = { del: 'delete', skill: 'skills' };
-    return { command: aliases[name] ?? name, hasArguments: Boolean(match[2]) };
+    return { command: aliases[name] ?? name, typedName, hasArguments: Boolean(match[2]) };
 }
 
 async function abortStreamingForSessionCommand() {
@@ -2242,8 +2243,8 @@ async function checkCommandHandler(userInput) {
     const sessionCommand = parseSessionSystemCommand(userInput.value);
     if (sessionCommand) {
         if (sessionCommand.hasArguments) {
-            console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - /${sessionCommand.command} takes no arguments; the prompt was left unsent.`, { value: userInput.value });
-            showMessage(`/${sessionCommand.command} takes no arguments. Send /${sessionCommand.command} on its own.`, 'info');
+            console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - /${sessionCommand.typedName} takes no arguments; the prompt was left unsent.`, { value: userInput.value });
+            showMessage(`/${sessionCommand.typedName} takes no arguments. Send /${sessionCommand.typedName} on its own.`, 'info');
             return true;
         }
         await runSessionSystemCommand(sessionCommand.command, userInput);

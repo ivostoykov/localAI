@@ -252,7 +252,7 @@ describe('Skills Library sidebar', () => {
         expect(query('#libraryBtn').title).toBe('Skills');
         expect(query('#skillLibrary').getAttribute('aria-label')).toBe('Skills');
         expect(query('.skill-empty').hidden).toBe(false);
-        expect(query('.skill-empty').textContent).toBe('No skills yet. Select New to add one.');
+        expect(query('.skill-empty').textContent).toBe('No skills yet. Select ➕ to add one.');
         query('.skill-new').click();
         enter('Review NOTES', 'When reviewing\nUse for drafts.', 'Read first.');
         await save();

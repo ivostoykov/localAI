@@ -67,7 +67,8 @@ describe('/new and /delete parsing (#142)', () => {
         ['/new idea', 'new', true],
         ['/delete\tall', 'delete', true]
     ])('parses %j', (value, command, hasArguments) => {
-        expect(api.parseSessionSystemCommand(value)).toEqual({ command, hasArguments });
+        const typedName = value.trim().slice(1).split(/\s/)[0];
+        expect(api.parseSessionSystemCommand(value)).toEqual({ command, typedName, hasArguments });
     });
 
     it.each(['/news', '/delete-x', '/deleted', '/new_x', '/ delete', 'delete', '/'])(
@@ -131,9 +132,11 @@ return checkCommandHandler;`
 
     it.each([
         ['/delete now', 'delete'],
-        ['/del x', 'delete'],
+        ['/del x', 'del'],
+        ['/skill x', 'skill'],
+        ['/SKILL x', 'SKILL'],
         ['/skills foo', 'skills']
-    ])('leaves %s unsent and shows the no-arguments message', async (value, canonical) => {
+    ])('leaves %s unsent and quotes the typed command in the message', async (value, typedName) => {
         const runSessionSystemCommand = vi.fn(async () => undefined);
         const { handler, showMessage } = loadHandler(runSessionSystemCommand);
         const userInput = { value };
@@ -143,7 +146,7 @@ return checkCommandHandler;`
         expect(runSessionSystemCommand).not.toHaveBeenCalled();
         expect(userInput.value).toBe(value);
         expect(showMessage).toHaveBeenCalledWith(
-            `/${canonical} takes no arguments. Send /${canonical} on its own.`,
+            `/${typedName} takes no arguments. Send /${typedName} on its own.`,
             'info'
         );
     });
