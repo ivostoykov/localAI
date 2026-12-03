@@ -327,6 +327,14 @@ describe('Skills in chat requests (#149)', () => {
         expect(env.deps.modelCanUseTools).toHaveBeenCalledOnce();
     });
 
+    it('keeps multiline descriptions on a single catalogue line', async () => {
+        const multiline = { ...skill, description: ' Review a draft\n\n- before\t sending ' };
+        const env = createEnv({ bodies: [finalReply], skills: [multiline, secondSkill] });
+        expect((await env.run()).status).toBe('success');
+        const [catalogue] = catalogueMessages(env.sentBodies[0]);
+        expect(catalogue.content).toContain('- check-draft: Review a draft - before sending\n- plan-draft: Plan a draft');
+    });
+
     it('uses the ordinary request shape for a model without tool support', async () => {
         const env = createEnv({ bodies: [finalReply], skills: [skill], canUseTools: false });
         expect((await env.run()).status).toBe('success');

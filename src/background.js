@@ -1488,7 +1488,9 @@ async function fetchDataAction(request, sender) {
         });
         if ((promptTools.length > 0 || skills.length > 0) && await modelCanUseTools(model, sender?.tab)) {
             if (skills.length > 0) {
-                const catalogue = skills.map(({ name, description }) => `- ${name}: ${description}`).join('\n');
+                const catalogue = skills
+                    .map(({ name, description }) => `- ${name}: ${description.replace(/\s+/g, ' ').trim()}`)
+                    .join('\n');
                 const guidance = 'Call read_skill with a listed name when a skill is relevant to the task. You may ignore all skills.';
                 optimisedMessages.splice(timeContextIndex + 1, 0, createReferenceMessage('SKILLS', `\n${catalogue}\n${guidance}`));
             }
