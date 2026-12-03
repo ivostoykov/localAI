@@ -116,6 +116,7 @@ describe('Skills Library storage', () => {
 describe('Skills Library sidebar', () => {
     let document;
     let showMessage;
+    let hidePopups;
     let query;
 
     beforeEach(() => {
@@ -125,9 +126,13 @@ describe('Skills Library sidebar', () => {
         const register = new Function('getShadowRoot', 'createSkillLibrary', 'showMessage', `
             ${ribbonSource}
             const userAreaContainer = getShadowRoot().querySelector('.lai-user-area');
-            ${mainSource.split('\n').find(line => line.includes('=> libraryBtnClicked(e)'))}
+            ${mainSource.match(/    const libraryBtn = .*\n(?:    libraryBtn\?\.addEventListener.*\n)+/)[0]}
+            ${mainSource.match(/^function userInputBlurred\(e\) \{[\s\S]*?^\}/m)[0]}
+            ${mainSource.match(/^function hidePopups\(e\) \{[\s\S]*?^\}/m)[0]}
+            getShadowRoot().querySelector('#laiUserInput').addEventListener('blur', userInputBlurred);
+            return hidePopups;
         `);
-        register(() => document, () => library, showMessage);
+        hidePopups = register(() => document, () => library, showMessage);
     });
 
     async function open() {
@@ -151,6 +156,42 @@ describe('Skills Library sidebar', () => {
         query('.skill-editor button[type="submit"]').click();
         await waitForPanel();
     }
+
+    it('keeps focus on the prompt during mousedown, then opens Skills on click', async () => {
+        const input = query('#laiUserInput');
+        input.focus();
+        const button = query('#libraryBtn');
+        const event = new document.defaultView.MouseEvent('mousedown', {
+            bubbles: true,
+            cancelable: true,
+            composed: true
+        });
+        button.querySelector('img').dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(true);
+        expect(document.activeElement).toBe(input);
+        expect(query('#skillLibrary')).toBeNull();
+
+        await open();
+        expect(document.activeElement).toBe(query('#skillLibrary'));
+    });
+
+    it('allows the Skills editor to take focus after the prompt blurs', async () => {
+        query('#laiUserInput').focus();
+        const ribbon = query('.user-input-ribbon');
+        ribbon.classList.remove('invisible');
+
+        await open();
+        expect(ribbon.classList.contains('invisible')).toBe(true);
+        hidePopups();
+        query('.skill-new').click();
+        expect(document.activeElement).toBe(query('#skillName'));
+        for (const selector of ['#skillDescription', '#skillBody']) {
+            query(selector).focus();
+            expect(document.activeElement).toBe(query(selector));
+        }
+
+        expect(query('.skill-editor').hidden).toBe(false);
+    });
 
     it('opens the empty panel, creates a skill and reloads it when reopened', async () => {
         await open();
