@@ -21,6 +21,7 @@
 <script defer src="jslib/stt.js"></script>
 <script defer src="jslib/user_input_ribbon.js"></script>
 <script defer src="jslib/draft-store.js"></script>
+<script defer src="jslib/skill-library.js"></script>
 <script defer src="jslib/visibility-gate.js"></script>
 <script defer src="jslib/sidebar-draft.js"></script>
 <script defer src="jslib/sidebar-reconnect.js"></script>
@@ -197,8 +198,8 @@
             <button id="quickPromptBtn" title="Quick Action">
                 <img src="" alt="Insert Prompt" title="Insert Prompt" data-type="insert-prompt" />
             </button>
-            <button id="libraryBtn" title="Library">
-                <img src="" alt="Library" title="Library" data-type="library" />
+            <button id="libraryBtn" title="Skills">
+                <img src="" alt="Skills" title="Skills" data-type="library" />
             </button>
             <button id="eraserBtn" title="Eraser">
                 <img src="" alt="Eraser" title="Eraser" data-type="eraser" />
@@ -267,6 +268,50 @@
     </div>
 </template>
 
+
+<template id="skillLibraryTemplate">
+    <section id="skillLibrary" class="user-command-editor skill-library" aria-label="Skills" tabindex="-1">
+        <header class="skill-actions">
+            <h2>Skills</h2>
+            <button type="button" class="skill-close">Close</button>
+        </header>
+        <div class="skill-catalogue">
+            <button type="button" class="skill-new">New</button>
+            <p class="skill-empty" hidden>No skills yet. Select New to add one.</p>
+            <ul class="skill-list"></ul>
+        </div>
+        <form class="skill-editor" hidden>
+            <label for="skillName">Name</label>
+            <input id="skillName" type="text" spellcheck="false">
+            <label for="skillDescription">Description</label>
+            <textarea id="skillDescription" rows="3"></textarea>
+            <label for="skillBody">Instructions (Markdown)</label>
+            <textarea id="skillBody" rows="8"></textarea>
+            <div class="skill-actions">
+                <button type="submit">Save</button>
+                <button type="button" class="skill-cancel">Cancel</button>
+            </div>
+        </form>
+    </section>
+</template>
+
+<template id="skillEntryTemplate">
+    <li>
+        <strong class="skill-name"></strong>
+        <p class="skill-description"></p>
+        <div class="skill-actions">
+            <button type="button" class="skill-edit">View/Edit</button>
+            <button type="button" class="skill-delete">Delete</button>
+        </div>
+        <div class="skill-confirmation" hidden>
+            <p>Delete this skill?</p>
+            <div class="skill-actions">
+                <button type="button" class="skill-confirm-delete">Delete skill</button>
+                <button type="button" class="skill-cancel-delete">Cancel</button>
+            </div>
+        </div>
+    </li>
+</template>
 
 <template id="editorTemplate">
     <div id="userCommandEditor" class="user-command-editor">

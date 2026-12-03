@@ -83,7 +83,9 @@ async function initSidebar(deadline) {
     userInput?.addEventListener('paste', async e => await onImagePaste(e));
 
     const userAreaContainer = shadowRoot.querySelector('.lai-user-area');
-    userAreaContainer.querySelector('#libraryBtn')?.addEventListener('mousedown', e => libraryBtnClicked(e), { capture: false });
+    const libraryBtn = userAreaContainer.querySelector('#libraryBtn');
+    libraryBtn?.addEventListener('mousedown', e => e.preventDefault());
+    libraryBtn?.addEventListener('click', libraryBtnClicked);
     const quickPromptBtn = userAreaContainer.querySelector('#quickPromptBtn');
     quickPromptBtn?.addEventListener('mousedown', e => e.preventDefault());
     quickPromptBtn?.addEventListener('click', quickPromptClicked);

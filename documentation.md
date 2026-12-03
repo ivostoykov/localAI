@@ -471,3 +471,9 @@ Environment="OLLAMA_ORIGINS=*"
 ```
 sudo systemctl daemon-reload && sudo systemctl restart ollama
 ```
+
+## Skills
+
+Select **Skills** in the sidebar to manage reusable instructions. Select **New** and enter a unique name, a description of when to use the skill, and its instructions in Markdown. Names use up to 64 lowercase letters, digits and single hyphens between words. Descriptions can be up to 1,024 characters.
+
+Use **View/Edit** to inspect or change a skill, or **Delete** and confirm to remove it. Saved skills are available when you reopen the sidebar or start a new session.

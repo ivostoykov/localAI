@@ -1047,3 +1047,62 @@ local-ai *,
         transform: rotate(360deg);
     }
 }
+
+.skill-library {
+    z-index: 20;
+    box-sizing: border-box;
+    width: calc(100% - 1rem);
+    max-width: 32rem;
+    height: auto;
+    max-height: calc(100% - 1rem);
+    overflow: auto;
+    padding: 1rem;
+    color: #222;
+    overflow-wrap: anywhere;
+}
+
+.skill-library h2 {
+    margin: 0;
+}
+
+.skill-library button {
+    width: auto;
+    transform: none;
+    padding-inline: .5rem;
+}
+
+.skill-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+}
+
+.skill-list {
+    list-style: none;
+    padding: 0;
+}
+
+.skill-list li {
+    border-top: 1px solid #aaa;
+    padding: .5rem 0;
+}
+
+.skill-editor:not([hidden]) {
+    display: grid;
+    gap: .5rem;
+}
+
+.skill-editor input,
+.skill-editor textarea {
+    min-width: 0;
+}
+
+.skill-editor textarea {
+    resize: vertical;
+}
+
+.skill-description {
+    white-space: pre-wrap;
+}

@@ -1,5 +1,11 @@
 # Local AI - Changelog
 
+## [Unreleased] - Skills
+
+### Changes
+
+- The sidebar Skills button lets you create, view, edit and delete reusable Markdown instructions (#147).
+
 ## [1.31.17] - 2026-12-02
 
 ### Fixes
