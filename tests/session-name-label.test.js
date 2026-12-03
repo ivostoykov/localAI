@@ -173,10 +173,14 @@ describe('session name label (#130)', () => {
         const storageListeners = [];
         const renderSessionNameLabel = vi.fn();
         const hideSessionDeleteConfirm = vi.fn();
+        const clearSelectedSkills = vi.fn();
+        const onComposerSkillsChanged = vi.fn();
+        const loadComposerSkills = vi.fn();
         const installListeners = new Function(
             'chrome', 'document', 'window', 'sidebarChannel', 'sidebarDraft', 'stopSidebarSpeech',
             'reconcileActiveSessionWithStorage', 'onModelOptionsChanged', 'onSessionsStorageChanged',
             'renderSessionNameLabel', 'hideSessionDeleteConfirm',
+            'clearSelectedSkills', 'onComposerSkillsChanged', 'loadComposerSkills',
             `${installListenersCode}
 return installSidebarListeners;`
         )(
@@ -190,11 +194,16 @@ return installSidebarListeners;`
             vi.fn(),
             loadStorageHandler(renderSessionNameLabel),
             renderSessionNameLabel,
-            hideSessionDeleteConfirm
+            hideSessionDeleteConfirm,
+            clearSelectedSkills,
+            onComposerSkillsChanged,
+            loadComposerSkills
         );
 
         installListeners();
-        expect(storageListeners).toHaveLength(3);
+        expect(storageListeners).toHaveLength(4);
+        expect(storageListeners).toContain(onComposerSkillsChanged);
+        expect(loadComposerSkills).toHaveBeenCalledOnce();
         expect(renderSessionNameLabel).toHaveBeenCalledOnce();
 
         storageListeners[2]({ aiSessions: { newValue: [] } }, 'local');
@@ -203,5 +212,6 @@ return installSidebarListeners;`
         dom.window.document.dispatchEvent(new dom.window.Event('laiActiveSessionChanged'));
         expect(renderSessionNameLabel).toHaveBeenCalledTimes(3);
         expect(hideSessionDeleteConfirm).toHaveBeenCalledOnce();
+        expect(clearSelectedSkills).toHaveBeenCalledOnce();
     });
 });

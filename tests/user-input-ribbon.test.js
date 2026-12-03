@@ -15,6 +15,7 @@ const setupPicker = new Function(
     'getAiUserCommands',
     'getHighestZIndex',
     'popUserCommandList',
+    'clearSelectedSkills',
     `
     ${pickerSource}
     const userAreaContainer = document.querySelector('.lai-user-area');
@@ -30,12 +31,14 @@ describe('Insert Prompt picker in the sidebar iframe', () => {
     let input;
     let popUserCommandList;
     let closeQuickPromptListMenu;
+    let clearSelectedSkills;
 
     beforeEach(() => {
         ({ document } = new JSDOM(sidebarSource).window);
         sidebar = document.getElementById('laiSidebar');
         input = document.getElementById('laiUserInput');
         popUserCommandList = vi.fn();
+        clearSelectedSkills = vi.fn();
         ({ closeQuickPromptListMenu } = setupPicker(
             document,
             () => document,
@@ -47,7 +50,8 @@ describe('Insert Prompt picker in the sidebar iframe', () => {
                 { commandName: 'Beta', commandBody: 'Second body' }
             ],
             () => 100,
-            popUserCommandList
+            popUserCommandList,
+            clearSelectedSkills
         ));
     });
 
@@ -62,6 +66,7 @@ describe('Insert Prompt picker in the sidebar iframe', () => {
     it('keeps the picker open inside the sidebar after the opening click and populates the list', async () => {
         const menu = await openPicker();
         expect(menu.parentElement).toBe(sidebar);
+        expect(clearSelectedSkills).not.toHaveBeenCalled();
         expect([...menu.querySelector('.dynamic-prompt-list').children].map(el => el.textContent))
             .toEqual(['Alpha', 'Beta']);
         expect(document.activeElement).toBe(menu.querySelector('.search-input'));
@@ -78,6 +83,7 @@ describe('Insert Prompt picker in the sidebar iframe', () => {
 
         await vi.waitFor(() => expect(input.value).toBe('Second body'));
         expect(document.activeElement).toBe(input);
+        expect(clearSelectedSkills).toHaveBeenCalledOnce();
         expect(document.querySelector('.prompt-menu')).toBeNull();
         expect(submit).not.toHaveBeenCalled();
         expect(keydown).not.toHaveBeenCalled();

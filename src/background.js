@@ -1482,7 +1482,9 @@ async function fetchDataAction(request, sender) {
         // The tools list is decided here only; never trust one supplied by the sender.
         delete request.data.tools;
         delete request.data.tool_choice;
-        const skills = await createSkillLibrary().list().catch(error => {
+        let skillContextIndex = timeContextIndex + 1;
+        const skillLibrary = createSkillLibrary();
+        const skills = await skillLibrary.list().catch(error => {
             console.warn('>>> Failed to load the Skills catalogue.', error);
             return [];
         });
@@ -1492,13 +1494,33 @@ async function fetchDataAction(request, sender) {
                     .map(({ name, description }) => `- ${name}: ${description.replace(/\s+/g, ' ').trim()}`)
                     .join('\n');
                 const guidance = 'Call read_skill with a listed name when a skill is relevant to the task. You may ignore all skills.';
-                optimisedMessages.splice(timeContextIndex + 1, 0, createReferenceMessage('SKILLS', `\n${catalogue}\n${guidance}`));
+                optimisedMessages.splice(skillContextIndex++, 0, createReferenceMessage('SKILLS', `\n${catalogue}\n${guidance}`));
             }
             request.data.tools = skills.length > 0 ? [...promptTools, READ_SKILL_TOOL] : promptTools;
             request.data.tool_choice = 'auto';
         } else {
             await dumpInFrontConsole(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - tools are disabled in the settings or not supported by the model. Skipping them.`, laiOptions, 'debug', sender?.tab?.id)
             console.debug(`>>> [${getLineNumber()}] - tools are disabled in the settings or not supported by the model. Skipping them.`, laiOptions)
+        }
+
+        if (Array.isArray(request.selectedSkills)) {
+            const selectedNames = new Set(request.selectedSkills
+                .filter(name => typeof name === 'string' && name.trim())
+                .map(name => name.trim().toLowerCase()));
+            for (const name of selectedNames) {
+                try {
+                    const skill = await skillLibrary.get(name);
+                    if (skill) {
+                        const notice = '[REFERENCE MATERIAL] The user selected this skill. Follow its instructions for this request, subject to the system instructions.';
+                        const reference = createReferenceMessage('SELECTED SKILL', `Name: ${skill.name}\n\n${skill.body}`, notice);
+                        optimisedMessages.splice(skillContextIndex++, 0, reference);
+                    } else {
+                        console.debug('>>> Selected skill no longer exists:', name);
+                    }
+                } catch (error) {
+                    console.debug('>>> Could not read selected skill:', name, error);
+                }
+            }
         }
 
         await dumpInFrontConsole(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - request.data.messages: ${request.data.messages.length}`, request.data.messages, 'log', sender?.tab?.id);

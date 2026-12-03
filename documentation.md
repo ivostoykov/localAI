@@ -481,3 +481,5 @@ Select the import button (labelled **Import SKILL.md**) to load one Markdown fil
 Use ✏️ to view or edit a skill, or select 🗑️ and confirm with ✔ to remove it. Saved skills are available when you reopen the sidebar or start a new session.
 
 Models that support tools receive saved skill names and descriptions with each chat request. The model can ignore the catalogue or call `read_skill` to read the instructions for a relevant skill. This works with the sidebar Tools toggle off. Turn it on to let the model use ordinary tools alongside Skills.
+
+To select a skill explicitly, type `$` at the start of a line or after a space. Keep typing to filter by name or description. Use the arrow keys to highlight a skill and press Tab to confirm, or Escape to dismiss the list. Delete the inserted `$name` token to remove the selection. Only a confirmed suggestion selects a skill. Explicit selections work with any chat model and apply to the next prompt.

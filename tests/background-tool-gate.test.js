@@ -434,3 +434,55 @@ describe('Skills in chat requests (#149)', () => {
         expect(env.sentBodies[0].tools).toEqual(INTERNAL);
     });
 });
+
+
+describe('Explicitly selected skills in chat requests (#150)', () => {
+    const isSelectedSkill = message => message.content?.includes('[SELECTED SKILL]:');
+
+    it.each([false, true])('includes each selected skill body once with tool support=%s', async canUseTools => {
+        const env = createEnv({ bodies: [finalReply], skills: [skill, secondSkill], canUseTools });
+        const saved = [];
+        env.deps.saveSession.mockImplementation(async session => {
+            saved.push(structuredClone(session.messages));
+            return true;
+        });
+
+        const userInput = 'Review $check-draft and $plan-draft';
+        expect((await env.run({
+            tools: false,
+            data: { userInput },
+            selectedSkills: [skill.name, ' CHECK-DRAFT ', secondSkill.name, 'removed', { name: 'fake', body: 'Sender body' }]
+        })).status).toBe('success');
+
+        const [request] = env.sentBodies;
+        const selected = request.messages.filter(isSelectedSkill);
+        expect(selected).toEqual([
+            { role: 'user', content: expect.stringContaining(`[SELECTED SKILL]: Name: ${skill.name}\n\n${skill.body}`) },
+            { role: 'user', content: expect.stringContaining(`[SELECTED SKILL]: Name: ${secondSkill.name}\n\n${secondSkill.body}`) }
+        ]);
+        expect(selected[0].content).toContain('The user selected this skill. Follow its instructions');
+        expect(JSON.stringify(request)).not.toContain('Sender body');
+        expect(request).not.toHaveProperty('selectedSkills');
+        expect(env.deps.console.debug).toHaveBeenCalledWith('>>> Selected skill no longer exists:', 'removed');
+        const catalogueIndex = request.messages.findIndex(message => message.content.includes('[SKILLS]:'));
+        if (canUseTools) {
+            expect(catalogueIndex).toBeGreaterThanOrEqual(0);
+            expect(request.messages[catalogueIndex + 1]).toEqual(selected[0]);
+            expect(request.tools).toEqual([env.deps.READ_SKILL_TOOL]);
+        } else {
+            expect(catalogueIndex).toBe(-1);
+            expect(request).not.toHaveProperty('tools');
+        }
+        expect(saved[0]).toEqual([{ role: 'user', content: userInput }]);
+        expect(saved.at(-1)).toEqual([{ role: 'user', content: userInput }, finalReply.message]);
+        expect(env.deps.backgroundMemory.storeToolCallEmbedding).not.toHaveBeenCalled();
+        expect(env.deps.backgroundMemory.storeTurnWithEmbeddings)
+            .toHaveBeenCalledWith('session-1', 1, 1, userInput, 'Final answer');
+    });
+
+    it('does not resolve a pasted or typed skill name without explicit selection', async () => {
+        const env = createEnv({ bodies: [finalReply], skills: [skill], canUseTools: false });
+        expect((await env.run({ data: { userInput: '$check-draft' } })).status).toBe('success');
+        expect(env.sentBodies[0].messages.some(isSelectedSkill)).toBe(false);
+    });
+});
