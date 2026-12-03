@@ -88,7 +88,7 @@ function validateSkill(skill, skills = [], originalName) {
     return null;
 }
 
-function createSkillLibrary(storage = chrome.storage.local, locks = navigator.locks) {
+function createSkillLibrary(storage = chrome.storage.local, locks = globalThis.navigator?.locks) {
     async function list() {
         const entries = await storage.get(storageSkillsKey);
         return entries[storageSkillsKey] ?? [];

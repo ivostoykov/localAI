@@ -60,6 +60,7 @@ function createDeps(bodies) {
             }
         },
         getLaiOptions: vi.fn(async () => ({ toolFunc: '', debug: false })),
+        createSkillLibrary: () => ({ list: async () => [] }),
         getPromptTools: vi.fn(async () => [{ type: 'function', function: { name: 'browse_url' } }]),
         getInternalToolNames: () => ['browse_url'],
         getAiUrl: vi.fn(async () => 'http://localhost:11434/api/chat'),

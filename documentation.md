@@ -479,3 +479,5 @@ Select **Skills** in the sidebar or enter `/skills` (alias `/skill`) on its own 
 Select the import button (labelled **Import SKILL.md**) to load one Markdown file from disk. When the file starts with a `---` frontmatter block, its `name` and `description` fill the editor and the remaining text becomes the instructions unchanged; the editor opens for review and nothing is saved until you select **Save skill** (💾). Files over 256 KiB, empty files and files that cannot be read are rejected.
 
 Use ✏️ to view or edit a skill, or select 🗑️ and confirm with ✔ to remove it. Saved skills are available when you reopen the sidebar or start a new session.
+
+Models that support tools receive saved skill names and descriptions with each chat request. The model can ignore the catalogue or call `read_skill` to read the instructions for a relevant skill. This works with the sidebar Tools toggle off. Turn it on to let the model use ordinary tools alongside Skills.
