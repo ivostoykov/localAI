@@ -6,6 +6,7 @@
 
 - The sidebar Skills button lets you create, view, edit and delete reusable Markdown instructions (#147).
 - Added `/skills` (`/skill`), the `/del` alias for `/delete`, and pictogram controls in the Skills panel (#157).
+- Skills can import one SKILL.md file: `name` and `description` from frontmatter prefill the editor and the body stays unchanged until the user saves (#148).
 
 ## [1.31.17] - 2026-12-02
 

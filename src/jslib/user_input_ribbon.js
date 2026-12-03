@@ -126,6 +126,17 @@ async function libraryBtnClicked(e) {
     return openSkillsPanel(e.composedPath()[0].closest('#libraryBtn'));
 }
 
+const skillImportByteLimit = 256 * 1024;
+
+function readSkillFile(file, view) {
+    return new Promise((resolve, reject) => {
+        const reader = new view.FileReader();
+        reader.addEventListener('load', () => resolve(String(reader.result)));
+        reader.addEventListener('error', () => reject(reader.error ?? new Error('The file could not be read.')));
+        reader.readAsText(file);
+    });
+}
+
 async function openSkillsPanel(opener) {
     const root = getShadowRoot();
     const sidebar = root?.querySelector('#laiSidebar');
@@ -142,6 +153,7 @@ async function openSkillsPanel(opener) {
         existing.focus();
     } else {
         const panel = template.content.firstElementChild.cloneNode(true);
+        laiSetImg(panel.querySelector('.skill-import img'));
         const library = createSkillLibrary();
         const catalogue = panel.querySelector('.skill-catalogue');
         const list = panel.querySelector('.skill-list');
@@ -150,20 +162,22 @@ async function openSkillsPanel(opener) {
         const description = form.querySelector('#skillDescription');
         const body = form.querySelector('#skillBody');
         const newButton = panel.querySelector('.skill-new');
+        const importButton = panel.querySelector('.skill-import');
         let editing;
         let editorOpener;
         let displayedBody;
         let displayedDescription;
 
-        function openEditor(skill, button) {
+        function openEditor(skill, button, draft = skill) {
             editing = skill;
             editorOpener = button;
-            name.value = skill?.name ?? '';
-            description.value = skill?.description ?? '';
-            body.value = skill?.body ?? '';
+            name.value = draft?.name ?? '';
+            description.value = draft?.description ?? '';
+            body.value = draft?.body ?? '';
             displayedBody = body.value;
             displayedDescription = description.value;
             newButton.disabled = true;
+            importButton.disabled = true;
             catalogue.hidden = true;
             form.hidden = false;
             name.focus();
@@ -173,6 +187,7 @@ async function openSkillsPanel(opener) {
             form.hidden = true;
             catalogue.hidden = false;
             newButton.disabled = false;
+            importButton.disabled = false;
             (editorOpener?.isConnected ? editorOpener : newButton).focus();
         }
 
@@ -244,6 +259,45 @@ async function openSkillsPanel(opener) {
             }
         });
         newButton.addEventListener('click', event => openEditor(undefined, event.composedPath()[0]));
+        importButton.addEventListener('click', event => {
+            const button = event.composedPath()[0];
+            const ownerDocument = panel.ownerDocument;
+            const input = ownerDocument.createElement('input');
+            input.type = 'file';
+            input.accept = '.md,.markdown,text/markdown';
+            input.className = 'skill-import-input';
+            input.hidden = true;
+            ownerDocument.body.appendChild(input);
+            const remove = () => input.remove();
+            const fail = message => {
+                remove();
+                showMessage(message, 'error');
+            };
+            input.addEventListener('cancel', remove);
+            input.addEventListener('change', async () => {
+                const file = input.files?.[0];
+                if (!file) { remove(); return; }
+                if (file.size > skillImportByteLimit) {
+                    fail('Choose a SKILL.md file no larger than 256 KiB.');
+                    return;
+                }
+                if (file.size === 0) {
+                    fail('This SKILL.md file is empty.');
+                    return;
+                }
+                let text;
+                try {
+                    text = await readSkillFile(file, ownerDocument.defaultView);
+                } catch (error) {
+                    console.debug('The selected SKILL.md file could not be read.', error);
+                    fail('The selected SKILL.md file could not be read.');
+                    return;
+                }
+                remove();
+                openEditor(undefined, button, parseSkillMarkdown(text));
+            });
+            input.click();
+        });
         form.querySelector('.skill-cancel').addEventListener('click', closeEditor);
         name.addEventListener('input', event => {
             const input = event.composedPath()[0];

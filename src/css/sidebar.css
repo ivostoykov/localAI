@@ -1088,6 +1088,12 @@ local-ai *,
     cursor: default;
 }
 
+.skill-library button img {
+    display: block;
+    width: 1.2rem;
+    height: 1.2rem;
+}
+
 .skill-actions {
     display: flex;
     flex-wrap: wrap;

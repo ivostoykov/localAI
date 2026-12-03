@@ -476,4 +476,6 @@ sudo systemctl daemon-reload && sudo systemctl restart ollama
 
 Select **Skills** in the sidebar or enter `/skills` (alias `/skill`) on its own to manage reusable instructions. The command keeps any streaming reply running. Select **New skill** (➕) and enter a unique name, a description of when to use the skill, and its instructions in Markdown. Names use up to 64 lowercase letters, digits and single hyphens between words. Descriptions can be up to 1,024 characters.
 
+Select the import button (labelled **Import SKILL.md**) to load one Markdown file from disk. When the file starts with a `---` frontmatter block, its `name` and `description` fill the editor and the remaining text becomes the instructions unchanged; the editor opens for review and nothing is saved until you select **Save skill** (💾). Files over 256 KiB, empty files and files that cannot be read are rejected.
+
 Use ✏️ to view or edit a skill, or select 🗑️ and confirm with ✔ to remove it. Saved skills are available when you reopen the sidebar or start a new session.
