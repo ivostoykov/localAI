@@ -1,6 +1,6 @@
 function validateSkill(skill, skills = [], originalName) {
-    const name = skill.name.trim();
-    const description = skill.description.trim();
+    const name = typeof skill?.name === 'string' ? skill.name.trim() : '';
+    const description = typeof skill?.description === 'string' ? skill.description.trim() : '';
     if (!name) { return 'Enter a skill name.'; }
     if (name.length > 64 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)) {
         return 'Use up to 64 lowercase letters, digits and single hyphens between words.';
@@ -10,7 +10,7 @@ function validateSkill(skill, skills = [], originalName) {
     }
     if (!description) { return 'Enter a skill description.'; }
     if (description.length > 1024) { return 'Use no more than 1024 characters for the description.'; }
-    if (!skill.body.trim()) { return 'Enter the skill instructions.'; }
+    if (typeof skill.body !== 'string' || !skill.body.trim()) { return 'Enter the skill instructions.'; }
     return null;
 }
 
@@ -53,7 +53,9 @@ function createSkillLibrary(storage = chrome.storage.local, locks = navigator.lo
     return {
         list,
         async get(name) {
-            return (await list()).find(skill => skill.name.toLowerCase() === name.trim().toLowerCase());
+            if (typeof name !== 'string') { return undefined; }
+            const lookupName = name.trim().toLowerCase();
+            return (await list()).find(skill => skill.name.toLowerCase() === lookupName);
         },
         create: skill => save(skill),
         update: (name, skill) => save(skill, name),

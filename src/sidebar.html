@@ -198,8 +198,8 @@
             <button id="quickPromptBtn" title="Quick Action">
                 <img src="" alt="Insert Prompt" title="Insert Prompt" data-type="insert-prompt" />
             </button>
-            <button id="libraryBtn" title="Library">
-                <img src="" alt="Library" title="Library" data-type="library" />
+            <button id="libraryBtn" title="Skills">
+                <img src="" alt="Skills" title="Skills" data-type="library" />
             </button>
             <button id="eraserBtn" title="Eraser">
                 <img src="" alt="Eraser" title="Eraser" data-type="eraser" />
@@ -270,21 +270,21 @@
 
 
 <template id="skillLibraryTemplate">
-    <section id="skillLibrary" class="user-command-editor skill-library" aria-label="Skills Library" tabindex="-1">
+    <section id="skillLibrary" class="user-command-editor skill-library" aria-label="Skills" tabindex="-1">
         <header class="skill-actions">
-            <h2>Skills Library</h2>
+            <h2>Skills</h2>
             <button type="button" class="skill-close">Close</button>
         </header>
         <div class="skill-catalogue">
             <button type="button" class="skill-new">New</button>
-            <p class="skill-empty" hidden>Library is empty.</p>
+            <p class="skill-empty" hidden>No skills yet. Select New to add one.</p>
             <ul class="skill-list"></ul>
         </div>
         <form class="skill-editor" hidden>
             <label for="skillName">Name</label>
             <input id="skillName" type="text" spellcheck="false">
             <label for="skillDescription">Description</label>
-            <input id="skillDescription" type="text">
+            <textarea id="skillDescription" rows="3"></textarea>
             <label for="skillBody">Instructions (Markdown)</label>
             <textarea id="skillBody" rows="8"></textarea>
             <div class="skill-actions">

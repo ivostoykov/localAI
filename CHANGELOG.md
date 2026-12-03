@@ -1,10 +1,10 @@
 # Local AI - Changelog
 
-## [1.31.18] - 2026-12-03
+## [Unreleased] - Skills
 
 ### Changes
 
-- The sidebar Library lets you create, view, edit and delete reusable Markdown instructions (#147).
+- The sidebar Skills button lets you create, view, edit and delete reusable Markdown instructions (#147).
 
 ## [1.31.17] - 2026-12-02
 

@@ -129,8 +129,8 @@ async function libraryBtnClicked(e) {
     const template = root?.getElementById('skillLibraryTemplate');
     const entryTemplate = root?.getElementById('skillEntryTemplate');
     if (!sidebar || !template || !entryTemplate) {
-        console.debug('Skills Library panel or template is unavailable.');
-        showMessage('Could not open the Skills Library.', 'error');
+        console.debug('Skills panel or template is unavailable.');
+        showMessage('Could not open Skills.', 'error');
         return;
     }
 
@@ -150,6 +150,7 @@ async function libraryBtnClicked(e) {
         let editing;
         let editorOpener;
         let displayedBody;
+        let displayedDescription;
 
         function openEditor(skill, button) {
             editing = skill;
@@ -158,6 +159,7 @@ async function libraryBtnClicked(e) {
             description.value = skill?.description ?? '';
             body.value = skill?.body ?? '';
             displayedBody = body.value;
+            displayedDescription = description.value;
             catalogue.hidden = true;
             form.hidden = false;
             name.focus();
@@ -174,7 +176,7 @@ async function libraryBtnClicked(e) {
             try {
                 await action();
             } catch (error) {
-                console.debug('Skills Library operation failed.', error);
+                console.debug('Skills operation failed.', error);
                 showMessage(error.message, 'error');
             } finally {
                 panel.inert = false;
@@ -214,9 +216,19 @@ async function libraryBtnClicked(e) {
             panel.querySelector('.skill-empty').hidden = skills.length !== 0;
         }
 
-        panel.querySelector('.skill-close').addEventListener('click', () => {
+        function closePanel() {
             panel.remove();
             opener?.focus();
+        }
+
+        panel.querySelector('.skill-close').addEventListener('click', closePanel);
+        panel.addEventListener('keydown', event => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                if (form.hidden) { closePanel(); }
+                else { closeEditor(); }
+            }
         });
         newButton.addEventListener('click', event => openEditor(undefined, event.composedPath()[0]));
         form.querySelector('.skill-cancel').addEventListener('click', closeEditor);
@@ -229,7 +241,8 @@ async function libraryBtnClicked(e) {
             event.preventDefault();
             const skill = {
                 name: name.value,
-                description: description.value,
+                description: editing && description.value === displayedDescription
+                    ? editing.description : description.value,
                 body: editing && body.value === displayedBody ? editing.body : body.value
             };
             let saved = false;

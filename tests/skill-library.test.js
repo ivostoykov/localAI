@@ -62,20 +62,40 @@ describe('Skills Library storage', () => {
     });
 
     it.each([
+        [{ name: undefined }, 'Enter a skill name.'],
+        [{ name: 123 }, 'Enter a skill name.'],
         [{ name: ' ' }, 'Enter a skill name.'],
         [{ name: 'Review' }, 'Use up to 64 lowercase letters, digits and single hyphens between words.'],
         [{ name: '-review' }, 'Use up to 64 lowercase letters, digits and single hyphens between words.'],
         [{ name: 'review-' }, 'Use up to 64 lowercase letters, digits and single hyphens between words.'],
         [{ name: 'review--notes' }, 'Use up to 64 lowercase letters, digits and single hyphens between words.'],
         [{ name: 'a'.repeat(65) }, 'Use up to 64 lowercase letters, digits and single hyphens between words.'],
+        [{ description: 123 }, 'Enter a skill description.'],
         [{ description: ' ' }, 'Enter a skill description.'],
         [{ description: 'a'.repeat(1025) }, 'Use no more than 1024 characters for the description.'],
+        [{ body: 123 }, 'Enter the skill instructions.'],
         [{ body: '\n ' }, 'Enter the skill instructions.']
     ])('reports a specific validation error for %j', async (changes, message) => {
         const input = { ...skill, ...changes };
         expect(validateSkill(input)).toBe(message);
         await expect(library.create(input)).rejects.toThrow(message);
         expect(storage.set).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        [{}, 'Enter a skill name.'],
+        [{ name: 'x' }, 'Enter a skill description.'],
+        [{ name: 'x', description: 'When relevant' }, 'Enter the skill instructions.']
+    ])('validates partial imported skills %j', async (input, message) => {
+        expect(validateSkill(input)).toBe(message);
+        await expect(library.create(input)).rejects.toThrow(message);
+        expect(storage.set).not.toHaveBeenCalled();
+    });
+
+    it('returns undefined for a non-string lookup without reading storage', async () => {
+        expect(await library.get(null)).toBeUndefined();
+        expect(await library.get(123)).toBeUndefined();
+        expect(storage.get).not.toHaveBeenCalled();
     });
 
     it('detects case-insensitive duplicates and rejects a conflicting rename', async () => {
@@ -134,9 +154,12 @@ describe('Skills Library sidebar', () => {
 
     it('opens the empty panel, creates a skill and reloads it when reopened', async () => {
         await open();
+        expect(query('#libraryBtn').title).toBe('Skills');
+        expect(query('#skillLibrary').getAttribute('aria-label')).toBe('Skills');
         expect(query('.skill-empty').hidden).toBe(false);
+        expect(query('.skill-empty').textContent).toBe('No skills yet. Select New to add one.');
         query('.skill-new').click();
-        enter('Review NOTES', 'When reviewing', 'Read first.');
+        enter('Review NOTES', 'When reviewing\nUse for drafts.', 'Read first.');
         await save();
         expect(showMessage).toHaveBeenCalledWith('Skill saved.', 'success');
         expect(query('.skill-name').textContent).toBe('review-notes');
@@ -145,7 +168,7 @@ describe('Skills Library sidebar', () => {
         query('.skill-close').click();
         expect(query('#skillLibrary')).toBeNull();
         await open();
-        expect(query('.skill-description').textContent).toBe('When reviewing');
+        expect(query('.skill-description').textContent).toBe('When reviewing\nUse for drafts.');
     });
 
     it('shows a duplicate error and lets the user cancel', async () => {
@@ -173,6 +196,39 @@ describe('Skills Library sidebar', () => {
         query('#skillName').value = 'renamed';
         await save();
         expect((await library.get('renamed')).body).toBe(body);
+    });
+
+    function pressEscape(target) {
+        const event = new document.defaultView.KeyboardEvent('keydown', {
+            key: 'Escape',
+            bubbles: true,
+            cancelable: true,
+            composed: true
+        });
+        target.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(true);
+    }
+
+    it('cancels the editor and discards changes on Escape', async () => {
+        await open();
+        query('.skill-new').click();
+        enter('draft', 'Draft skill', 'Unsaved instructions');
+
+        pressEscape(query('#skillBody'));
+
+        expect(query('.skill-editor').hidden).toBe(true);
+        expect(query('.skill-catalogue').hidden).toBe(false);
+        expect(document.activeElement).toBe(query('.skill-new'));
+        expect(await library.list()).toEqual([]);
+        query('.skill-new').click();
+        expect(query('#skillBody').value).toBe('');
+    });
+
+    it('closes the catalogue and restores focus on Escape', async () => {
+        await open();
+        pressEscape(query('.skill-new'));
+        expect(query('#skillLibrary')).toBeNull();
+        expect(document.activeElement).toBe(query('#libraryBtn'));
     });
 
     it('deletes only after confirmation', async () => {

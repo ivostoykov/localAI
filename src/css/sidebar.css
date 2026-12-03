@@ -1102,3 +1102,7 @@ local-ai *,
 .skill-editor textarea {
     resize: vertical;
 }
+
+.skill-description {
+    white-space: pre-wrap;
+}
