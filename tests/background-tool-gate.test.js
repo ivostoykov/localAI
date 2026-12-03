@@ -29,6 +29,10 @@ const load = deps => new Function('deps', `with (deps) { ${gateCode}\n${roleBoun
 
 const skillLibrarySource = fs.readFileSync(path.join(__dirname, '../src/jslib/skill-library.js'), 'utf-8');
 const internalToolsSource = fs.readFileSync(path.join(__dirname, '../src/jslib/internal-tools.js'), 'utf-8');
+const rankingSource = fs.readFileSync(path.join(__dirname, '../src/jslib/skill-ranking.js'), 'utf-8');
+const loadRanking = new Function('askDecision', `${rankingSource}\nreturn rankSkills;`);
+const decisionSource = fs.readFileSync(path.join(__dirname, '../src/jslib/decision-model.js'), 'utf-8');
+
 const loadSkills = new Function(
     'chrome', 'storageSkillsKey',
     `${skillLibrarySource}\n${internalToolsSource}
@@ -50,7 +54,10 @@ const call = (name, args = {}) => ({ function: { name, arguments: args } });
 const toolsReply = (...calls) => ({ message: { role: 'assistant', content: '', tool_calls: calls } });
 const finalReply = { message: { role: 'assistant', content: 'Final answer' } };
 
-function createEnv({ bodies, externalTools = [], toolFunc = 'http://tools.local/api', canUseTools = true, skills = [] }) {
+function createEnv({
+    bodies, externalTools = [], toolFunc = 'http://tools.local/api', canUseTools = true,
+    skills = [], decisionModelEnabled = false, askDecision = vi.fn(async () => null), recentMessages = []
+}) {
     const sentBodies = [];
     const storage = { local: { get: vi.fn(async () => ({ aiSkills: structuredClone(skills) })) } };
     const skillTools = loadSkills({ storage }, 'aiSkills');
@@ -68,10 +75,11 @@ function createEnv({ bodies, externalTools = [], toolFunc = 'http://tools.local/
         getLineNumber: () => 'test',
         console: { debug: vi.fn(), warn: vi.fn(), error: vi.fn(), log: vi.fn() },
         chrome: { runtime: {}, tabs: { sendMessage: vi.fn(async () => undefined), get: vi.fn(async id => ({ id })) } },
-        getLaiOptions: vi.fn(async () => ({ toolFunc, debug: false })),
+        getLaiOptions: vi.fn(async () => ({ toolFunc, debug: false, decisionModelEnabled })),
         getPromptTools: vi.fn(async () => [...INTERNAL, ...externalTools]),
         createSkillLibrary: skillTools.createSkillLibrary,
         READ_SKILL_TOOL: skillTools.READ_SKILL_TOOL,
+        rankSkills: loadRanking(askDecision),
         getInternalToolNames: () => [
             ...INTERNAL.map(tool => tool.function.name),
             skillTools.READ_SKILL_TOOL.function.name
@@ -82,7 +90,7 @@ function createEnv({ bodies, externalTools = [], toolFunc = 'http://tools.local/
         getAiModel: vi.fn(async () => 'model'),
         resolveModelNameForRequest: vi.fn(async model => model),
         applyAutomaticModelOptions: vi.fn(async data => data),
-        getSessionForRequest: vi.fn(async id => ({ id, messages: [], titleGenerated: true })),
+        getSessionForRequest: vi.fn(async id => ({ id, messages: structuredClone(recentMessages), titleGenerated: true })),
         processCommandArguments: vi.fn(async () => ({ pageContent: null, pageHash: null })),
         replaceCommandPlaceholders: text => text,
         backgroundMemory: {
@@ -484,5 +492,228 @@ describe('Explicitly selected skills in chat requests (#150)', () => {
         const env = createEnv({ bodies: [finalReply], skills: [skill], canUseTools: false });
         expect((await env.run({ data: { userInput: '$check-draft' } })).status).toBe('success');
         expect(env.sentBodies[0].messages.some(isSelectedSkill)).toBe(false);
+    });
+});
+
+describe('optional Skills ranking (#151)', () => {
+    const catalogue = Array.from({ length: 11 }, (_, i) => ({
+        name: `skill-${i}`, description: `Describe item\n ${i}."`, body: `Private body ${i}`
+    }));
+    const answer = score => ({ type: 'score', score });
+    const answersFor = scores => Object.fromEntries(scores.map((score, i) => [`skill_${i}`, answer(score)]));
+    const envFor = options => createEnv({
+        bodies: [finalReply], skills: catalogue, decisionModelEnabled: true, ...options
+    });
+    const namesIn = request => {
+        const message = request.messages.find(message => message.content?.includes('[SKILLS]:'));
+        return [...(message?.content.matchAll(/^- (.+?): /gm) ?? [])].map(match => match[1]);
+    };
+    const toolNames = request => request.tools?.map(tool => tool.function.name);
+
+    function traceIn(env) {
+        const prefix = '>>> Skills ranking ';
+        const traces = env.deps.console.debug.mock.calls.filter(([message]) => message?.startsWith(prefix));
+        expect(traces).toHaveLength(1);
+        const [[message]] = traces;
+        expect(env.deps.dumpInFrontConsole.mock.calls.filter(([text]) => text?.startsWith(prefix)))
+            .toEqual([[message, null, 'debug', 1]]);
+        return JSON.parse(message.slice(prefix.length));
+    }
+
+    it.each([
+        ['below threshold', true, true, catalogue.slice(0, 10), 'catalogue has at most 10 skills'],
+        ['decision model disabled', true, false, catalogue, 'decision model disabled'],
+        ['unsupported chat model', false, true, catalogue, 'model does not support tools']
+    ])('skips ranking for %s', async (_, canUseTools, decisionModelEnabled, skills, reason) => {
+        const askDecision = vi.fn();
+        const env = envFor({ askDecision, canUseTools, decisionModelEnabled, skills });
+        expect((await env.run()).status).toBe('success');
+        expect(askDecision).not.toHaveBeenCalled();
+        expect(namesIn(env.sentBodies[0])).toEqual(canUseTools ? skills.map(skill => skill.name) : []);
+        expect(traceIn(env)).toMatchObject({ catalogueSize: skills.length, status: 'skipped', reason });
+    });
+
+    it('sends one bounded score question per unselected skill and retains recent context', async () => {
+        const askDecision = vi.fn(async () => answersFor(Array(10).fill(1.5)));
+        const prior = [
+            { role: 'user', content: 'Old context '.repeat(9000) },
+            { role: 'assistant', content: 'Old reply '.repeat(9000) },
+            { role: 'user', content: 'When are apples harvested?' },
+            { role: 'assistant', content: 'Many varieties ripen in autumn.' },
+            { role: 'tool', content: 'Omit this tool output' }
+        ];
+        const env = envFor({ askDecision, recentMessages: prior });
+        const currentRequest = 'and for pears?';
+        expect((await env.run({ data: { userInput: currentRequest }, selectedSkills: [' SKILL-10 '] })).status)
+            .toBe('success');
+
+        expect(askDecision).toHaveBeenCalledOnce();
+        const [state, questions, signal] = askDecision.mock.calls[0];
+        expect(signal.aborted).toBe(false);
+        expect(state).toEqual({ currentRequest, recentConversation: prior.slice(2, 4) });
+        expect(Object.keys(questions)).toEqual(Array.from({ length: 10 }, (_, i) => `skill_${i}`));
+        expect(questions.skill_0).toMatchObject({
+            type: 'score',
+            instructions: expect.stringContaining('Describe item 0.'),
+            criteria: [expect.any(String), expect.any(String), expect.any(String)]
+        });
+        expect(JSON.stringify(questions)).not.toContain('skill-10');
+        expect(JSON.stringify({ state, questions })).not.toContain('Private body');
+        expect(Buffer.byteLength(JSON.stringify({ model: 'clef:27b-cloud', state, questions }))).toBeLessThan(65_536);
+
+        const request = env.sentBodies[0];
+        expect(namesIn(request)).toEqual(['skill-10', 'skill-0', 'skill-1', 'skill-2', 'skill-3', 'skill-4']);
+        expect(request.messages).toContainEqual(expect.objectContaining({
+            content: expect.stringContaining('[SELECTED SKILL]: Name: skill-10\n\nPrivate body 10')
+        }));
+    });
+
+    it('truncates the current request only after stripping oversized conversation context', async () => {
+        const askDecision = vi.fn(async () => answersFor(Array(11).fill(1.5)));
+        const text = 'Could you check this? ' + ('🌍漢字"\\'.repeat(20_000));
+        const recentMessages = [{ role: 'assistant', content: 'Previous reply' }];
+        const env = envFor({ askDecision, recentMessages });
+        expect((await env.run({ data: { userInput: text } })).status).toBe('success');
+        const [state, questions] = askDecision.mock.calls[0];
+        expect(state.recentConversation).toEqual([]);
+        expect(state.currentRequest).toMatch(/^Could you check this\?/);
+        expect(state.currentRequest.length).toBeLessThan(text.length);
+        expect(state.currentRequest).not.toMatch(/[\uD800-\uDBFF]$/);
+        expect(Buffer.byteLength(JSON.stringify({ state, questions }))).toBeLessThanOrEqual(60_000);
+    });
+
+    it('sorts scores and logs all of them alongside the capped shortlist', async () => {
+        const scores = [1.32, 0.5, 1.7, 1.8, 1.4, 1.3, 1.9, 0, 1.6, 2, 1.29];
+        const askDecision = vi.fn(async () => answersFor(scores));
+        const env = envFor({ askDecision });
+        expect((await env.run()).status).toBe('success');
+        const shortlist = [9, 6, 3, 2, 8, 4].map(i => `skill-${i}`);
+        expect(namesIn(env.sentBodies[0])).toEqual(shortlist);
+        expect(env.deps.modelCanUseTools).toHaveBeenCalledOnce();
+        expect(traceIn(env)).toEqual({
+            catalogueSize: 11, status: 'ranked', elapsedMs: expect.any(Number),
+            scores: scores.map((score, i) => ({ name: `skill-${i}`, score })).sort((a, b) => b.score - a.score),
+            shortlist
+        });
+    });
+
+    it('honours the cut-off and lets read_skill look up a shortlisted-out skill', async () => {
+        const scores = [1.24, 1.25, 1.9, ...Array(8).fill(0.1)];
+        const askDecision = vi.fn(async () => answersFor(scores));
+        const env = envFor({
+            askDecision, bodies: [toolsReply(call('read_skill', { name: 'skill-0' })), finalReply]
+        });
+        expect((await env.run({ tools: false })).status).toBe('success');
+        expect(namesIn(env.sentBodies[0])).toEqual(['skill-2', 'skill-1']);
+        expect(toolNames(env.sentBodies[0])).toEqual(['read_skill']);
+        expect(env.toolMessages()[0].content).toContain('Private body 0');
+        expect(askDecision).toHaveBeenCalledOnce();
+    });
+
+    it.each([false, true])('omits Skills after zero survivors and preserves the Tools toggle (%s)', async tools => {
+        const askDecision = vi.fn(async () => answersFor(Array(11).fill(0.3)));
+        const ext = external('weather');
+        const env = envFor({ askDecision, externalTools: [ext] });
+        expect((await env.run({ tools })).status).toBe('success');
+        const [request] = env.sentBodies;
+        expect(request.messages.some(message => message.content.includes('[SKILLS]:'))).toBe(false);
+        expect(request.tools).toEqual(tools ? [...INTERNAL, ext] : undefined);
+        expect(request.tool_choice).toBe(tools ? 'auto' : undefined);
+        expect(traceIn(env).shortlist).toEqual([]);
+    });
+
+    it('delivers all explicit selections even when they exceed the automatic shortlist cap', async () => {
+        const selectedSkills = catalogue.slice(0, 7).map(skill => skill.name);
+        const askDecision = vi.fn(async () => answersFor(Array(4).fill(1.9)));
+        const env = envFor({ askDecision });
+        expect((await env.run({ selectedSkills })).status).toBe('success');
+        expect(namesIn(env.sentBodies[0])).toEqual(selectedSkills);
+        expect(env.sentBodies[0].messages.filter(message => message.content.includes('[SELECTED SKILL]:'))).toHaveLength(7);
+        expect(Object.keys(askDecision.mock.calls[0][1])).toHaveLength(4);
+    });
+
+    it.each([
+        ['unconfigured endpoint', async () => null],
+        ['network rejection', async () => { throw new TypeError('Network unavailable'); }],
+        ['internal timeout', async () => { throw new DOMException('Timed out', 'AbortError'); }],
+        ['no matching answers', async () => ({ unrelated: answer(2) })],
+        ['partial answers', async () => answersFor(Array(10).fill(1.9))],
+        ['malformed score', async () => answersFor([...Array(10).fill(1.9), '2'])],
+        ['out-of-range score', async () => answersFor([...Array(10).fill(1.9), 2.01])]
+    ])('falls back to the full catalogue on %s and completes chat', async (_, result) => {
+        const askDecision = vi.fn(result);
+        const env = envFor({ askDecision });
+        expect((await env.run()).status).toBe('success');
+        expect(askDecision).toHaveBeenCalledOnce();
+        expect(namesIn(env.sentBodies[0])).toHaveLength(11);
+        expect(toolNames(env.sentBodies[0])).toContain('read_skill');
+        expect(traceIn(env)).toMatchObject({ status: 'fallback', reason: expect.any(String) });
+    });
+
+    it('falls back and completes chat after a helper timeout or HTTP failure', async () => {
+        vi.useFakeTimers();
+        try {
+            const hangingFetch = (_url, { signal }) => new Promise((_resolve, reject) => {
+                signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+            });
+            for (const fetch of [vi.fn(hangingFetch), vi.fn(async () => ({ ok: false, status: 503 }))]) {
+                const askDecision = new Function(
+                    'fetch', 'chrome', 'storageOptionKey', 'manifest', 'getLineNumber', 'console',
+                    `${decisionSource}\nreturn askDecision;`
+                )(
+                    fetch,
+                    { storage: { sync: { get: async () => ({ laiOptions: {
+                        decisionModelEnabled: true, aiUrl: 'http://localhost:11434/api/chat'
+                    } }) } } },
+                    'laiOptions', { name: 'Local AI' }, () => 'test', { debug: vi.fn() }
+                );
+                const env = envFor({ askDecision });
+                const request = env.run();
+                await vi.advanceTimersByTimeAsync(5000);
+                expect((await request).status).toBe('success');
+                expect(fetch.mock.calls[0][0]).toBe('http://localhost:11434/v1/systemone');
+                expect(namesIn(env.sentBodies[0])).toHaveLength(11);
+                expect(traceIn(env).status).toBe('fallback');
+            }
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('cancels the chat immediately if the caller aborts during ranking', async () => {
+        const askDecision = vi.fn((_state, _questions, signal) =>
+            new Promise((_resolve, reject) => {
+                signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+            })
+        );
+        const env = envFor({ askDecision });
+        const pending = env.run();
+        await vi.waitFor(() => expect(askDecision).toHaveBeenCalledOnce());
+        env.deps.controllers.get(1).abort('User aborted last request.');
+        expect(await pending).toMatchObject({ status: 'aborted', message: 'User aborted last request.' });
+        expect(env.deps.fetch).not.toHaveBeenCalled();
+        expect(traceIn(env)).toMatchObject({ status: 'cancelled', reason: 'User aborted last request.' });
+    });
+
+    it('keeps the full catalogue when the question text alone exceeds the byte budget', async () => {
+        const askDecision = vi.fn();
+        const skills = Array.from({ length: 22 }, (_, i) => ({
+            ...skill, name: `skill-${i}`, description: '漢'.repeat(1024)
+        }));
+        const env = envFor({ askDecision, skills });
+        expect((await env.run()).status).toBe('success');
+        expect(askDecision).not.toHaveBeenCalled();
+        expect(namesIn(env.sentBodies[0])).toHaveLength(22);
+        expect(traceIn(env).reason).toBe('questions exceed the request byte budget');
+    });
+
+    it('keeps the full catalogue when the endpoint cannot accept all questions in one request', async () => {
+        const askDecision = vi.fn();
+        const skills = Array.from({ length: 65 }, (_, i) => ({ ...skill, name: `skill-${i}` }));
+        const env = envFor({ askDecision, skills });
+        expect((await env.run()).status).toBe('success');
+        expect(askDecision).not.toHaveBeenCalled();
+        expect(namesIn(env.sentBodies[0])).toHaveLength(65);
+        expect(traceIn(env).reason).toContain('64-question limit');
     });
 });

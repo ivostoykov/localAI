@@ -29,6 +29,7 @@
       "jslib/search-engines.js",
       "jslib/web-search.js",
       "jslib/decision-model.js",
+      "jslib/skill-ranking.js",
       "jslib/page-navigation.js",
       "jslib/external-tools-deprecation.js",
       "background.js"
