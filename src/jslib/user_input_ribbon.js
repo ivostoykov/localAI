@@ -123,7 +123,10 @@ function quickPromptFilterChanged(e) {
 async function libraryBtnClicked(e) {
     e.stopImmediatePropagation();
     e.stopPropagation();
-    const opener = e.composedPath()[0].closest('#libraryBtn');
+    return openSkillsPanel(e.composedPath()[0].closest('#libraryBtn'));
+}
+
+async function openSkillsPanel(opener) {
     const root = getShadowRoot();
     const sidebar = root?.querySelector('#laiSidebar');
     const template = root?.getElementById('skillLibraryTemplate');
@@ -160,6 +163,7 @@ async function libraryBtnClicked(e) {
             body.value = skill?.body ?? '';
             displayedBody = body.value;
             displayedDescription = description.value;
+            newButton.disabled = true;
             catalogue.hidden = true;
             form.hidden = false;
             name.focus();
@@ -168,6 +172,7 @@ async function libraryBtnClicked(e) {
         function closeEditor() {
             form.hidden = true;
             catalogue.hidden = false;
+            newButton.disabled = false;
             (editorOpener?.isConnected ? editorOpener : newButton).focus();
         }
 
@@ -190,9 +195,17 @@ async function libraryBtnClicked(e) {
                 row.querySelector('.skill-name').textContent = skill.name;
                 row.querySelector('.skill-description').textContent = skill.description;
                 const confirmation = row.querySelector('.skill-confirmation');
+                const editButton = row.querySelector('.skill-edit');
                 const deleteButton = row.querySelector('.skill-delete');
                 const confirmButton = row.querySelector('.skill-confirm-delete');
-                row.querySelector('.skill-edit').addEventListener('click', event => {
+                for (const [button, label] of [
+                    [editButton, `View or edit ${skill.name}`],
+                    [deleteButton, `Delete ${skill.name}`]
+                ]) {
+                    button.setAttribute('title', label);
+                    button.setAttribute('aria-label', label);
+                }
+                editButton.addEventListener('click', event => {
                     openEditor(skill, event.composedPath()[0]);
                 });
                 deleteButton.addEventListener('click', () => {

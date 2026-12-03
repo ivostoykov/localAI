@@ -32,6 +32,9 @@ var userPredefinedCmd = [
   { "commandName": "pin", "commandDescription": "Toggle panel pin" },
   { "commandName": "new", "commandDescription": "Start a new session (the current session stays saved)" },
   { "commandName": "delete", "commandDescription": "Delete the current session and start a new one" },
+  { "commandName": "del", "commandDescription": "Alias for /delete" },
+  { "commandName": "skills", "commandDescription": "Open the Skills panel (alias /skill)" },
+  { "commandName": "skill", "commandDescription": "Alias for /skills" },
   { "commandName": "help", "commandDescription": "Show the help and stop" }
 ];
 

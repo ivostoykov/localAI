@@ -69,6 +69,15 @@ describe('user command list rendering (#101)', () => {
         expect(entry.textContent).toBe('/summary - Summarise the page');
     });
 
+    it('lists Skills, Delete and their aliases in /list', () => {
+        const sidebarUiCode = fs.readFileSync(path.join(__dirname, '../src/jslib/sidebar-ui.js'), 'utf-8');
+        const predefined = new Function(sidebarUiCode + '\nreturn userPredefinedCmd;')();
+        const entries = setupCommandList({ predefined });
+        const names = [...entries].map(entry => entry.querySelector('.user-cmd-item-command b').textContent);
+
+        expect(names).toEqual(expect.arrayContaining(['/skills', '/skill', '/delete', '/del']));
+    });
+
     it('falls back to the default description', () => {
         const entries = setupCommandList({ user: [{ commandName: 'summary' }] });
 

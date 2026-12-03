@@ -8,6 +8,9 @@ const constantsSource = read('src/jslib/constants.js');
 const ribbonSource = read('src/jslib/user_input_ribbon.js');
 const sidebarSource = read('src/sidebar.html');
 const mainSource = read('src/lai-main.js');
+const commandSource = ['parseSessionSystemCommand', 'runSessionSystemCommand', 'checkCommandHandler']
+    .map(name => mainSource.match(new RegExp(`^(?:async )?function ${name}\\([\\s\\S]*?^\\}`, 'm'))[0])
+    .join('\n');
 const createLibrary = new Function(
     'chrome',
     `${constantsSource}\n${storageSource}\nreturn { createSkillLibrary, validateSkill };`
@@ -117,22 +120,31 @@ describe('Skills Library sidebar', () => {
     let document;
     let showMessage;
     let hidePopups;
+    let runCommand;
+    let abortStreamingForSessionCommand;
     let query;
 
     beforeEach(() => {
         document = new JSDOM(sidebarSource).window.document;
         query = selector => document.querySelector(selector);
         showMessage = vi.fn();
-        const register = new Function('getShadowRoot', 'createSkillLibrary', 'showMessage', `
+        abortStreamingForSessionCommand = vi.fn(() => {
+            throw new Error('Skills commands must leave the reply streaming.');
+        });
+        const register = new Function(
+            'getShadowRoot', 'createSkillLibrary', 'showMessage', 'abortStreamingForSessionCommand', 'laiHideSuggestions', `
+            ${commandSource}
             ${ribbonSource}
             const userAreaContainer = getShadowRoot().querySelector('.lai-user-area');
             ${mainSource.match(/    const libraryBtn = .*\n(?:    libraryBtn\?\.addEventListener.*\n)+/)[0]}
             ${mainSource.match(/^function userInputBlurred\(e\) \{[\s\S]*?^\}/m)[0]}
             ${mainSource.match(/^function hidePopups\(e\) \{[\s\S]*?^\}/m)[0]}
             getShadowRoot().querySelector('#laiUserInput').addEventListener('blur', userInputBlurred);
-            return hidePopups;
+            return { hidePopups, runCommand: checkCommandHandler };
         `);
-        hidePopups = register(() => document, () => library, showMessage);
+        ({ hidePopups, runCommand } = register(
+            () => document, () => library, showMessage, abortStreamingForSessionCommand, vi.fn()
+        ));
     });
 
     async function open() {
@@ -156,6 +168,48 @@ describe('Skills Library sidebar', () => {
         query('.skill-editor button[type="submit"]').click();
         await waitForPanel();
     }
+
+    it.each(['/skills', '/skill', '/SKILLS', '  /skill  '])('opens Skills for %j without entering the stream abort path', async command => {
+        const input = query('#laiUserInput');
+        input.value = command;
+
+        expect(await runCommand(input)).toBe(true);
+        expect(input.value).toBe('');
+        expect(query('#skillLibrary')).toBeTruthy();
+        expect(abortStreamingForSessionCommand).not.toHaveBeenCalled();
+    });
+
+    it('labels each pictogram and disables New while the editor is open', async () => {
+        await library.create(skill);
+        await open();
+
+        for (const [selector, icon, label] of [
+            ['.skill-new', '➕', 'New skill'],
+            ['.skill-close', '✖', 'Close Skills'],
+            ['.skill-edit', '✏️', 'View or edit review-notes'],
+            ['.skill-delete', '🗑️', 'Delete review-notes'],
+            ['.skill-confirm-delete', '✔', 'Confirm delete'],
+            ['.skill-cancel-delete', '✖', 'Cancel delete'],
+            ['.skill-editor button[type="submit"]', '💾', 'Save skill'],
+            ['.skill-cancel', '↩', 'Cancel editing']
+        ]) {
+            const button = query(selector);
+            expect(button.textContent).toBe(icon);
+            expect(button.title).toBe(label);
+            expect(button.getAttribute('aria-label')).toBe(label);
+        }
+
+        const newButton = query('#skillLibrary header .skill-new');
+        expect(query('#skillLibrary header .skill-close')).toBeTruthy();
+        expect(newButton.disabled).toBe(false);
+        query('.skill-edit').click();
+        query('#skillBody').value = 'Unsaved edits';
+        expect(newButton.disabled).toBe(true);
+        newButton.click();
+        expect(query('#skillBody').value).toBe('Unsaved edits');
+        query('.skill-cancel').click();
+        expect(newButton.disabled).toBe(false);
+    });
 
     it('keeps focus on the prompt during mousedown, then opens Skills on click', async () => {
         const input = query('#laiUserInput');
