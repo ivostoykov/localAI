@@ -23,14 +23,9 @@ const executeLaiMainCode = new Function(
     laiMainCode + '; return { showHelp, laiHandleStreamActions };'
 );
 
-const systemCommands = [
-    { commandName: 'help', commandDescription: 'Show the help and stop' },
-    { commandName: 'new', commandDescription: 'Start a new session (the current session stays saved)' },
-    { commandName: 'delete', commandDescription: 'Delete the current session and start a new one' }
-];
-
-const shadowSuffix = name => 'help new delete'.split(' ').includes(String(name).toLowerCase())
-    ? ' (shadowed by system command)' : '';
+const sidebarUiCode = fs.readFileSync(path.join(__dirname, '../src/jslib/sidebar-ui.js'), 'utf-8');
+const { userPredefinedCmd: systemCommands, getShadowedCommandSuffix: shadowSuffix } =
+    new Function(sidebarUiCode + '\nreturn { userPredefinedCmd, getShadowedCommandSuffix };')();
 
 function setup({ placeholders = {}, userCommands = [], predefined = systemCommands } = {}) {
     const dom = new JSDOM(`<!DOCTYPE html><html><body>
@@ -69,7 +64,7 @@ describe('showHelp rendering (#101)', () => {
 
         showHelp();
 
-        const item = document.querySelector('#helpPopup li');
+        const item = document.querySelector('#placeholderCommandList li');
         expect(item.firstElementChild.tagName).toBe('STRONG');
         expect(item.querySelector('strong').textContent).toBe('/help');
         expect(item.textContent).toBe('/help: Show this help');
@@ -115,6 +110,9 @@ describe('showHelp rendering (#101)', () => {
         const entries = [...document.querySelectorAll('#systemCommandList li')].map(li => li.textContent);
         expect(entries).toContain('/new: Start a new session (the current session stays saved)');
         expect(entries).toContain('/delete: Delete the current session and start a new one');
+        expect(entries).toContain('/del: Alias for /delete');
+        expect(entries).toContain('/skills: Open the Skills panel (alias /skill)');
+        expect(entries).toContain('/skill: Alias for /skills');
         expect(entries).toContain('/new: User new (shadowed by system command)');
         expect(entries.some(entry => entry.startsWith('/summary'))).toBe(false);
     });

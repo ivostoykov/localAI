@@ -650,15 +650,13 @@ async function onPromptTextAreaKeyDown(e) {
     if (onSuggestionBoxKeyDown(e)) { return; }
 
     if (e.key === 'Enter' && e.code !== 'NumpadEnter' && !e.shiftKey) {
+        e.preventDefault();
         laiHideSuggestions();
 
         if (isAskingForHelp(e) || await checkCommandHandler(elTarget)) {
-            e.preventDefault();
             return false;
-            // if (elTarget?.value?.trim() === '') {  return false;  }
         }
 
-        e.preventDefault();
         const shadowRoot = getShadowRoot();
         if (!shadowRoot) { return; }
         shadowRoot.getElementById('laiSysIntructContainer')?.classList.remove('active');
@@ -2190,12 +2188,12 @@ function getRegExpMatches(regex, userInput) {
 }
 
 function parseSessionSystemCommand(value) {
-    const trimmed = (value ?? '').trim();
-    const exact = trimmed.match(/^\/(new|delete)$/i);
-    if (exact) { return { command: exact[1].toLowerCase(), hasArguments: false }; }
-    const withArguments = trimmed.match(/^\/(new|delete)\s+/i);
-    if (withArguments) { return { command: withArguments[1].toLowerCase(), hasArguments: true }; }
-    return null;
+    const match = (value ?? '').trim().match(/^\/(new|delete|del|skills|skill)(?:$|(\s))/i);
+    if (!match) { return null; }
+    const typedName = match[1];
+    const name = typedName.toLowerCase();
+    const aliases = { del: 'delete', skill: 'skills' };
+    return { command: aliases[name] ?? name, typedName, hasArguments: Boolean(match[2]) };
 }
 
 async function abortStreamingForSessionCommand() {
@@ -2221,6 +2219,10 @@ async function runSessionSystemCommand(command, userInput) {
     }
     userInput.value = '';
     laiHideSuggestions();
+    if (command === 'skills') {
+        await openSkillsPanel(userInput);
+        return;
+    }
     await abortStreamingForSessionCommand();
     if (command === 'delete') {
         const deletedSessionId = laiActiveSessionId;
@@ -2241,8 +2243,8 @@ async function checkCommandHandler(userInput) {
     const sessionCommand = parseSessionSystemCommand(userInput.value);
     if (sessionCommand) {
         if (sessionCommand.hasArguments) {
-            console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - /${sessionCommand.command} takes no arguments; the prompt was left unsent.`, { value: userInput.value });
-            showMessage(`/${sessionCommand.command} takes no arguments. Send /${sessionCommand.command} on its own.`, 'info');
+            console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - /${sessionCommand.typedName} takes no arguments; the prompt was left unsent.`, { value: userInput.value });
+            showMessage(`/${sessionCommand.typedName} takes no arguments. Send /${sessionCommand.typedName} on its own.`, 'info');
             return true;
         }
         await runSessionSystemCommand(sessionCommand.command, userInput);

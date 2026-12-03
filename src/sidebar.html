@@ -273,11 +273,13 @@
     <section id="skillLibrary" class="user-command-editor skill-library" aria-label="Skills" tabindex="-1">
         <header class="skill-actions">
             <h2>Skills</h2>
-            <button type="button" class="skill-close">Close</button>
+            <div class="skill-actions">
+                <button type="button" class="skill-new" title="New skill" aria-label="New skill">➕</button>
+                <button type="button" class="skill-close" title="Close Skills" aria-label="Close Skills">✖</button>
+            </div>
         </header>
         <div class="skill-catalogue">
-            <button type="button" class="skill-new">New</button>
-            <p class="skill-empty" hidden>No skills yet. Select New to add one.</p>
+            <p class="skill-empty" hidden>No skills yet. Select ➕ to add one.</p>
             <ul class="skill-list"></ul>
         </div>
         <form class="skill-editor" hidden>
@@ -288,8 +290,8 @@
             <label for="skillBody">Instructions (Markdown)</label>
             <textarea id="skillBody" rows="8"></textarea>
             <div class="skill-actions">
-                <button type="submit">Save</button>
-                <button type="button" class="skill-cancel">Cancel</button>
+                <button type="submit" title="Save skill" aria-label="Save skill">💾</button>
+                <button type="button" class="skill-cancel" title="Cancel editing" aria-label="Cancel editing">↩</button>
             </div>
         </form>
     </section>
@@ -300,14 +302,14 @@
         <strong class="skill-name"></strong>
         <p class="skill-description"></p>
         <div class="skill-actions">
-            <button type="button" class="skill-edit">View/Edit</button>
-            <button type="button" class="skill-delete">Delete</button>
+            <button type="button" class="skill-edit">✏️</button>
+            <button type="button" class="skill-delete">🗑️</button>
         </div>
         <div class="skill-confirmation" hidden>
             <p>Delete this skill?</p>
             <div class="skill-actions">
-                <button type="button" class="skill-confirm-delete">Delete skill</button>
-                <button type="button" class="skill-cancel-delete">Cancel</button>
+                <button type="button" class="skill-confirm-delete" title="Confirm delete" aria-label="Confirm delete">✔</button>
+                <button type="button" class="skill-cancel-delete" title="Cancel delete" aria-label="Cancel delete">✖</button>
             </div>
         </div>
     </li>

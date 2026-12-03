@@ -6,6 +6,9 @@ import { fileURLToPath } from 'url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const laiMainCode = fs.readFileSync(path.join(__dirname, '../src/lai-main.js'), 'utf-8');
 
+const sidebarUiCode = fs.readFileSync(path.join(__dirname, '../src/jslib/sidebar-ui.js'), 'utf-8');
+const isSystemCommandName = new Function(sidebarUiCode + '\nreturn isSystemCommandName;')();
+
 const extractFunction = (source, name) => {
     const match = source.match(new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n}\\n`));
     if (!match) { throw new Error(`Function ${name} not found`); }
@@ -50,6 +53,13 @@ describe('/new and /delete parsing (#142)', () => {
 
     it.each([
         ['/delete', 'delete', false],
+        ['/del', 'delete', false],
+        ['/del x', 'delete', true],
+        ['/skills', 'skills', false],
+        ['/skill', 'skills', false],
+        ['/SKILLS', 'skills', false],
+        ['  /skill  ', 'skills', false],
+        ['/skills foo', 'skills', true],
         ['/new', 'new', false],
         ['  /DELETE \n', 'delete', false],
         ['/New', 'new', false],
@@ -57,7 +67,8 @@ describe('/new and /delete parsing (#142)', () => {
         ['/new idea', 'new', true],
         ['/delete\tall', 'delete', true]
     ])('parses %j', (value, command, hasArguments) => {
-        expect(api.parseSessionSystemCommand(value)).toEqual({ command, hasArguments });
+        const typedName = value.trim().slice(1).split(/\s/)[0];
+        expect(api.parseSessionSystemCommand(value)).toEqual({ command, typedName, hasArguments });
     });
 
     it.each(['/news', '/delete-x', '/deleted', '/new_x', '/ delete', 'delete', '/'])(
@@ -69,7 +80,6 @@ describe('/new and /delete parsing (#142)', () => {
 });
 
 describe('session command handling (#142)', () => {
-    const systemNames = ['add', 'edit', 'error', 'list', 'model', 'session', 'new', 'delete', 'debug', 'help'];
     const loadHandler = (runSessionSystemCommand = vi.fn(async () => undefined), { userCommands = [] } = {}) => {
         const code = [
             extractFunction(laiMainCode, 'parseSessionSystemCommand'),
@@ -95,15 +105,15 @@ return checkCommandHandler;`
                 () => ({}),
                 userCommands,
                 getRegExpMatches,
-                name => systemNames.includes(String(name).toLowerCase())
+                isSystemCommandName
             )
         };
     };
 
-    it('runs an exact /DELETE', async () => {
+    it.each(['/DELETE', '/del'])('dispatches %s as delete', async command => {
         const runSessionSystemCommand = vi.fn(async () => undefined);
         const { handler } = loadHandler(runSessionSystemCommand);
-        const userInput = { value: '/DELETE' };
+        const userInput = { value: command };
 
         expect(await handler(userInput)).toBe(true);
 
@@ -120,29 +130,38 @@ return checkCommandHandler;`
         expect(runSessionSystemCommand).toHaveBeenCalledWith('new', userInput);
     });
 
-    it('rejects trailing text without running the command or sending the prompt', async () => {
+    it.each([
+        ['/delete now', 'delete'],
+        ['/del x', 'del'],
+        ['/skill x', 'skill'],
+        ['/SKILL x', 'SKILL'],
+        ['/skills foo', 'skills']
+    ])('leaves %s unsent and quotes the typed command in the message', async (value, typedName) => {
         const runSessionSystemCommand = vi.fn(async () => undefined);
         const { handler, showMessage } = loadHandler(runSessionSystemCommand);
-        const userInput = { value: '/delete now' };
+        const userInput = { value };
 
         expect(await handler(userInput)).toBe(true);
 
         expect(runSessionSystemCommand).not.toHaveBeenCalled();
-        expect(userInput.value).toBe('/delete now');
+        expect(userInput.value).toBe(value);
         expect(showMessage).toHaveBeenCalledWith(
-            '/delete takes no arguments. Send /delete on its own.',
+            `/${typedName} takes no arguments. Send /${typedName} on its own.`,
             'info'
         );
     });
 
-    it('does not expand a custom command shadowed by a system command', async () => {
-        const userInput = { value: 'please /new later' };
-        const { handler } = loadHandler(vi.fn(), {
-            userCommands: [{ commandName: 'new', commandBody: 'EXPANDED' }]
+    it.each(['new', 'skills', 'skill', 'del'])('leaves mid-text /%s untouched even when a custom command has that name', async name => {
+        const value = `please /${name} later`;
+        const userInput = { value };
+        const runSessionSystemCommand = vi.fn();
+        const { handler } = loadHandler(runSessionSystemCommand, {
+            userCommands: [{ commandName: name, commandBody: 'EXPANDED' }]
         });
 
         expect(await handler(userInput)).toBe(false);
-        expect(userInput.value).toBe('please /new later');
+        expect(userInput.value).toBe(value);
+        expect(runSessionSystemCommand).not.toHaveBeenCalled();
     });
 
     it('still expands an ordinary custom command', async () => {
