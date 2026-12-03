@@ -483,3 +483,5 @@ Use ✏️ to view or edit a skill, or select 🗑️ and confirm with ✔ to re
 Models that support tools receive saved skill names and descriptions with each chat request. The model can ignore the catalogue or call `read_skill` to read the instructions for a relevant skill. This works with the sidebar Tools toggle off. Turn it on to let the model use ordinary tools alongside Skills.
 
 To select a skill explicitly, type `$` at the start of a line or after a space. Keep typing to filter by name or description. Use the arrow keys to highlight a skill and press Tab to confirm, or Escape to dismiss the list. Delete the inserted `$name` token to remove the selection. Only a confirmed suggestion selects a skill. Explicit selections work with any chat model and apply to the next prompt.
+
+With more than ten saved skills, the optional decision model can shortlist up to six using your request and recent conversation. The shortlist can be empty, and explicitly selected skills are always included. If the decision model is disabled, unavailable or returns an unusable result, the chat model receives the full catalogue.

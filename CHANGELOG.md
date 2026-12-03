@@ -9,6 +9,7 @@
 - Tool-capable chat models can discover Skills by name and description and read relevant instructions on demand (#149).
 - Skills can import one SKILL.md file: `name` and `description` from frontmatter prefill the editor and the body stays unchanged until the user saves (#148).
 - Type `$` in the composer and confirm a suggestion to use that skill with any chat model (#150).
+- With more than ten saved skills, the optional decision model can shortlist relevant skills for chat (#151).
 
 ## [1.31.17] - 2026-12-02
 
