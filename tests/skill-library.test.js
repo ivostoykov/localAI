@@ -13,7 +13,7 @@ const commandSource = ['parseSessionSystemCommand', 'runSessionSystemCommand', '
     .join('\n');
 const createLibrary = new Function(
     'chrome',
-    `${constantsSource}\n${storageSource}\nreturn { createSkillLibrary, validateSkill };`
+    `${constantsSource}\n${storageSource}\nreturn { createSkillLibrary, validateSkill, parseSkillMarkdown };`
 );
 const skill = {
     name: 'review-notes',
@@ -25,7 +25,7 @@ let data;
 let storage;
 let locks;
 let library;
-const { createSkillLibrary, validateSkill } = createLibrary({ runtime: { getManifest: () => ({}) } });
+const { createSkillLibrary, validateSkill, parseSkillMarkdown } = createLibrary({ runtime: { getManifest: () => ({}) } });
 
 beforeEach(() => {
     data = { aiUserCommands: [{ commandName: 'saved' }], aiTools: [{ name: 'saved' }] };
@@ -116,6 +116,90 @@ describe('Skills Library storage', () => {
     });
 });
 
+describe('SKILL.md import parser', () => {
+    it('reads name and description from frontmatter and keeps the body verbatim', () => {
+        const body = '```js\n<script>alert(1)</script>\n---\nLast line  ';
+        expect(parseSkillMarkdown(`---\nname: code-review\ndescription: Reviews code\n---\n${body}`)).toEqual({
+            name: 'code-review',
+            description: 'Reviews code',
+            body
+        });
+    });
+
+    it('treats a file without frontmatter as the body', () => {
+        const text = '# Notes\n\n---\nname: not-frontmatter\n';
+        expect(parseSkillMarkdown(text)).toEqual({ body: text });
+    });
+
+    it('ignores frontmatter without name or description', () => {
+        expect(parseSkillMarkdown('---\nlicense: MIT\nallowed-tools: Read\n---\nBody')).toEqual({ body: 'Body' });
+    });
+
+    it('unescapes quoted values without rewriting them', () => {
+        const text = '---\nname: "say \\"hi\\" \\\\ path"\ndescription: \'it\'\'s fine\' \n---\nBody';
+        expect(parseSkillMarkdown(text)).toEqual({
+            name: 'say "hi" \\ path',
+            description: "it's fine",
+            body: 'Body'
+        });
+        expect(parseSkillMarkdown('---\nname: Review Notes\ndescription: Use for drafts\n---\nBody').name)
+            .toBe('Review Notes');
+    });
+
+    it('reads literal and folded block scalars with chomping indicators', () => {
+        const literal = [
+            '---',
+            'name: block',
+            'description: |-',
+            '  Line one',
+            '  Line two',
+            '---',
+            'Body'
+        ].join('\n');
+        expect(parseSkillMarkdown(literal).description).toBe('Line one\nLine two');
+
+        const folded = '---\nname: block\ndescription: >\n  Folded\n  text\n\n  Second paragraph\n---\nBody';
+        expect(parseSkillMarkdown(folded).description).toBe('Folded text\nSecond paragraph\n');
+
+        const kept = '---\nname: block\ndescription: |+\n  Text\n\n---\nBody';
+        expect(parseSkillMarkdown(kept).description).toBe('Text\n\n');
+        expect(parseSkillMarkdown(kept).body).toBe('Body');
+    });
+
+    it('ignores extra and nested metadata keys', () => {
+        const text = [
+            '---',
+            'name: nested',
+            'description: Has metadata',
+            'license: MIT',
+            'allowed-tools: Read Write',
+            'metadata:',
+            '  author: someone',
+            '  nested:',
+            '    deeper: value',
+            '---',
+            'Body'
+        ].join('\n');
+        expect(parseSkillMarkdown(text)).toEqual({ name: 'nested', description: 'Has metadata', body: 'Body' });
+    });
+
+    it('handles CRLF line endings and a UTF-8 BOM', () => {
+        const text = '\uFEFF---\r\nname: crlf\r\ndescription: Windows\r\n---\r\nBody\r\nline';
+        expect(parseSkillMarkdown(text)).toEqual({ name: 'crlf', description: 'Windows', body: 'Body\r\nline' });
+    });
+
+    it('treats an unclosed frontmatter block as the body', () => {
+        const text = '---\nname: draft\nBody without a closing line\n';
+        expect(parseSkillMarkdown(text)).toEqual({ body: text });
+    });
+
+    it('preserves body bytes and drops only the newline after the closing line', () => {
+        const text = '---\r\nname: bytes\r\ndescription: Exact\r\n---\r\n  \r\n```md\r\n# Heading\r\n```\r\n<!-- keep -->\r\n';
+        expect(parseSkillMarkdown(text).body).toBe('  \r\n```md\r\n# Heading\r\n```\r\n<!-- keep -->\r\n');
+        expect(parseSkillMarkdown('---\nname: last\n---').body).toBe('');
+    });
+});
+
 describe('Skills Library sidebar', () => {
     let document;
     let showMessage;
@@ -131,8 +215,9 @@ describe('Skills Library sidebar', () => {
         abortStreamingForSessionCommand = vi.fn(() => {
             throw new Error('Skills commands must leave the reply streaming.');
         });
+        const laiSetImg = vi.fn(img => { img.src = `img/${img.getAttribute('data-type')}.svg`; });
         const register = new Function(
-            'getShadowRoot', 'createSkillLibrary', 'showMessage', 'abortStreamingForSessionCommand', 'laiHideSuggestions', `
+            'getShadowRoot', 'createSkillLibrary', 'parseSkillMarkdown', 'laiSetImg', 'showMessage', 'abortStreamingForSessionCommand', 'laiHideSuggestions', `
             ${commandSource}
             ${ribbonSource}
             const userAreaContainer = getShadowRoot().querySelector('.lai-user-area');
@@ -143,7 +228,8 @@ describe('Skills Library sidebar', () => {
             return { hidePopups, runCommand: checkCommandHandler };
         `);
         ({ hidePopups, runCommand } = register(
-            () => document, () => library, showMessage, abortStreamingForSessionCommand, vi.fn()
+            () => document, () => library, parseSkillMarkdown, laiSetImg, showMessage,
+            abortStreamingForSessionCommand, vi.fn()
         ));
     });
 
@@ -169,6 +255,105 @@ describe('Skills Library sidebar', () => {
         await waitForPanel();
     }
 
+    function importFile(content, name = 'SKILL.md', type = 'text/markdown') {
+        query('.skill-import').click();
+        const input = query('input.skill-import-input');
+        const view = document.defaultView;
+        Object.defineProperty(input, 'files', {
+            value: [new view.File([content], name, { type })],
+            configurable: true
+        });
+        input.dispatchEvent(new view.Event('change'));
+        return input;
+    }
+
+    async function waitForEditor() {
+        await vi.waitFor(() => expect(query('.skill-editor').hidden).toBe(false));
+    }
+
+    it('imports a SKILL.md into the editor without saving', async () => {
+        const body = '```js\n<script>alert(1)</script>\n---\nLast\n';
+        await open();
+        const input = importFile(`---\nname: code-review\ndescription: When reviewing code\n---\n${body}`);
+        await waitForEditor();
+
+        expect(query('#skillName').value).toBe('code-review');
+        expect(query('#skillDescription').value).toBe('When reviewing code');
+        expect(query('#skillBody').value).toBe(body);
+        expect(input.isConnected).toBe(false);
+        expect(query('input.skill-import-input')).toBeNull();
+        expect(await library.list()).toEqual([]);
+        expect(storage.set).not.toHaveBeenCalled();
+        expect(showMessage).not.toHaveBeenCalled();
+    });
+
+    it('saves an imported SKILL.md through the create path', async () => {
+        await open();
+        importFile('---\nname: imported\ndescription: From a file\n---\nDo the work.\n');
+        await waitForEditor();
+        await save();
+
+        expect(showMessage).toHaveBeenCalledWith('Skill saved.', 'success');
+        expect(await library.list()).toEqual([
+            expect.objectContaining({ name: 'imported', description: 'From a file', body: 'Do the work.\n' })
+        ]);
+    });
+
+    it('reports a duplicate on save and leaves the existing skill unchanged', async () => {
+        await library.create(skill);
+        await open();
+        importFile('---\nname: review-notes\ndescription: Duplicate\n---\nReplacement\n');
+        await waitForEditor();
+        await save();
+
+        expect(showMessage).toHaveBeenCalledWith('A skill with this name already exists.', 'error');
+        expect(query('.skill-editor').hidden).toBe(false);
+        const entries = await library.list();
+        expect(entries).toHaveLength(1);
+        expect(entries[0]).toMatchObject({ name: 'review-notes', description: skill.description, body: skill.body });
+    });
+
+    it('stores nothing when an import is cancelled', async () => {
+        await open();
+        importFile('---\nname: cancelled\ndescription: Discard me\n---\nBody\n');
+        await waitForEditor();
+        query('.skill-cancel').click();
+
+        expect(query('.skill-editor').hidden).toBe(true);
+        expect(await library.list()).toEqual([]);
+        expect(storage.set).not.toHaveBeenCalled();
+    });
+
+    it('rejects an oversized or empty SKILL.md and removes the input', async () => {
+        await open();
+
+        const oversized = importFile('a'.repeat(256 * 1024 + 1));
+        expect(showMessage).toHaveBeenCalledWith('Choose a SKILL.md file no larger than 256 KiB.', 'error');
+        expect(oversized.isConnected).toBe(false);
+        expect(query('.skill-editor').hidden).toBe(true);
+
+        showMessage.mockClear();
+        const empty = importFile('');
+        expect(showMessage).toHaveBeenCalledWith('This SKILL.md file is empty.', 'error');
+        expect(empty.isConnected).toBe(false);
+        expect(query('.skill-editor').hidden).toBe(true);
+        expect(await library.list()).toEqual([]);
+    });
+
+    it('reports a file that cannot be read and removes the input', async () => {
+        await open();
+        query('.skill-import').click();
+        const input = query('input.skill-import-input');
+        Object.defineProperty(input, 'files', { value: [{ size: 10 }], configurable: true });
+        input.dispatchEvent(new document.defaultView.Event('change'));
+
+        await vi.waitFor(() => expect(showMessage).toHaveBeenCalledWith(
+            'The selected SKILL.md file could not be read.', 'error'
+        ));
+        expect(query('input.skill-import-input')).toBeNull();
+        expect(query('.skill-editor').hidden).toBe(true);
+    });
+
     it.each(['/skills', '/skill', '/SKILLS', '  /skill  '])('opens Skills for %j without entering the stream abort path', async command => {
         const input = query('#laiUserInput');
         input.value = command;
@@ -179,7 +364,7 @@ describe('Skills Library sidebar', () => {
         expect(abortStreamingForSessionCommand).not.toHaveBeenCalled();
     });
 
-    it('labels each pictogram and disables New while the editor is open', async () => {
+    it('labels each pictogram and disables the creation buttons while the editor is open', async () => {
         await library.create(skill);
         await open();
 
@@ -200,15 +385,26 @@ describe('Skills Library sidebar', () => {
         }
 
         const newButton = query('#skillLibrary header .skill-new');
+        const importButton = query('#skillLibrary header .skill-import');
         expect(query('#skillLibrary header .skill-close')).toBeTruthy();
+        expect(importButton.title).toBe('Import SKILL.md');
+        expect(importButton.getAttribute('aria-label')).toBe('Import SKILL.md');
+        expect(importButton.textContent.trim()).toBe('');
+        const importImage = importButton.querySelector('img');
+        expect(importImage.getAttribute('alt')).toBe('Import');
+        expect(importImage.getAttribute('data-type')).toBe('import');
+        expect(importImage.getAttribute('src')).toBe('img/import.svg');
         expect(newButton.disabled).toBe(false);
+        expect(importButton.disabled).toBe(false);
         query('.skill-edit').click();
         query('#skillBody').value = 'Unsaved edits';
         expect(newButton.disabled).toBe(true);
+        expect(importButton.disabled).toBe(true);
         newButton.click();
         expect(query('#skillBody').value).toBe('Unsaved edits');
         query('.skill-cancel').click();
         expect(newButton.disabled).toBe(false);
+        expect(importButton.disabled).toBe(false);
     });
 
     it('keeps focus on the prompt during mousedown, then opens Skills on click', async () => {
@@ -287,7 +483,7 @@ describe('Skills Library sidebar', () => {
         expect(query('.skill-description').textContent).toBe(markup);
         query('.skill-edit').click();
         expect(query('#skillBody').value).toBe(`${markup}\nSecond line`);
-        expect(query('#skillLibrary img')).toBeNull();
+        expect(query('.skill-list img')).toBeNull();
         query('#skillName').value = 'renamed';
         await save();
         expect((await library.get('renamed')).body).toBe(body);
