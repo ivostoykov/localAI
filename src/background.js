@@ -58,15 +58,21 @@ chrome.runtime.onInstalled.addListener(handleExternalToolsDeprecationUpdate);
 
 async function handleExternalToolsDeprecationUpdate(details) {
     const version = chrome.runtime.getManifest().version;
-    if (details.reason !== 'update' || details.previousVersion === version) { return; }
+    if (details.reason !== 'update' || details.previousVersion === version) {
+        console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Functions removal notice skipped: no version update.`);
+        return;
+    }
 
     try {
         const stored = await readExternalToolsDeprecation();
-        if (stored[externalToolsRemovalSeen] || !hasStoredFunctions(stored[storageToolsKey])) { return; }
+        if (stored[externalToolsRemovalSeen] || !hasStoredFunctions(stored[storageToolsKey])) {
+            console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Functions removal notice skipped: already seen or no stored functions.`);
+            return;
+        }
         await chrome.storage.local.set({ [externalToolsRemovalPending]: version });
         await chrome.runtime.openOptionsPage();
     } catch (error) {
-        console.debug('Could not open the Functions removal notice.', error);
+        console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Could not open the Functions removal notice.`, error);
     }
 }
 
@@ -904,15 +910,15 @@ async function resolveToolCalls(toolCall, tab, sessionId = null, navigationSessi
     const toolName = toolCall?.function?.name;
     const rejection = getToolCallRejection(toolCall, offeredToolNames);
     if (rejection) {
-        console.warn(`Tool call ${JSON.stringify(toolName)} rejected: ${rejection}`);
-        await dumpInFrontConsole(`Tool call ${JSON.stringify(toolName)} rejected: ${rejection}`, null, 'warn', tab?.id);
+        console.warn(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Tool call ${JSON.stringify(toolName)} rejected: ${rejection}`);
+        await dumpInFrontConsole(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Tool call ${JSON.stringify(toolName)} rejected: ${rejection}`, null, 'warn', tab?.id);
         return getRejectedToolCallMessage(toolName, rejection);
     }
 
-    await dumpInFrontConsole(`Tool ${toolName} call request`, toolCall, 'debug', tab?.id);
+    await dumpInFrontConsole(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Tool ${toolName} call request`, toolCall, 'debug', tab?.id);
     try {
         const validatedTabId = tab?.id || await validateAndGetTabId(null);
-        if (!validatedTabId) { console.warn('No valid tab for internal tool execution.'); }
+        if (!validatedTabId) { console.warn(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - No valid tab for internal tool execution.`); }
         let data = await execInternalTool(toolCall, validatedTabId, { navigationSession, sessionId, tabState });
         if (data === undefined) {
             data = `Function "${toolName}" returned no response.\nThe function name, its parameters, or the server may be invalid or unavailable.\nSelect and call another function from the list.\nContinue until a valid response is received or no options remain.`;
@@ -921,12 +927,12 @@ async function resolveToolCalls(toolCall, tab, sessionId = null, navigationSessi
         }
 
         await updateUIStatusBar(`${toolName} response received.`, tab);
-        await dumpInFrontConsole(`Tool ${toolName} response`, data.substr(0, 50), 'debug', tab?.id);
+        await dumpInFrontConsole(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Tool ${toolName} response`, data.substr(0, 50), 'debug', tab?.id);
         return data;
     } catch (error) {
         await updateUIStatusBar(`Error occurred while calling ${toolName}...`, tab);
-        console.error(`Error calling ${toolName}`, error);
-        logDiagnostic('error', `Error calling ${toolName}`, { toolCall });
+        console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Error calling ${toolName}`, error);
+        logDiagnostic('error', `>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Error calling ${toolName}`, { toolCall });
         throw error;
     }
 }

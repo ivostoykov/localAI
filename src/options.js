@@ -146,7 +146,10 @@ async function showPendingExternalToolsDeprecation() {
     try {
         await navigator.locks.request(externalToolsRemovalPending, async () => {
             const stored = await readExternalToolsDeprecation();
-            if (stored[externalToolsRemovalPending] !== manifest.version || stored[externalToolsRemovalSeen]) { return; }
+            if (stored[externalToolsRemovalPending] !== manifest.version || stored[externalToolsRemovalSeen]) {
+                console.debug(`[${getLineNumber()}]: Functions removal notice skipped: no pending notice or already seen.`);
+                return;
+            }
             if (hasStoredFunctions(stored[storageToolsKey])) {
                 const dialog = document.getElementById('externalToolsDeprecationDialog');
                 dialog.showModal();
@@ -183,7 +186,7 @@ function attachExternalToolsDeprecationDialogListeners(dialog) {
     download.addEventListener('click', () => run(async () => {
         const { [storageToolsKey]: functions } = await chrome.storage.local.get(storageToolsKey);
         if (!hasStoredFunctions(functions)) {
-            console.debug('Functions download skipped: no saved definitions.');
+            console.debug(`[${getLineNumber()}]: Functions download skipped: no saved definitions.`);
             return 'There are no stored functions to download.';
         }
         downloadJson(functions, `localAI_tool_functions_${exportDateSuffix()}`);

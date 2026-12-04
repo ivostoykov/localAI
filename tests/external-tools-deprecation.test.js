@@ -25,10 +25,10 @@ describe('external tools deprecation on extension update', () => {
         openOptionsPage = vi.fn().mockResolvedValue(undefined);
         const background = read('src/background.js');
         const handler = background.match(/chrome\.runtime\.onInstalled\.addListener\(handleExternalToolsDeprecationUpdate\);[\s\S]*?\n}\n/)[0];
-        new Function('chrome', 'storageToolsKey', deprecationCode + handler)({
+        new Function('chrome', 'storageToolsKey', 'manifest', 'getLineNumber', deprecationCode + handler)({
             runtime: { getManifest: () => manifest, onInstalled, openOptionsPage },
             storage: fakeBrowser.storage
-        }, 'aiTools');
+        }, 'aiTools', manifest, () => 'test');
     });
 
     async function install(details) {
