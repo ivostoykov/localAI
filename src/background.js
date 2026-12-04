@@ -54,32 +54,19 @@ importBackgroundScript('jslib/decision-model.js');
 importBackgroundScript('jslib/skill-ranking.js');
 importBackgroundScript('jslib/page-navigation.js');
 
-// TODO(#143): Remove the update-time reminder with external tools.
 chrome.runtime.onInstalled.addListener(handleExternalToolsDeprecationUpdate);
 
 async function handleExternalToolsDeprecationUpdate(details) {
     const version = chrome.runtime.getManifest().version;
-    if (details.reason !== 'update' || details.previousVersion === version) {
-        console.debug('External tools deprecation reminder skipped: no version update.');
-        return;
-    }
+    if (details.reason !== 'update' || details.previousVersion === version) { return; }
 
     try {
-        const stored = await readExternalToolsDeprecation('aiTools');
-        if (stored[externalToolsDeprecationFlag] || !Array.isArray(stored.aiTools) || stored.aiTools.length === 0) {
-            console.debug('External tools deprecation reminder skipped: suppressed or no configured functions.');
-            return;
-        }
-
-        await chrome.storage.local.set({ [externalToolsDeprecationPending]: version });
-        try {
-            await chrome.runtime.openOptionsPage();
-        } catch (error) {
-            await chrome.storage.local.remove(externalToolsDeprecationPending);
-            throw error;
-        }
+        const stored = await readExternalToolsDeprecation();
+        if (stored[externalToolsRemovalSeen] || !hasStoredFunctions(stored[storageToolsKey])) { return; }
+        await chrome.storage.local.set({ [externalToolsRemovalPending]: version });
+        await chrome.runtime.openOptionsPage();
     } catch (error) {
-        console.debug('Could not open the external tools deprecation reminder:', error);
+        console.debug('Could not open the Functions removal notice.', error);
     }
 }
 
@@ -890,58 +877,6 @@ function getLastConsecutiveUserRecords(messages) {
     return result.join('\n');
 }
 
-async function validateToolCall(call = {}, availableTools) {
-    if (!availableTools) { availableTools = await getPromptTools(); }
-
-    if (!call?.function?.name || Object.keys(call.function).length < 1) {
-        const callName = call?.function?.name;
-        console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - call request is null or empty!${callName ? ` Tool: ${callName}` : ''}`);
-        logDiagnostic('error', `>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - call request detail`, call);
-        return { isValid: false, reason: "Missing or empty call object!" };
-    }
-
-    const func = availableTools.find(f => f?.function?.name === call.function.name);
-    if (!func) {
-        console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Fake function call - ${call.function.name}. Instructions to restrict provided.`);
-        return {
-            isValid: false,
-            reason: `Invalid function call.\nThere is no function named ${call.function.name} in the provided list.\nYou must only call functions from the available list.\nDo not guess, do not invent function names.\nRetry using exactly one valid function from the list.\nContinue this process until a correct call is made or no function applies.`
-        };
-    }
-
-    const requiredParams = func.function.parameters?.required || [];
-    const properties = func.function.parameters?.properties || {};
-    const args = call.function.arguments || {};
-
-    for (const param of requiredParams) {
-        const value = args[param];
-        const expectedType = properties[param]?.type;
-
-        if (value === undefined || value === null || value === '') {
-            return {
-                isValid: false,
-                reason: `Missing or invalid parameter: "${param}". All required parameters must be provided.\nDo not leave parameters blank or undefined.\nIf required data is unavailable, do not make the call.`
-            };
-        }
-
-        if (expectedType && typeof value !== expectedType) {
-            return {
-                isValid: false,
-                reason: `Type mismatch for parameter: "${param}". Expected "${expectedType}", got "${typeof value}". Ensure correct types are used.`
-            };
-        }
-
-        if (typeof value === 'string' && availableTools.some(t => t.function.name === value)) {
-            return {
-                isValid: false,
-                reason: `Provided parameter "${param}" looks like an existing function name: "${value}", which is not a valid value for "${call.function.name}". Make another call explicitly requesting "${value}" first and use its result as input.`
-            };
-        }
-    }
-
-    return { isValid: true };
-}
-
 const MAX_REJECTED_TOOL_ROUNDS = 3;
 
 // Snapshot of the names sent in `tools` on one model request; a returned call is honoured only if listed here.
@@ -952,44 +887,12 @@ function getOfferedToolNames(tools) {
         .filter(name => typeof name === 'string' && name.length > 0));
 }
 
-// External tool names become one encoded path segment under the configured endpoint.
-// Separators, escapes, control characters and dot segments are refused rather than normalised.
-function buildExternalToolUrl(toolBaseUrl, toolName) {
-    if (typeof toolName !== 'string' || toolName === '' || toolName === '.' || toolName === '..' || /[\/\\%\u0000-\u001f\u007f]/.test(toolName)) {
-        throw new Error(`Unsafe external tool name: ${JSON.stringify(toolName)}`);
-    }
-    const base = typeof toolBaseUrl === 'string' ? toolBaseUrl.trim() : '';
-    if (!base || !URL.canParse(base)) {
-        throw new Error('External tools endpoint is not configured or is not a valid URL.');
-    }
-    const baseUrl = new URL(base);
-    if (baseUrl.protocol !== 'http:' && baseUrl.protocol !== 'https:') {
-        throw new Error(`External tools endpoint must use http or https: ${baseUrl.protocol}`);
-    }
-    const basePath = baseUrl.pathname.replace(/\/+$/, '');
-    const expectedPath = `${basePath}/${encodeURIComponent(toolName)}`;
-    const target = new URL(baseUrl.href);
-    target.hash = '';
-    target.pathname = expectedPath;
-    if (target.origin !== baseUrl.origin || target.pathname !== expectedPath) {
-        throw new Error(`External tool path escapes the configured endpoint: ${JSON.stringify(toolName)}`);
-    }
-    return target.href;
-}
-
-// Null when the call may run; otherwise the reason it must not. Only the name is inspected, never the arguments.
-function getToolCallRejection(toolCall, offeredToolNames, toolBaseUrl) {
+function getToolCallRejection(toolCall, offeredToolNames) {
     const name = toolCall?.function?.name;
-    if (!(offeredToolNames instanceof Set) || typeof name !== 'string' || !offeredToolNames.has(name)) {
+    if (!(offeredToolNames instanceof Set) || !offeredToolNames.has(name) || !getInternalToolNames().includes(name)) {
         return 'it was not offered on this request';
     }
-    if (getInternalToolNames().includes(name)) { return null; }
-    try {
-        buildExternalToolUrl(toolBaseUrl, name);
-        return null;
-    } catch (urlError) {
-        return urlError.message;
-    }
+    return null;
 }
 
 function getRejectedToolCallMessage(name, reason) {
@@ -997,104 +900,35 @@ function getRejectedToolCallMessage(name, reason) {
     return `Tool call "${label}" was rejected and not executed: ${reason}.\nOnly call tools from the list provided with this request. If no tool was provided, answer without tools.`;
 }
 
-async function resolveToolCalls(toolCall, toolBaseUrl, tab, sessionId = null, navigationSession = null, offeredToolNames = null) {
-    console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - resolveToolCalls tab:`, tab, 'tab?.id:', tab?.id);
-    // const availableTools = await getPromptTools();
-
+async function resolveToolCalls(toolCall, tab, sessionId = null, navigationSession = null, offeredToolNames = null) {
     const toolName = toolCall?.function?.name;
-    const rejection = getToolCallRejection(toolCall, offeredToolNames, toolBaseUrl);
+    const rejection = getToolCallRejection(toolCall, offeredToolNames);
     if (rejection) {
-        console.warn(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Tool call ${JSON.stringify(toolName)} rejected: ${rejection}`);
-        await dumpInFrontConsole(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Tool call ${JSON.stringify(toolName)} rejected: ${rejection}`, null, 'warn', tab?.id);
+        console.warn(`Tool call ${JSON.stringify(toolName)} rejected: ${rejection}`);
+        await dumpInFrontConsole(`Tool call ${JSON.stringify(toolName)} rejected: ${rejection}`, null, 'warn', tab?.id);
         return getRejectedToolCallMessage(toolName, rejection);
     }
 
-    let data;
-    let res;
-// validation is split into external and internal tools - no need to check everywhere
-/*     const validation = await validateToolCall(toolCall, availableTools);
-    if (!validation.isValid) {
-        console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Validation call vailed for ${toolCall.function.name}!`, validation);
-        data = validation.reason || 'No reason provided';
-        return data;
-    } */
-
-    // const funcType = availableTools.find(f => f.function.name === toolCall.function.name)?.type || null;
-    // Exact match: isInternalTool lower-cases, which would route a differently cased external name to a built-in.
-    const funcType = getInternalToolNames().includes(toolName) ? "tool" : "function";
-    const funcUrl = funcType === 'function' ? buildExternalToolUrl(toolBaseUrl, toolName) : '';
-    console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ${funcType} ${toolCall.function.name} call request`, toolCall);
-    await dumpInFrontConsole(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ${funcType} ${toolCall.function.name} call request`, toolCall, 'debug', tab?.id);
-
+    await dumpInFrontConsole(`Tool ${toolName} call request`, toolCall, 'debug', tab?.id);
     try {
-        switch (funcType?.toLowerCase()) {
-            case 'tool':
-                let validatedTabId = tab?.id;
-                if (!validatedTabId) {
-                    validatedTabId = await validateAndGetTabId(null);
-                    if (!validatedTabId) {
-                        console.warn(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - No valid tab for internal tool execution`);
-                    }
-                }
-                data = await execInternalTool(toolCall, validatedTabId, { navigationSession, sessionId, tabState });
-                break;
-            case 'function':
-                res = await fetchExtResponse(funcUrl, {
-                    method: 'POST',
-                    // A redirect could move the POST off the configured endpoint.
-                    redirect: 'error',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(toolCall.function.arguments),
-                }, true, tab);
-                data = await res?.json();
-                console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ${funcType} ${toolCall.function.name} response`, data);
-                await dumpInFrontConsole(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ${funcType} ${toolCall.function.name} response`, data, 'debug', tab?.id);
-                if (res?.status !== 200 || data?.status === 'error') {
-                    data = `"${toolCall?.function?.name}" call returned error: ${data.message}\n\nIMPORTANT: Only use functions from the provided tools list. Do not invent or assume function names.\nSelect and call another function from the list.\nContinue until a valid response is received or no options remain.`;
-                    return data;
-                }
-                break;
-            default:
-                console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Invalid tool type: ${toolCall?.function?.type ?? 'unknown'}`);
-                logDiagnostic('error', `>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Invalid tool type detail`, {
-                    toolCallFunctionType: toolCall?.function?.type,
-                    toolCallFunctionName: toolCall?.function?.name,
-                    funcType,
-                    toolCall,
-                    availableTypes: ['tool', 'function']
-                });
-                throw new Error(`Invalid tool type: ${toolCall.function.type} found in this tool's object: ${JSON.stringify(toolCall || "{}")}`);
+        const validatedTabId = tab?.id || await validateAndGetTabId(null);
+        if (!validatedTabId) { console.warn('No valid tab for internal tool execution.'); }
+        let data = await execInternalTool(toolCall, validatedTabId, { navigationSession, sessionId, tabState });
+        if (data === undefined) {
+            data = `Function "${toolName}" returned no response.\nThe function name, its parameters, or the server may be invalid or unavailable.\nSelect and call another function from the list.\nContinue until a valid response is received or no options remain.`;
+        } else if (typeof data === 'object') {
+            data = JSON.stringify(data);
         }
 
-        switch (typeof data) {
-            case 'undefined':
-                data = `Function "${toolCall.function.name}" returned no response.\nThe function name, its parameters, or the server may be invalid or unavailable.\nSelect and call another function from the list.\nContinue until a valid response is received or no options remain.`;
-                break;
-            case 'object':
-                data = JSON.stringify(data);
-                break;
-        }
-
-        await updateUIStatusBar(`${toolCall.function.name} response received.`, tab);
-        await dumpInFrontConsole(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ${funcType} ${toolCall.function.name} response`, data.substr(0,50), 'debug', tab?.id);
-
-    } catch (err) {
-
-        await updateUIStatusBar(`Error occurred while calling ${toolCall.function.name}...`, tab);
-        console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - error calling ${toolCall.function.name}`, err);
-        logDiagnostic('error', `>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - error calling ${toolCall.function.name} detail`, { toolCall, res });
-        if (err.name === 'TypeError' && err.message.includes('fetch')) {
-            await showUIMessage(`External tools endpoint (${funcUrl}) seems missing to be down!`, "error");
-            data = "Tool execution failed — endpoint unavailable.";
-            console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ${funcType} ${toolCall.function.name} response`, data);
-            await dumpInFrontConsole(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ${funcType} ${toolCall.function.name} response`, data, 'debug', tab?.id);
-            return data;
-        }
-        throw err;
+        await updateUIStatusBar(`${toolName} response received.`, tab);
+        await dumpInFrontConsole(`Tool ${toolName} response`, data.substr(0, 50), 'debug', tab?.id);
+        return data;
+    } catch (error) {
+        await updateUIStatusBar(`Error occurred while calling ${toolName}...`, tab);
+        console.error(`Error calling ${toolName}`, error);
+        logDiagnostic('error', `Error calling ${toolName}`, { toolCall });
+        throw error;
     }
-
-    console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - tool call response`, data);
-    return data;
 }
 
 async function processCommandPlaceholders(userInputValue, existingAttachments = [], tabId) {
@@ -1621,7 +1455,7 @@ async function fetchDataAction(request, sender) {
                     console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - requested tools`, toolNamesUsed);
                     await throwIfRequestCancelled(controller, tabId);
 
-                    const rejection = getToolCallRejection(tool, offeredToolNames, laiOptions.toolFunc);
+                    const rejection = getToolCallRejection(tool, offeredToolNames);
                     if (rejection) {
                         rejectedInRound++;
                         console.warn(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Tool call ${JSON.stringify(toolNamesUsed)} rejected: ${rejection}`);
@@ -1630,7 +1464,7 @@ async function fetchDataAction(request, sender) {
                         continue;
                     }
 
-                    const toolData = await resolveToolCalls(tool, laiOptions.toolFunc, sender?.tab, activeSession?.id, navigationSession, offeredToolNames);
+                    const toolData = await resolveToolCalls(tool, sender?.tab, activeSession?.id, navigationSession, offeredToolNames);
                     await throwIfRequestCancelled(controller, tabId);
                     const newMessages = { role: 'tool', tool_name: toolNamesUsed, content: toolData }
                     console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - resolved tool call`, newMessages);
@@ -1830,43 +1664,6 @@ async function checkResponseTextAndBody(params){
     console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ${o.message}`);
     logDiagnostic('error', `>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Empty response detail`, o);
     throw new Error(o.message);
-}
-
-async function fetchExtResponse(url, options, resentWithoutTools = true, tab) {
-    if (!url || !options.method) {
-        console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Invalid fetchExtResponse parameters: missing ${!url ? 'URL' : 'method'}`);
-        logDiagnostic('error', `>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Invalid fetchExtResponse detail`, {
-            url,
-            optionsMethod: options?.method,
-            options,
-            resentWithoutTools,
-            tabId: tab?.id
-        });
-        throw new Error('Either URL or request options are empty or missing!');
-    }
-    let requestBody;
-    try {
-        const response = await fetch(url, options);
-        if (response.status < 300 || !resentWithoutTools) { return response; }
-
-        const body = await response.clone().json();
-        const toolsUnsupported = (body?.error || '').toLowerCase().includes("does not support tools");
-        if (toolsUnsupported && options.body) {
-            requestBody = JSON.parse(options.body);
-            await updateUIStatusBar(`${requestBody.model || 'This model'} does not support tools. It will try without them.`, tab);
-            delete requestBody.tools;
-            delete requestBody.tool_choice;
-            requestBody.messages.push({ role: "tool", content: "Briefly inform the user that you do not support tool usage or web searches. Provide the best answer based solely on your existing knowledge." })
-            options.body = JSON.stringify(requestBody);
-            return fetchExtResponse(url, options, false, tab);
-        }
-
-        return response;
-    } catch (error) {
-        console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - External call to ${url} failed!`, error);
-        logDiagnostic('error', `>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - External call to ${url} detail`, options);
-        throw error;
-    }
 }
 
 async function convertFileToText(fileAsB64) {
@@ -2413,14 +2210,5 @@ async function refreshModelCatalogueCache(forceRefresh = false) {
 }
 
 async function getPromptTools() {
-    try {
-        const commands = await chrome.storage.local.get([storageToolsKey]);
-        const externalTools = commands[storageToolsKey] || [];
-
-        return [...INTERNAL_TOOL_DEFINITIONS, ...externalTools]
-            .filter(tool => tool?.function?.name !== 'read_skill');
-    } catch (err) {
-        console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ${err.message}`, err);
-        return [];
-    }
+    return INTERNAL_TOOL_DEFINITIONS.filter(tool => tool?.function?.name !== 'read_skill');
 }

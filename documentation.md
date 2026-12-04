@@ -133,7 +133,7 @@ A helping table with short description is available [here](https://github.com/ol
 
 ### Tools
 
-<img src="src/img/tools.svg" height="30" alt="Tools"/> - Enable or disable the tools. Also avaliable in the [Options](#options) page - see [Tools](#functions-tools).
+<img src="src/img/tools.svg" height="30" alt="Tools"/> - Enable or disable the tools. See [Built-in tools](#built-in-tools).
 
 
 Page-reading tools include `Content scope` and `Coverage` in the metadata sent to the model. Scope identifies the selected main content region or a whole-page fallback. Coverage compares the approximate number of extracted text characters, after hidden content and your filters are removed, with the visible page text. A note flags coverage below 50%, and the model is instructed to explain when its answer relies on partial page content. LinkedIn job adverts report their site-specific scope without a percentage.
@@ -325,7 +325,7 @@ Skills have their own section in Options; see [Skills in Options](docs/skills.md
 
 ### Export All / Import All
 
-The `Export All` and `Import All` buttons in the General Settings ribbon move your settings, user prompts, functions and skills together in one file. Chat sessions, caches and other transient data are not included. Importing first validates the whole file, then asks for confirmation, and finally replaces only the collections present in it; anything absent from the file stays as it is. A file that fails validation, or a cancelled confirmation, changes nothing. The per-section buttons are labelled `Export Prompts` / `Import Prompts` and `Export Functions` / `Import Functions`; they continue to handle only their own collection.
+The `Export All` and `Import All` buttons in General Settings move settings, user prompts and skills together in one file. Chat sessions, caches and other transient data are excluded. Import validates the file, asks for confirmation, then replaces the collections present in it. Older backups can contain external function definitions, which Import All ignores and reports. The per-section `Export Prompts` and `Import Prompts` buttons handle saved prompts.
 
 ### Debug logging
 
@@ -382,46 +382,11 @@ Off by default. A decision model answers the extension's structured yes/no, choi
 
 If a valid URL is provided, documents dropped into the panel will be converted based on the API used. One particularly capable option available for local use is [tika](https://hub.docker.com/r/apache/tika), which supports multiple languages and can be easily installed as a Docker or Podman image. Users can choose any other tool that returns plain text, based on their preference.
 
-### Functions (Tools)
+### Built-in tools
 
-> [!WARNING]
-> External tools are deprecated and will be removed in a future release. Open **Functions** and select **Export Functions** to save a copy of your function definitions.
+Built-in tools let a supported model perform actions such as reading the current page or calling `read_skill` for skill instructions. Use the Tools control in the sidebar to enable or disable tool calling for the current chat. A tool call runs only when its exact name was offered on the request. This applies to streamed replies, follow-up rounds and retries.
 
-![User Commands](media/functions.png)
-
-> ![Note]
-> This is experimental
-
-Similar to [User Prompts](#user-prompts) container for [tool & functions](https://platform.openai.com/docs/guides/agents#tools). Here are all the tools your system has ready to serve.
-
-As defined in OpenAI's specification, tools are defined functionalities the model can access to perform specific tasks beyond its typical capabilities. They act as interfaces to external systems or functions, enabling the model to execute commands, retrieve data, or perform calculations directly.
-
-When a tool is included, during interaction, if the model determines a tool's usage is needed, it can call the tool with the specified parameters, facilitating tasks like accessing a database or invoking a web service.
-
-Tools enhance the model's utility, allowing it to handle complex scenarios by integrating real-time data or operations that require exact execution, thus expanding its practical applications beyond generating text to include dynamic data manipulation.
-
-> [!Note]
-> A tool runs only if the exact name was offered to the model on the request that produced the reply. This holds for streamed replies, follow-up rounds and retries. With tools off, or with a model that does not support tools, no tool runs. An unknown name is rejected before any page read, navigation or external request.
-
-Built-in tools such as `get_tab_info` are supplied by the extension. The Functions settings are for external tools.
-
-> [!Note]
-> As per [Llama3 documentation](https://www.llama.com/docs/model-cards-and-prompt-formats/llama3_1/#-tool-calling-(8b/70b/405b)-): *We recommend using Llama 70B-instruct or Llama 405B-instruct for applications that combine conversation and tool calling. **Llama 8B-Instruct can not reliably maintain a conversation alongside tool calling definitions**.*
-
-#### Definition
-
-[OpenAI Documentation](https://platform.openai.com/docs/guides/function-calling?api-mode=responses) provide description of definition structure. The extension includes the available definitions when tools are enabled and the model supports them.
-
-#### External tools (deprecated)
-
-> [!Warning]
-> External tools are deprecated and will be removed in a future release. You can continue using configured endpoints during deprecation.
-
-After an extension update, if you have configured functions, a reminder opens the Functions section. Tick **Do not show this message again** or use **Export Functions** to stop future reminders.
-
-The **External tools** field on the options page holds an endpoint URL. When the model calls an external function, the call is sent as a POST to that URL followed by the function name as a single path segment. Use the final HTTP or HTTPS endpoint. The extension rejects redirects, path separators and dot segments.
-
-For those seeking ideas on implementing the functions, I've created a small project available [here](https://github.com/ivostoykov/llmTools). It can be used "as is" or modified to suit specific needs. For any suggestions, issues, or assistance related to this project, please use the project's own [issue tracking system](https://github.com/ivostoykov/llmTools/issues).
+If you upgrade with saved external function definitions, the Functions removal notice offers **Download functions (JSON)** or **Delete stored functions**. Select **Close** to keep the stored data.
 
 ## Page Content Filtering
 
@@ -442,7 +407,7 @@ In the top right corrner there are edit and delete buttons
 
 ![User Commands](media/cmd_actions.png)
 
-Each user command nas a `Name`, `Description` and `Body`. The command itselt is the name in lowercase with underscore for the spaces (see [Commands](#Commands) for more information)
+Each user command nas a `Name`, `Description` and `Body`. The command itselt is the name in lowercase with underscore for the spaces (see [Commands](#commands) for more information)
 
 # Troubleshoot
 

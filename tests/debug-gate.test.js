@@ -13,7 +13,6 @@ const loadDumpInFrontConsole = deps => new Function('deps', `with (deps) { ${ext
 const loadConvertFileToText = deps => new Function('deps', `with (deps) { ${extractFunction(backgroundCode, 'convertFileToText')}; return convertFileToText; }`)(deps);
 const loadResolveToolCalls = deps => new Function('deps', `with (deps) { ${extractFunction(backgroundCode, 'resolveToolCalls')}; return resolveToolCalls; }`)(deps);
 const loadDumpInConsole = () => new Function('manifest', 'getLineNumber', `${extractFunction(laiMainCode, 'dumpInConsole')}; return dumpInConsole;`)(global.manifest, () => 'test');
-const loadValidateToolCall = deps => new Function('deps', `with (deps) { ${extractFunction(backgroundCode, 'validateToolCall')}; return validateToolCall; }`)(deps);
 
 const SECRET = 'SECRET-PAYLOAD-VALUE';
 const baseDeps = extra => ({
@@ -101,37 +100,23 @@ describe('debug payload gate', () => {
 
     it('keeps tool call arguments out of the console when a tool call fails with Debug off', async () => {
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        const toolCall = { function: { name: 'ext_weather', type: 'function', arguments: { city: SECRET } } };
+        const toolCall = { function: { name: 'browse_url', type: 'tool', arguments: { city: SECRET } } };
         const resolveToolCalls = loadResolveToolCalls(baseDeps({
             tabState: {},
             getInternalToolNames: () => ['browse_url'],
             getToolCallRejection: () => null,
-            buildExternalToolUrl: () => 'http://tools.local/ext_weather',
-            fetchExtResponse: vi.fn(async () => { throw new TypeError('fetch failed'); }),
+            execInternalTool: vi.fn(async () => { throw new Error('tool failed'); }),
             updateUIStatusBar: vi.fn(async () => undefined),
             showUIMessage: vi.fn(async () => undefined),
             dumpInFrontConsole: vi.fn(async () => undefined)
         }));
 
-        await resolveToolCalls(toolCall, 'http://tools.local/', { id: 1 });
-        expect(consoleCalls(errorSpy)).toContain('ext_weather');
+        await expect(resolveToolCalls(toolCall, { id: 1 })).rejects.toThrow('tool failed');
+        expect(consoleCalls(errorSpy)).toContain('browse_url');
         expect(consoleCalls(errorSpy)).not.toContain(SECRET);
 
         setDebug(true);
-        await resolveToolCalls(toolCall, 'http://tools.local/', { id: 1 });
-        expect(consoleCalls(errorSpy)).toContain(SECRET);
-    });
-
-    it('logs only a summary, not the generated arguments, when a call object is empty with Debug off', async () => {
-        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        const validateToolCall = loadValidateToolCall(baseDeps({ getPromptTools: vi.fn(async () => []) }));
-        const call = { function: { arguments: { city: SECRET } } };
-
-        expect((await validateToolCall(call)).isValid).toBe(false);
-        expect(consoleCalls(errorSpy)).not.toContain(SECRET);
-
-        setDebug(true);
-        expect((await validateToolCall(call)).isValid).toBe(false);
+        await expect(resolveToolCalls(toolCall, { id: 1 })).rejects.toThrow('tool failed');
         expect(consoleCalls(errorSpy)).toContain(SECRET);
     });
 

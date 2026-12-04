@@ -12,7 +12,7 @@ const laiMainCode = fs.readFileSync(path.join(__dirname, '../src/lai-main.js'), 
 const extract = name => backgroundCode.match(new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n}\\n`))[0];
 const fetchCode = [
     backgroundCode.match(/const MAX_REJECTED_TOOL_ROUNDS = \d+;/)[0],
-    ...['getOfferedToolNames', 'getToolCallRejection', 'getRejectedToolCallMessage', 'buildExternalToolUrl',
+    ...['getOfferedToolNames', 'getToolCallRejection', 'getRejectedToolCallMessage',
         'selectSystemInstructions', 'enforceSystemRoleBoundary', 'normaliseModelReplyMessage', 'fetchDataAction',
         'registerRequestController', 'unregisterRequestController', 'throwIfRequestCancelled', 'sendStreamAbort',
         'createStreamRequestId', 'sendStreamError', 'wasTerminalMessageDelivered'].map(extract)

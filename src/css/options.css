@@ -427,22 +427,21 @@ code, pre {
     box-shadow: 0 1px 0 rgba(0,0,0,0.2), 0 0 0 2px #fff inset;
     white-space: nowrap;
 }
-.deprecation-notice {
-  color: #b42318;
-}
-
 #externalToolsDeprecationDialog {
     max-width: min(28rem, calc(100% - 4rem));
 }
 
-#externalToolsDeprecationDialog .checkbox-group {
-    gap: 0.5rem;
-}
-
 #externalToolsDeprecationDialog menu {
-    text-align: right;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: .5rem;
     margin-bottom: 0;
     padding-bottom: 0;
+}
+
+#externalToolsDeprecationDialog button {
+    width: auto;
 }
 
 #optionsSkillList {

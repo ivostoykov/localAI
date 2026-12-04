@@ -132,11 +132,10 @@ async function selectOptionsSection(sectionId) {
     });
 }
 
-// TODO(#143): Remove the reminder dialog and listener with external tools.
 function watchExternalToolsDeprecationDialog() {
     attachExternalToolsDeprecationDialogListeners(document.getElementById('externalToolsDeprecationDialog'));
     chrome.storage.onChanged.addListener((changes, areaName) => {
-        if (areaName === 'local' && changes[externalToolsDeprecationPending]?.newValue === manifest.version) {
+        if (areaName === 'local' && changes[externalToolsRemovalPending]?.newValue === manifest.version) {
             void showPendingExternalToolsDeprecation();
         }
     });
@@ -145,51 +144,62 @@ function watchExternalToolsDeprecationDialog() {
 
 async function showPendingExternalToolsDeprecation() {
     try {
-        // Options can be open in multiple tabs. Keep the lock until dismissal is stored.
-        await navigator.locks.request(externalToolsDeprecationPending, async () => {
+        await navigator.locks.request(externalToolsRemovalPending, async () => {
             const stored = await readExternalToolsDeprecation();
-            if (stored[externalToolsDeprecationPending] !== manifest.version || stored[externalToolsDeprecationFlag]) {
-                console.debug('External tools deprecation reminder skipped: no pending reminder or already suppressed.');
-                return;
-            }
-
-            await selectOptionsSection('tools');
-            const dialog = document.getElementById('externalToolsDeprecationDialog');
-            const checkbox = document.getElementById('hideExternalToolsDeprecationCheckbox');
-            checkbox.checked = false;
-
-            await new Promise(resolve => {
-                dialog.addEventListener('close', resolve, { once: true });
+            if (stored[externalToolsRemovalPending] !== manifest.version || stored[externalToolsRemovalSeen]) { return; }
+            if (hasStoredFunctions(stored[storageToolsKey])) {
+                const dialog = document.getElementById('externalToolsDeprecationDialog');
                 dialog.showModal();
-            });
-
-            if (checkbox.checked) {
-                await suppressDeprecationDialog('checkbox');
+                await chrome.storage.local.set({ [externalToolsRemovalSeen]: true });
             }
-            await chrome.storage.local.remove(externalToolsDeprecationPending);
+            await chrome.storage.local.remove(externalToolsRemovalPending);
         });
     } catch (error) {
-        console.debug('Could not show or dismiss the external tools deprecation reminder:', error);
-        showMessage('Could not show or dismiss the external tools deprecation reminder.', 'error');
+        console.debug('Could not show the Functions removal notice.', error);
+        showMessage('Could not show the Functions removal notice.', 'error');
     }
 }
 
 function attachExternalToolsDeprecationDialogListeners(dialog) {
-    function dismiss(event) {
-        event.preventDefault();
-        dialog.close();
+    const download = dialog.querySelector('#downloadStoredFunctions');
+    const remove = dialog.querySelector('#deleteStoredFunctions');
+    const status = dialog.querySelector('#externalToolsRemovalStatus');
+
+    async function run(action) {
+        download.disabled = true;
+        remove.disabled = true;
+        try {
+            status.textContent = await action();
+        } catch (error) {
+            console.debug('Could not complete the stored functions action.', error);
+            status.textContent = `Could not complete the action. ${error.message}`;
+        } finally {
+            status.hidden = false;
+            download.disabled = false;
+            remove.disabled = false;
+        }
     }
 
-    dialog.addEventListener('cancel', dismiss);
-    dialog.addEventListener('submit', dismiss);
-    dialog.addEventListener('click', event => {
-        if (event.target === dialog) {
-            const { left, right, top, bottom } = dialog.getBoundingClientRect();
-            if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) {
-                dismiss(event);
-            }
+    download.addEventListener('click', () => run(async () => {
+        const { [storageToolsKey]: functions } = await chrome.storage.local.get(storageToolsKey);
+        if (!hasStoredFunctions(functions)) {
+            console.debug('Functions download skipped: no saved definitions.');
+            return 'There are no stored functions to download.';
         }
-    });
+        downloadJson(functions, `localAI_tool_functions_${exportDateSuffix()}`);
+        return 'Functions download started.';
+    }));
+    remove.addEventListener('click', () => run(async () => {
+        const { laiOptions } = await chrome.storage.sync.get(storageOptionKey);
+        if (isPlainObject(laiOptions) && Object.hasOwn(laiOptions, 'toolFunc')) {
+            delete laiOptions.toolFunc;
+            await chrome.storage.sync.set({ [storageOptionKey]: laiOptions });
+        }
+        await chrome.storage.local.remove(storageToolsKey);
+        dialog.close();
+        showMessage('Stored functions deleted.', 'success');
+        return 'Stored functions deleted.';
+    }));
 }
 
 function updateTempValue(e) {
@@ -209,7 +219,7 @@ async function loadSettings(e) {
         }
 
         console.debug(`[${getLineNumber()}]: Stored form data`, formData);
-        const dataLists = ['modelList', 'urlList', 'toolFuncList', 'embeddingModelList', 'embedUrlList', 'titleGeneratorModelList', 'decisionModelList'];
+        const dataLists = ['modelList', 'urlList', 'embeddingModelList', 'embedUrlList', 'titleGeneratorModelList', 'decisionModelList'];
         for (let i = 0; i < dataLists.length; i++) {
             const list = dataLists[i];
             console.debug(`[${getLineNumber()}]: Stored form data`, { i, list, dataLists: dataLists[i] });
@@ -307,12 +317,13 @@ async function saveSettings(e) {
             optionsData[list] = attributeValues ?? [];
         }
 
+        const { laiOptions } = await chrome.storage.sync.get(storageOptionKey);
+        if (laiOptions && Object.hasOwn(laiOptions, 'toolFunc')) { optionsData.toolFunc = laiOptions.toolFunc; }
         const webAccess = elements.namedItem('allowNavigation');
         if (webAccess) {
             if (webAccess.dataset.permissionChanged === 'true') {
                 optionsData.webAccessIncludesSearch = webAccess.checked;
             } else {
-                const { laiOptions } = await chrome.storage.sync.get('laiOptions');
                 optionsData.allowNavigation = laiOptions?.allowNavigation === true;
                 optionsData.webAccessIncludesSearch = laiOptions?.webAccessIncludesSearch === true;
             }
@@ -343,9 +354,6 @@ async function mainMenuSwitched(section) {
         case 'prompts':
             await showPromptSection();
             break;
-        case 'tools':
-            await showToolSection();
-            break;
         case 'skills':
         case 'filtering':
         case 'general':
@@ -362,16 +370,15 @@ function attachListeners(e) {
 
     document.querySelectorAll('.prompt-buttons img')?.forEach(btn => btn.addEventListener('click', async (e) => { await applyPromptCardAction(e); }));
     document.querySelector('#newPromptBtn')?.addEventListener('click', async e => { e.preventDefault(); await createNewPrompt(e); });
-    document.querySelectorAll('#exportPromptBtn, #exportFuncBtn')?.forEach(btn => {
+    document.querySelectorAll('#exportPromptBtn')?.forEach(btn => {
         btn.addEventListener('click', async e => { e.preventDefault(); await exportAsFile(e); });
     });
-    document.querySelectorAll('#importPromptBtn, #importFuncBtn')?.forEach(btn => btn.addEventListener('click', e => { e.preventDefault(); importUserCommand(e); }));
-    document.querySelectorAll('#deletePromptBtn, #deleteFuncBtn')?.forEach(btn => btn.addEventListener('click', async e => { e.preventDefault(); await deleteStorageCollection(e); }));
+    document.querySelectorAll('#importPromptBtn')?.forEach(btn => btn.addEventListener('click', e => { e.preventDefault(); importUserCommand(e); }));
+    document.querySelectorAll('#deletePromptBtn')?.forEach(btn => btn.addEventListener('click', async e => { e.preventDefault(); await deleteStorageCollection(e); }));
 
     document.querySelector('#exportAllBtn')?.addEventListener('click', async e => { e.preventDefault(); await exportAllAsFile(); });
     document.querySelector('#importAllBtn')?.addEventListener('click', e => { e.preventDefault(); importUserCommand(e); });
 
-    document.querySelector('#newFuncBtn')?.addEventListener('click', async e => { e.preventDefault(); await createNewToolFunc(e); });
     document.getElementById("dlgBtnOK").addEventListener('click', e => { e.preventDefault(); closeDialog(e); });
     document.getElementById("dlgBtnCancel").addEventListener('click', e => { e.preventDefault(); closeDialog(e); });
 
@@ -453,7 +460,7 @@ async function getAiUserCommands() {
 
 async function attachDataListListeners(e) {
 
-    const containers = ['modelButtons', 'urlButtons', 'hookButtons', 'tikaButtons', 'toolButtons', 'embeddingModelButtons', 'embedUrlButtons', 'titleGeneratorModelButtons', 'decisionModelButtons'];
+    const containers = ['modelButtons', 'urlButtons', 'hookButtons', 'tikaButtons', 'embeddingModelButtons', 'embedUrlButtons', 'titleGeneratorModelButtons', 'decisionModelButtons'];
     for (let x = 0; x < containers.length; x++) {
         const container = document.querySelector(`#${containers[x]}`);
         if (!container) { continue; }
@@ -601,19 +608,6 @@ async function savePrompts(section) {
     const storageData = [];
     let storageKey = '';
     switch (section?.id) {
-        case 'tools':
-            storageKey = 'aiTools';
-            section.querySelectorAll('.prompt-item')?.forEach((item, idx) => {
-                const jsonString = item.querySelector('.prompt-body').textContent;
-                try {
-                    const jsonObject = JSON.parse(jsonString);
-                    storageData.push(jsonObject);
-                } catch (error) {
-                    showMessage(`Invalid JSON in card ${idx + 1}!`);
-                    console.error(`[${getLineNumber()}]: Invalid JSON: jsonString`, error);
-                }
-            });
-            break;
         case 'prompts':
             storageKey = 'aiUserCommands';
             section.querySelectorAll('.prompt-item')?.forEach(item => {
@@ -632,69 +626,6 @@ async function savePrompts(section) {
 
     await chrome.storage.local.set({ [storageKey]: storageData });
     showMessage('Data updated successfully.', 'success');
-}
-
-async function showToolSection() {
-    showSpinner();
-    try {
-        await getTools();
-    } catch (error) {
-        console.error(`>>> [${getLineNumber()}] - error: ${error.message}`, error);
-    } finally { hideSpinner(); }
-}
-
-async function getTools() {
-    const commands = await chrome.storage.local.get(['aiTools']);
-    const generalSection = document.getElementById('general');
-    const height = generalSection?.offsetHeight || -1;
-    const aiTools = commands.aiTools || [];
-    const toolsContainer = document.querySelector('#toolsContainer');
-    if (!toolsContainer) {
-        console.error(`[${getLineNumber()}] - toolsContainer not found!`, toolsContainer);
-        return;
-    }
-    toolsContainer.replaceChildren();
-    if (aiTools.length < 1) { return; }
-
-    const funcTemplate = document.getElementById('functionTemplate').content;
-    if (!funcTemplate) {
-        console.error(`[${getLineNumber()}] - funcTemplate not found!`, funcTemplate);
-        return;
-    }
-    if (height > 0) { toolsContainer.style.height = `${height}px`; }
-
-    for (let x = 0, l = aiTools.length; x < l; x++) {
-        const clone = document.importNode(funcTemplate, true);
-        clone.querySelector('.prompt-body').textContent = JSON.stringify(aiTools[x], null, 4);
-        clone.querySelectorAll('.prompt-buttons img')?.forEach(btn => btn.addEventListener('click', async (e) => { await applyPromptCardAction(e); }));
-        toolsContainer.appendChild(clone);
-    }
-}
-
-async function createNewToolFunc(e) {
-    const promptSection = document.querySelector('#toolsContainer');
-    if (!promptSection) { return; }
-    const promptTemplate = document.getElementById('functionTemplate')?.content;
-    if (!promptTemplate) {
-        console.error(`[${getLineNumber()}]: functionTemplate not found!`);
-        return;
-    }
-    const clone = document.importNode(promptTemplate, true);
-    const promptItem1 = promptSection.querySelector('.prompt-item');
-    if (promptItem1) {
-        promptSection.insertBefore(clone, promptItem1);
-    } else {
-        promptSection.appendChild(clone);
-    }
-    const newPromptItem = promptSection.querySelector('.prompt-item')
-    newPromptItem?.classList.add('prompt-item-edit');
-    newPromptItem.querySelectorAll('.prompt-buttons img')
-        ?.forEach(btn => {
-            btn.classList.remove('invisible');
-            if (["edit", "copy"].includes(btn.dataset.action)) { btn.classList.add('invisible'); }
-            btn.addEventListener('click', async (e) => { await applyPromptCardAction(e); });
-        });
-    newPromptItem.querySelector('.prompt-body').setAttribute('contenteditable', true);
 }
 
 function showDialog(title, options) {
@@ -878,20 +809,18 @@ async function testConnection(e) {
 }
 
 async function deleteStorageCollection(e) {
-    const storageKeys = { "deletePromptBtn": "aiUserCommands", "deleteFuncBtn": "aiTools" };
-    const storageKey = storageKeys[e.target?.id];
-    const label = `${e.target?.id === 'deletePromptBtn' ? "User Prompts" : "Tool Functions"}`;
-    const container = `${e.target?.id === 'deletePromptBtn' ? "promptsContainer" : "toolsContainer"}`;
-    if (!storageKey) {
-        showMessage(`${label} not found!`, "error");
+    if (e.target?.id !== 'deletePromptBtn') {
+        console.debug('Delete All skipped: unknown collection.');
+        showMessage('Could not find the user prompts collection.', 'error');
         return;
     }
     try {
-        await chrome.storage.local.remove([storageKey]);
-        document.querySelector(`#${container}`)?.replaceChildren();
-        showMessage(`All ${label} have been deleted.`, 'success');
-    } catch (err) {
-        console.error(`>>> [${getLineNumber()}] - ${err.message}`, err)
+        await chrome.storage.local.remove('aiUserCommands');
+        document.querySelector('#promptsContainer')?.replaceChildren();
+        showMessage('All User Prompts have been deleted.', 'success');
+    } catch (error) {
+        console.debug('Could not delete user prompts.', error);
+        showMessage('Could not delete user prompts.', 'error');
     }
 }
 
@@ -902,10 +831,6 @@ async function exportAsFile(e) {
         case 'exportSessions':
             storageKey = 'aiSessions';
             fileName = `localAI_session_export_${(new Date).toISOString().split('T')[0].replace(/\D/g, '')}`;
-            break;
-        case 'exportFuncBtn':
-            storageKey = 'aiTools';
-            fileName = `localAI_tool_functions_${(new Date).toISOString().split('T')[0].replace(/\D/g, '')}`;
             break;
         case 'exportPromptBtn':
             storageKey = 'aiUserCommands';
@@ -925,17 +850,14 @@ async function exportAsFile(e) {
         const obj = await chrome.storage.local.get([storageKey]);
         const json = obj[storageKey] || [];
         downloadJson(json, fileName);
-        if (storageKey === 'aiTools' && Array.isArray(json) && json.length > 0) {
-            await suppressDeprecationDialog('export');
-        }
     } catch (error) {
         console.debug('Could not complete the export:', error);
         showMessage(`Export failed - ${error?.message}`, 'error');
     }
 }
 
-const FULL_EXPORT_COLLECTIONS = ['laiOptions', 'aiUserCommands', 'aiTools', storageSkillsKey];
-const FULL_EXPORT_LABELS = { laiOptions: 'settings', aiUserCommands: 'user prompts', aiTools: 'functions', [storageSkillsKey]: 'skills' };
+const FULL_EXPORT_COLLECTIONS = ['laiOptions', 'aiUserCommands', storageSkillsKey];
+const FULL_EXPORT_LABELS = { laiOptions: 'settings', aiUserCommands: 'user prompts', [storageSkillsKey]: 'skills' };
 
 function exportDateSuffix(date = new Date()) {
     return date.toISOString().split('T')[0].replace(/\D/g, '');
@@ -968,6 +890,11 @@ function buildFullExport(stored = {}, version = '', now = new Date()) {
         if (Object.prototype.hasOwnProperty.call(stored, key)) { data[key] = stored[key]; }
     });
 
+    if (isPlainObject(data.laiOptions)) {
+        data.laiOptions = { ...data.laiOptions };
+        delete data.laiOptions.toolFunc;
+    }
+
     return {
         app: 'localAI',
         type: 'full-export',
@@ -986,10 +913,10 @@ function validateFullImport(obj) {
     if (!isPlainObject(obj.data)) { return { ok: false, error: 'the export has no data object' }; }
 
     const keys = FULL_EXPORT_COLLECTIONS.filter(key => Object.prototype.hasOwnProperty.call(obj.data, key));
-    if (keys.length < 1) { return { ok: false, error: 'the export contains none of the supported collections' }; }
+    const ignoredFunctions = Object.hasOwn(obj.data, storageToolsKey);
+    if (keys.length < 1 && !ignoredFunctions) { return { ok: false, error: 'the export contains none of the supported collections' }; }
     if (keys.includes('laiOptions') && !isPlainObject(obj.data.laiOptions)) { return { ok: false, error: 'the exported settings are not an object' }; }
     if (keys.includes('aiUserCommands') && !Array.isArray(obj.data.aiUserCommands)) { return { ok: false, error: 'the exported user prompts are not a list' }; }
-    if (keys.includes('aiTools') && !Array.isArray(obj.data.aiTools)) { return { ok: false, error: 'the exported functions are not a list' }; }
 
     if (keys.includes(storageSkillsKey)) {
         const skills = obj.data[storageSkillsKey];
@@ -1002,7 +929,7 @@ function validateFullImport(obj) {
         }
     }
 
-    return { ok: true, keys };
+    return { ok: true, keys, ...(ignoredFunctions && { ignoredFunctions }) };
 }
 
 function describeCollections(keys = []) {
@@ -1014,7 +941,7 @@ function describeCollections(keys = []) {
 async function exportAllAsFile() {
     try {
         const syncData = await chrome.storage.sync.get(['laiOptions']);
-        const localData = await chrome.storage.local.get(['aiUserCommands', 'aiTools', storageSkillsKey]);
+        const localData = await chrome.storage.local.get(['aiUserCommands', storageSkillsKey]);
         const envelope = buildFullExport({ ...syncData, ...localData }, manifest?.version || '', new Date());
         downloadJson(envelope, `localAI_full_export_${exportDateSuffix()}`);
     } catch (err) {
@@ -1033,12 +960,16 @@ function readFileAsText(file) {
 }
 
 async function writeFullImport(data, keys = []) {
-    if (keys.includes('laiOptions')) { await chrome.storage.sync.set({ laiOptions: data.laiOptions }); }
+    if (keys.includes('laiOptions')) {
+        const { laiOptions } = await chrome.storage.sync.get(storageOptionKey);
+        const settings = { ...data.laiOptions };
+        delete settings.toolFunc;
+        if (laiOptions && Object.hasOwn(laiOptions, 'toolFunc')) { settings.toolFunc = laiOptions.toolFunc; }
+        await chrome.storage.sync.set({ [storageOptionKey]: settings });
+    }
 
     const localData = {};
-    ['aiUserCommands', 'aiTools'].forEach(key => {
-        if (keys.includes(key)) { localData[key] = data[key]; }
-    });
+    if (keys.includes('aiUserCommands')) { localData.aiUserCommands = data.aiUserCommands; }
     if (keys.includes(storageSkillsKey)) {
         localData[storageSkillsKey] = data[storageSkillsKey].map(skill => ({
             ...skill,
@@ -1052,10 +983,9 @@ async function writeFullImport(data, keys = []) {
 }
 
 async function refreshAfterFullImport(keys = [], refreshers = {}) {
-    const callbacks = { loadSettings, getAiUserCommands, getTools, ...refreshers };
+    const callbacks = { loadSettings, getAiUserCommands, ...refreshers };
     if (keys.includes('laiOptions')) { await callbacks.loadSettings(); }
     if (keys.includes('aiUserCommands')) { await callbacks.getAiUserCommands(); }
-    if (keys.includes('aiTools')) { await callbacks.getTools(); }
 }
 
 async function importAllFromFile(file, refreshers) {
@@ -1078,14 +1008,20 @@ async function importAllFromFile(file, refreshers) {
             return;
         }
 
-        if (!window.confirm(`Replace ${describeCollections(validation.keys)} with the contents of ${fileName}?`)) {
+        const ignored = validation.ignoredFunctions ? ' Stored functions in this backup will be ignored.' : '';
+        const question = validation.keys.length
+            ? `Replace ${describeCollections(validation.keys)} with the contents of ${fileName}?${ignored}`
+            : `${fileName} contains only stored functions. Continue without importing them?`;
+        if (!window.confirm(question)) {
+            console.debug('Full import cancelled.');
             showMessage('Import cancelled. Nothing was changed.', 'info');
             return;
         }
 
         await writeFullImport(parsed.data, validation.keys);
         await refreshAfterFullImport(validation.keys, refreshers);
-        showMessage(`${fileName} imported successfully.`, 'success');
+        const result = validation.keys.length ? `${fileName} imported successfully.` : 'No collections were imported.';
+        showMessage(result + (validation.ignoredFunctions ? ' Stored functions were ignored.' : ''), 'success');
     } catch (err) {
         console.error(`>>> [${getLineNumber()}] - ${err.message}`, err);
         showMessage(`Import failed - ${err?.message}`, 'error');
@@ -1122,10 +1058,6 @@ async function importFromFile(e) {
             return;
         case 'importSessions':
             storageKey = 'aiSessions';
-            break;
-        case 'importFuncBtn':
-            storageKey = 'aiTools';
-            callback = getTools
             break;
         case 'importPromptBtn':
             storageKey = 'aiUserCommands';

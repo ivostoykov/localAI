@@ -6,7 +6,7 @@ import { JSDOM } from 'jsdom';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf-8');
-const SECTIONS = ['general', 'filtering', 'prompts', 'tools'];
+const SECTIONS = ['general', 'filtering', 'prompts'];
 
 // jsdom resolves the cascade but performs no layout, so this asserts the CSS
 // height chain that lets each section's container scroll, not rendered geometry.

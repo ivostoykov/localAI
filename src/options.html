@@ -19,7 +19,6 @@
         <li class="menu-item" data-section="filtering">Filtering</li>
         <li class="menu-item" data-section="prompts">User Prompts</li>
         <li class="menu-item" data-section="skills">Skills</li>
-        <li class="menu-item" data-section="tools">Functions</li>
       </ul>
       <div class="keyboard-hints">
         <p><strong>Keyboard Shortcuts:</strong></p>
@@ -194,15 +193,6 @@
                   <span id="decisionModelStatus" class="help-text"></span>
                 </div>
 
-                <div class="el-holder">
-                  <label for="toolFunc">External tools:</label>
-                  <input type="url" id="toolFunc" aria-describedby="externalToolsNotice" />
-                  <div id="toolButtons">
-                    <img src="img/testnet.svg" class="model-icon-button" data-action="test-connection"
-                      alt="Test connection" title="Test connection">
-                  </div>
-                </div>
-                <p class="deprecation-notice" id="externalToolsNotice">External tools are deprecated and will be removed in a future release.</p>
               </div>
 
               <!-- Right Column: Embedding & Document Configuration -->
@@ -358,22 +348,6 @@
           </div>
         </section>
 
-        <section id="tools" class="content-section invisible">
-          <div id="toolsRibbon" class="ribbon">
-            <button id="newFuncBtn">New</button>
-            <button id="exportFuncBtn">Export Functions</button>
-            <button id="importFuncBtn">Import Functions</button>
-            <button id="deleteFuncBtn">Delete All</button>
-            <a href="https://github.com/ivostoykov/localAI/blob/main/documentation.md#functions-tools" target="_blank">
-              <img src="img/help.svg" class="model-icon-button" data-action="help" alt="Help" title="Help">
-            </a>
-          </div>
-
-          <p class="deprecation-notice">External tools are deprecated and will be removed in a future release.</p>
-          <div id="toolsContainer" class="container">
-            <h1>Tools</h1>
-          </div>
-        </section>
       </form>
     </main>
   </div>
@@ -414,18 +388,16 @@
     </li>
   </template>
 
-  <!-- TODO(#143): Remove this dialog with external tools. -->
-  <dialog id="externalToolsDeprecationDialog" aria-label="External tools deprecation"
+  <dialog id="externalToolsDeprecationDialog" aria-labelledby="externalToolsRemovalTitle"
           aria-describedby="externalToolsDeprecationMessage">
-    <p id="externalToolsDeprecationMessage">External tools are deprecated and will be removed in a future release.
-      Use <strong>Export Functions</strong> in the Functions section to save them now.</p>
+    <h2 id="externalToolsRemovalTitle">Functions have been removed</h2>
+    <p id="externalToolsDeprecationMessage">You can download a copy of your stored function definitions or delete them. Closing this notice keeps the data.</p>
+    <p id="externalToolsRemovalStatus" role="status" hidden></p>
     <form method="dialog">
-      <div class="checkbox-group">
-        <input id="hideExternalToolsDeprecationCheckbox" type="checkbox" />
-        <label for="hideExternalToolsDeprecationCheckbox">Do not show this message again</label>
-      </div>
       <menu>
-        <button autofocus>OK</button>
+        <button type="button" id="downloadStoredFunctions">Download functions (JSON)</button>
+        <button type="button" id="deleteStoredFunctions">Delete stored functions</button>
+        <button autofocus>Close</button>
       </menu>
     </form>
   </dialog>
@@ -475,18 +447,6 @@
     </div>
   </template>
 
-  <template id="functionTemplate">
-    <div class="prompt-item">
-      <div class="prompt-buttons">
-        <img src="img/undo.svg" data-action="undo" class="invisible">
-        <img src="img/copy.svg" data-action="copy">
-        <img src="img/edit2.svg" data-action="edit">
-        <img src="img/tick.svg" data-action="save" class="invisible">
-        <img src="img/remove-all.svg" data-action="delete">
-      </div>
-      <pre class="prompt-body js-ptompt-card-item" contenteditable="false">{}</pre>
-    </div>
-  </template>
 
   <!-- <script src="jslib/log.js"></script> -->
   <script src="jslib/external-tools-deprecation.js"></script>

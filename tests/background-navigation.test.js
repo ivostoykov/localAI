@@ -22,7 +22,7 @@ const roleBoundaryCode = [
 ].join('\n');
 const onRemovedListenerCode = backgroundCode.match(/chrome\.tabs\.onRemoved\.addListener\(async \(tabId\) => \{[\s\S]*?\n\}\);\n/)[0];
 
-const requestHelpersCode = [backgroundCode.match(/const MAX_REJECTED_TOOL_ROUNDS = \d+;/)[0], ...['registerRequestController', 'unregisterRequestController', 'throwIfRequestCancelled', 'sendStreamAbort', 'createStreamRequestId', 'sendStreamError', 'wasTerminalMessageDelivered', 'getOfferedToolNames', 'getToolCallRejection', 'getRejectedToolCallMessage', 'buildExternalToolUrl']
+const requestHelpersCode = [backgroundCode.match(/const MAX_REJECTED_TOOL_ROUNDS = \d+;/)[0], ...['registerRequestController', 'unregisterRequestController', 'throwIfRequestCancelled', 'sendStreamAbort', 'createStreamRequestId', 'sendStreamError', 'wasTerminalMessageDelivered', 'getOfferedToolNames', 'getToolCallRejection', 'getRejectedToolCallMessage']
     .map(name => backgroundCode.match(new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n}\\n`))[0])]
     .join('\n');
 
@@ -293,8 +293,8 @@ describe('background.js navigation lifecycle', () => {
         expect(deps.createNavigationSession).toHaveBeenCalledWith(1, expect.any(Object));
         expect(deps.resolveToolCalls).toHaveBeenCalledTimes(3);
         for (const call of deps.resolveToolCalls.mock.calls) {
-            expect(call[2]).toBe(sender.tab);
-            expect(call[4]).toBe(sessions[0]);
+            expect(call[1]).toBe(sender.tab);
+            expect(call[3]).toBe(sessions[0]);
         }
         expect(deps.disposeNavigationSession).toHaveBeenCalledTimes(1);
         expect(deps.disposeNavigationSession).toHaveBeenCalledWith(sessions[0]);
@@ -387,7 +387,7 @@ describe('background.js navigation lifecycle', () => {
             responseText: '',
             body: { message: { role: 'assistant', content: '', tool_calls: [toolCall('https://a.example/')] } }
         }));
-        deps.resolveToolCalls.mockImplementation((call, base, tab, sessionId, navigationSession) => new Promise((resolve, reject) => {
+        deps.resolveToolCalls.mockImplementation((call, tab, sessionId, navigationSession) => new Promise((resolve, reject) => {
             const fail = () => reject(new DOMException('The operation was aborted.', 'AbortError'));
             if (navigationSession.signal.aborted) { fail(); return; }
             navigationSession.signal.addEventListener('abort', fail, { once: true });
@@ -431,7 +431,7 @@ describe('background.js navigation lifecycle', () => {
         deps.consumeStreamResponse
             .mockImplementationOnce(() => new Promise(resolve => { releaseOlder = () => resolve({ responseText: '', body: { message: { role: 'assistant', content: 'Older answer' } } }); }))
             .mockImplementationOnce(async () => ({ responseText: '', body: { message: { role: 'assistant', content: '', tool_calls: [toolCall('https://b.example/')] } } }));
-        deps.resolveToolCalls.mockImplementation((call, base, tab, sessionId, navigationSession) => new Promise((resolve, reject) => {
+        deps.resolveToolCalls.mockImplementation((call, tab, sessionId, navigationSession) => new Promise((resolve, reject) => {
             navigationSession.signal.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')), { once: true });
         }));
         const fetchDataAction = loadFetchDataAction(deps);
@@ -464,7 +464,7 @@ describe('background.js navigation lifecycle', () => {
             responseText: '',
             body: { message: { role: 'assistant', content: '', tool_calls: [toolCall('https://a.example/')] } }
         }));
-        deps.resolveToolCalls.mockImplementation((call, base, tab, sessionId, navigationSession) => new Promise((resolve, reject) => {
+        deps.resolveToolCalls.mockImplementation((call, tab, sessionId, navigationSession) => new Promise((resolve, reject) => {
             const fail = () => reject(new DOMException('The operation was aborted.', 'AbortError'));
             if (navigationSession.signal.aborted) { fail(); return; }
             navigationSession.signal.addEventListener('abort', fail, { once: true });
@@ -745,7 +745,7 @@ describe('background.js navigation lifecycle', () => {
                 expect(call[8]).toBe(call[0] === 'session-A' ? 1 : 2);
             }
             for (const call of deps.resolveToolCalls.mock.calls) {
-                expect(call[3]).toBe(call[2].id === 1 ? 'session-A' : 'session-B');
+                expect(call[2]).toBe(call[1].id === 1 ? 'session-A' : 'session-B');
             }
             for (const call of deps.saveSession.mock.calls) {
                 expect(['session-A', 'session-B']).toContain(call[0].id);
