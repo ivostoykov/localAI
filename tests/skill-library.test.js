@@ -560,6 +560,7 @@ describe('Skills Library sidebar', () => {
         expect(second.querySelector('.skill-confirmation').hidden).toBe(false);
         first.querySelector('.skill-description').click();
         expect(second.querySelector('.skill-confirmation').hidden).toBe(true);
+        expect(document.activeElement).toBe(second.querySelector('.skill-delete'));
     });
 
     it('deletes only after confirmation', async () => {

@@ -262,7 +262,8 @@ async function openSkillsPanel(opener) {
         panel.addEventListener('click', event => {
             const confirmation = list.querySelector('.skill-confirmation:not([hidden])');
             if (confirmation && !event.composedPath().includes(confirmation.closest('li'))) {
-                closeConfirmation(confirmation);
+                const focused = root.activeElement;
+                closeConfirmation(confirmation, !focused || confirmation.contains(focused));
             }
         }, { capture: true });
         panel.addEventListener('keydown', event => {
