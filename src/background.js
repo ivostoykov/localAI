@@ -35,9 +35,9 @@ const speechSession = typeof createSpeechSessionController === 'function'
     ? createSpeechSessionController(chrome, sender => sidebarFrameRegistry.isConfirmedSender(sender))
     : null;
 
-chrome.tabs.onRemoved.addListener(tabId => { void speechSession?.removeTab(tabId); });
+chrome.tabs.onRemoved.addListener(tabId => { void speechSession?.removeTab(tabId); skillRecipeRunner?.clear(tabId); });
 chrome.tabs.onUpdated?.addListener((tabId, changeInfo) => {
-    if (changeInfo.status === 'loading') { void speechSession?.removeTab(tabId); }
+    if (changeInfo.status === 'loading') { void speechSession?.removeTab(tabId); skillRecipeRunner?.clear(tabId); }
 });
 
 chrome.runtime.onConnect.addListener(createSidebarPortBroker(sidebarFrameRegistry, chrome.tabs));
@@ -46,13 +46,19 @@ importBackgroundScript('jslib/log.js');
 importBackgroundScript('background-memory.js');
 importBackgroundScript('jslib/sessions.js');
 importBackgroundScript('jslib/session-repository.js');
+importBackgroundScript('jslib/skill-recipe.js');
 importBackgroundScript('jslib/skill-library.js');
+importBackgroundScript('jslib/skill-recipe-run.js');
 importBackgroundScript('jslib/internal-tools.js');
 importBackgroundScript('jslib/search-engines.js');
 importBackgroundScript('jslib/web-search.js');
 importBackgroundScript('jslib/decision-model.js');
 importBackgroundScript('jslib/skill-ranking.js');
 importBackgroundScript('jslib/page-navigation.js');
+
+const skillRecipeRunner = typeof createSkillRecipeRunner === 'function'
+    ? createSkillRecipeRunner({ registry: sidebarFrameRegistry, library: createSkillLibrary(), tabs: chrome.tabs })
+    : null;
 
 chrome.runtime.onInstalled.addListener(handleExternalToolsDeprecationUpdate);
 
@@ -216,6 +222,15 @@ async function handleRuntimeMessage(request, sender) {
 
         case 'isSidebarFrameConfirmed':
             return { confirmed: await sidebarFrameRegistry.isConfirmedSender(sender) };
+
+        case 'runSkillRecipe':
+            return skillRecipeRunner ? await skillRecipeRunner.run(sender, request) : { ok: false, error: 'Recipes are unavailable.' };
+
+        case 'attachRecipeResult':
+            return skillRecipeRunner ? await skillRecipeRunner.attach(sender, request) : { ok: false, error: 'Recipes are unavailable.' };
+
+        case 'discardRecipeResult':
+            return skillRecipeRunner ? await skillRecipeRunner.discard(sender, request) : { ok: false };
 
         case 'sidebarBlocked':
             await setSidebarBlockedBadge(sidebarBadgeApi, tabId);
@@ -1391,6 +1406,15 @@ async function fetchDataAction(request, sender) {
             } catch (error) {
                 console.debug('>>> Could not read selected skill:', name, error);
             }
+        }
+
+        // A recipe result exists only after the explicit Run click and Attach; it is
+        // consumed here once, so it cannot leak into a later prompt or another tab.
+        const recipeReference = typeof skillRecipeRunner !== 'undefined'
+            ? skillRecipeRunner?.takeAttached(tabId) : null;
+        if (recipeReference) {
+            const { label, body } = buildSkillRecipeReference(recipeReference);
+            optimisedMessages.splice(skillContextIndex++, 0, createReferenceMessage(label, body));
         }
 
         await dumpInFrontConsole(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - request.data.messages: ${request.data.messages.length}`, request.data.messages, 'log', sender?.tab?.id);

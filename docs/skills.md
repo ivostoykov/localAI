@@ -52,6 +52,31 @@ A model that supports tools also receives the name and description of each skill
 
 This works with the **Tools** toggle off: the catalogue and `read_skill` are offered whenever the request has skills to offer, and the toggle controls only the other tools. A model that does not support tools receives no catalogue; it can still follow skills you select.
 
+## Recipes
+
+A skill can carry a read-only extraction recipe. Add a fenced block with the info string `lai-recipe` to the instructions, containing JSON. The block is ordinary text: it survives SKILL.md import and export, Options, backups and `read_skill` unchanged.
+
+```json
+{
+  "match": ["https://www.linkedin.com/jobs/*"],
+  "items": "li.jobs-search-results__list-item",
+  "fields": {
+    "title": { "selector": "a.job-card-list__title" },
+    "company": { "selector": ".job-card-container__primary-description" },
+    "link": { "selector": "a.job-card-list__title", "attr": "href" }
+  },
+  "limit": { "items": 50, "chars": 20000 }
+}
+```
+
+`match` lists the page patterns the recipe applies to; only `http` and `https` are accepted. `items` selects the repeated element. Without `items`, each field reads the first match in the document. A field reads `textContent` with whitespace collapsed, or one attribute from `href`, `src`, `alt`, `title`, `datetime`, `aria-label` and `data-*`. `href` and `src` are resolved to absolute URLs. A recipe cannot run code, click, scroll or fill forms.
+
+Limits: at most 20 fields, selectors up to 300 characters, up to 200 items (default 50) and 50,000 characters (default 20,000). An invalid recipe is refused when the skill is saved or imported, with the reason.
+
+Select **▶** on a skill row to run its recipe against the current page. The button appears only for a valid recipe, and is disabled with the reason in its title when the page does not match `match`. Extraction reads the top document only, and the address is checked again immediately before it runs. The click is the consent; nothing is stored.
+
+The panel shows a bounded preview with the item count and the first rows, and names the limit when it truncated the result. **Attach** adds the result to the next prompt as reference material labelled with the skill name and page URL; **Discard** drops it. Nothing else runs a recipe: `$` selection, ranking, the catalogue, `read_skill`, model tool calls and the prompt text are inert.
+
 ## Shortlisting with the decision model
 
 With up to ten saved skills, every request offers the model the full set. Nothing is ranked.

@@ -21,6 +21,7 @@
 <script defer src="jslib/stt.js"></script>
 <script defer src="jslib/user_input_ribbon.js"></script>
 <script defer src="jslib/draft-store.js"></script>
+<script defer src="jslib/skill-recipe.js"></script>
 <script defer src="jslib/skill-library.js"></script>
 <script defer src="jslib/visibility-gate.js"></script>
 <script defer src="jslib/sidebar-draft.js"></script>
@@ -284,6 +285,23 @@
         <div class="skill-catalogue">
             <p class="skill-empty" hidden>No skills yet. Select ➕ to add one.</p>
             <ul class="skill-list"></ul>
+            <div class="skill-recipe-preview" hidden>
+                <div class="skill-recipe-head">
+                    <strong class="skill-recipe-title"></strong>
+                    <span class="skill-recipe-meta"></span>
+                </div>
+                <p class="skill-recipe-note" hidden></p>
+                <div class="skill-recipe-table-wrap" hidden>
+                    <table class="skill-recipe-table">
+                        <thead></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <div class="skill-actions">
+                    <button type="button" class="skill-recipe-attach">Attach</button>
+                    <button type="button" class="skill-recipe-discard">Discard</button>
+                </div>
+            </div>
         </div>
         <form class="skill-editor" hidden>
             <label for="skillName">Name</label>
@@ -305,6 +323,7 @@
         <div class="skill-row-head">
             <strong class="skill-name"></strong>
             <div class="skill-actions">
+                <button type="button" class="skill-run" title="Run recipe">▶</button>
                 <button type="button" class="skill-edit">✏️</button>
                 <button type="button" class="skill-delete">🗑️</button>
             </div>
