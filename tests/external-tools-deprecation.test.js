@@ -124,7 +124,7 @@ describe('external tools deprecation in Options', () => {
         };
         const scripts = Array.from(window.document.querySelectorAll('script[src]'));
         window.eval(scripts.map(script => read(`src/${script.getAttribute('src')}`)).join('\n'));
-        await vi.waitFor(() => expect(listeners).toHaveLength(1));
+        await vi.waitFor(() => expect(listeners).toHaveLength(2));
         return { window, dialog, checkbox: dialog.querySelector('input[type=checkbox]') };
     }
 

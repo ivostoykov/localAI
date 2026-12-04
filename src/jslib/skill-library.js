@@ -1,9 +1,24 @@
+const skillImportByteLimit = 256 * 1024;
+
+function readSkillFile(file, view) {
+    return new Promise((resolve, reject) => {
+        const reader = new view.FileReader();
+        reader.addEventListener('load', () => resolve(String(reader.result)));
+        reader.addEventListener('error', () => reject(reader.error ?? new Error('The file could not be read.')));
+        reader.readAsText(file);
+    });
+}
+
 function parseSkillMarkdown(text) {
     const source = (typeof text === 'string' ? text : '').replace(/^\uFEFF/, '');
     const frontmatter = locateSkillFrontmatter(source);
     if (!frontmatter) { return { body: source }; }
     const fields = parseSkillFrontmatter(frontmatter.block);
     return { name: fields.name, description: fields.description, body: source.slice(frontmatter.end) };
+}
+
+function formatSkillMarkdown(skill) {
+    return `---\nname: ${JSON.stringify(skill.name)}\ndescription: ${JSON.stringify(skill.description)}\n---\n${skill.body}`;
 }
 
 function locateSkillFrontmatter(source) {
@@ -49,6 +64,7 @@ function parseSkillFieldValue(raw, continuation) {
         return parseSkillBlockScalar(value[0], value.slice(1).trim(), continuation);
     }
     if (value.length > 1 && value.startsWith('"') && value.endsWith('"')) {
+        try { return JSON.parse(value); } catch { /* Allow existing non-JSON quoted values. */ }
         return value.slice(1, -1).replace(/\\(["\\])/g, '$1');
     }
     if (value.length > 1 && value.startsWith("'") && value.endsWith("'")) {
@@ -126,6 +142,7 @@ function createSkillLibrary(storage = chrome.storage.local, locks = globalThis.n
 
     return {
         list,
+        deleteAll: () => change(skills => { skills.length = 0; }),
         async get(name) {
             if (typeof name !== 'string') { return undefined; }
             const lookupName = name.trim().toLowerCase();
