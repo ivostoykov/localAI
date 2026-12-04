@@ -39,6 +39,7 @@
                 "jslib/host-guard.js",
                 "jslib/page-snapshot.js",
                 "jslib/sidebar-port.js",
+                "jslib/skill-recipe.js",
                 "content.js"
             ],
             "run_at": "document_start"

@@ -1067,6 +1067,21 @@ function onRuntimeMessage(request, sender, respond) {
   return true;
 }
 
+// Runs a validated recipe against this document. The click is the consent; the URL
+// is checked here again because the dispatch decision happened in the background.
+function extractRecipeForPage(recipe) {
+    const parsed = validateSkillRecipe(recipe);
+    if (parsed.error) { return { error: parsed.error }; }
+    if (!skillRecipeMatchesUrl(parsed.recipe.match, location.href)) {
+        return { error: 'This page does not match the recipe.' };
+    }
+    try {
+        return { result: extractRecipeResult(parsed.recipe, document, location.href) };
+    } catch (error) {
+        return { error: error.message };
+    }
+}
+
 async function processHostMessage(request) {
   switch (request.action) {
     case 'ping': return { pong: true };
@@ -1077,6 +1092,7 @@ async function processHostMessage(request) {
       return { result: true };
     case 'capturePageData': return { success: await setActiveSessionPageData(await getMyTabId()) };
     case 'callContentExtractor': return { result: await handleContentExtractorCall(request) };
+    case 'extractSkillRecipe': return extractRecipeForPage(request.recipe);
     case 'toggleSidebar': await setSidebarOpen(!getHostState().open, true, true, true); return { result: true };
     case 'toggleSelectElement':
       isElementSelectionActive = request.selection === true;
