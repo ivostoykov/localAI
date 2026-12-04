@@ -204,6 +204,13 @@ async function openSkillsPanel(opener) {
             }
         }
 
+        function closeConfirmation(confirmation, restoreFocus = false) {
+            confirmation.hidden = true;
+            if (restoreFocus) {
+                confirmation.closest('li').querySelector('.skill-delete').focus();
+            }
+        }
+
         async function refresh() {
             const skills = await library.list();
             list.replaceChildren(...skills.map(skill => {
@@ -225,12 +232,13 @@ async function openSkillsPanel(opener) {
                     openEditor(skill, event.composedPath()[0]);
                 });
                 deleteButton.addEventListener('click', () => {
+                    const openConfirmation = list.querySelector('.skill-confirmation:not([hidden])');
+                    if (openConfirmation) { closeConfirmation(openConfirmation); }
                     confirmation.hidden = false;
                     confirmButton.focus();
                 });
                 row.querySelector('.skill-cancel-delete').addEventListener('click', () => {
-                    confirmation.hidden = true;
-                    deleteButton.focus();
+                    closeConfirmation(confirmation, true);
                 });
                 confirmButton.addEventListener('click', async () => {
                     await run(async () => {
@@ -251,11 +259,19 @@ async function openSkillsPanel(opener) {
         }
 
         panel.querySelector('.skill-close').addEventListener('click', closePanel);
+        panel.addEventListener('click', event => {
+            const confirmation = list.querySelector('.skill-confirmation:not([hidden])');
+            if (confirmation && !event.composedPath().includes(confirmation.closest('li'))) {
+                closeConfirmation(confirmation);
+            }
+        }, { capture: true });
         panel.addEventListener('keydown', event => {
             if (event.key === 'Escape') {
                 event.preventDefault();
                 event.stopPropagation();
-                if (form.hidden) { closePanel(); }
+                const confirmation = list.querySelector('.skill-confirmation:not([hidden])');
+                if (confirmation) { closeConfirmation(confirmation, true); }
+                else if (form.hidden) { closePanel(); }
                 else { closeEditor(); }
             }
         });

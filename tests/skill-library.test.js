@@ -368,19 +368,19 @@ describe('Skills Library sidebar', () => {
         await library.create(skill);
         await open();
 
-        for (const [selector, icon, label] of [
+        for (const [selector, icon, label, title = label] of [
             ['.skill-new', '➕', 'New skill'],
             ['.skill-close', '✖', 'Close Skills'],
             ['.skill-edit', '✏️', 'View or edit review-notes'],
             ['.skill-delete', '🗑️', 'Delete review-notes'],
-            ['.skill-confirm-delete', '✔', 'Confirm delete'],
-            ['.skill-cancel-delete', '✖', 'Cancel delete'],
+            ['.skill-confirm-delete', '✓', 'Confirm delete skill', 'Delete skill'],
+            ['.skill-cancel-delete', '✗', 'Cancel delete skill', 'Cancel'],
             ['.skill-editor button[type="submit"]', '💾', 'Save skill'],
             ['.skill-cancel', '↩', 'Cancel editing']
         ]) {
             const button = query(selector);
             expect(button.textContent).toBe(icon);
-            expect(button.title).toBe(label);
+            expect(button.title).toBe(title);
             expect(button.getAttribute('aria-label')).toBe(label);
         }
 
@@ -522,12 +522,54 @@ describe('Skills Library sidebar', () => {
         expect(document.activeElement).toBe(query('#libraryBtn'));
     });
 
+    it('puts the name, actions and confirmation on the same line above the description', async () => {
+        await library.create(skill);
+        await open();
+
+        const head = query('.skill-row-head');
+        expect(head.contains(query('.skill-name'))).toBe(true);
+        expect(head.contains(query('.skill-list .skill-actions'))).toBe(true);
+        expect(head.contains(query('.skill-confirmation'))).toBe(true);
+        expect(head.nextElementSibling).toBe(query('.skill-description'));
+    });
+
+    it('closes the confirmation and focuses Delete on Escape while keeping the panel open', async () => {
+        await library.create(skill);
+        await open();
+        query('.skill-delete').click();
+
+        pressEscape(query('.skill-confirm-delete'));
+
+        expect(query('.skill-confirmation').hidden).toBe(true);
+        expect(query('#skillLibrary')).toBeTruthy();
+        expect(document.activeElement).toBe(query('.skill-delete'));
+    });
+
+    it('opens only one confirmation and dismisses it on a click outside its row', async () => {
+        await library.create(skill);
+        await library.create({ ...skill, name: 'another-skill' });
+        await open();
+
+        const [first, second] = query('.skill-list').children;
+        first.querySelector('.skill-delete').click();
+        second.querySelector('.skill-delete').click();
+
+        expect(first.querySelector('.skill-confirmation').hidden).toBe(true);
+        expect(second.querySelector('.skill-confirmation').hidden).toBe(false);
+        second.querySelector('.skill-description').click();
+        expect(second.querySelector('.skill-confirmation').hidden).toBe(false);
+        first.querySelector('.skill-description').click();
+        expect(second.querySelector('.skill-confirmation').hidden).toBe(true);
+    });
+
     it('deletes only after confirmation', async () => {
         await library.create(skill);
         await open();
         query('.skill-delete').click();
         expect(query('.skill-confirmation').hidden).toBe(false);
         query('.skill-cancel-delete').click();
+        expect(query('.skill-confirmation').hidden).toBe(true);
+        expect(document.activeElement).toBe(query('.skill-delete'));
         expect(await library.list()).toHaveLength(1);
         query('.skill-delete').click();
         query('.skill-confirm-delete').click();
