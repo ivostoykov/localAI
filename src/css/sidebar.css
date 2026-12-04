@@ -497,16 +497,14 @@ local-ai *,
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
-    min-height: 100px;
+    min-height: 175px;
 /*    padding-bottom: 5px;
     bottom: 2px;*/
     position: relative;
-    height: 175px;
     transition: all .65s ease-out;
 }
 
 .lai-user-area.focused {
-    flex-wrap: wrap;
     height: 500px;
 }
 
@@ -584,7 +582,9 @@ local-ai *,
     z-index: 0;
     position: relative;
     overflow: auto;
-    flex-grow: 1;
+    height: 0;
+    min-height: calc(3lh + 6px);
+    flex: 1 1 auto;
 }
 
 /* status bar user input ribbon*/
@@ -764,8 +764,9 @@ local-ai *,
 
 /* intelliSense */
 .lai-suggestion-box {
+    flex-shrink: 0;
     width: 100%;
-    max-height: 200px;
+    max-height: min(200px, 40vh);
     overflow-y: auto;
     border: 1px solid var(--lai-border-color, #ccc);
     background: var(--lai-bg-color, #fff);
