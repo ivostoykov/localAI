@@ -127,17 +127,6 @@ async function libraryBtnClicked(e) {
     return openSkillsPanel(e.composedPath()[0].closest('#libraryBtn'));
 }
 
-const skillImportByteLimit = 256 * 1024;
-
-function readSkillFile(file, view) {
-    return new Promise((resolve, reject) => {
-        const reader = new view.FileReader();
-        reader.addEventListener('load', () => resolve(String(reader.result)));
-        reader.addEventListener('error', () => reject(reader.error ?? new Error('The file could not be read.')));
-        reader.readAsText(file);
-    });
-}
-
 async function openSkillsPanel(opener) {
     const root = getShadowRoot();
     const sidebar = root?.querySelector('#laiSidebar');
@@ -168,6 +157,7 @@ async function openSkillsPanel(opener) {
         let editorOpener;
         let displayedBody;
         let displayedDescription;
+        let renderedSkills;
 
         function openEditor(skill, button, draft = skill) {
             editing = skill;
@@ -213,6 +203,9 @@ async function openSkillsPanel(opener) {
 
         async function refresh() {
             const skills = await library.list();
+            const snapshot = JSON.stringify(skills);
+            if (!panel.isConnected || snapshot === renderedSkills) { return; }
+            renderedSkills = snapshot;
             list.replaceChildren(...skills.map(skill => {
                 const row = entryTemplate.content.firstElementChild.cloneNode(true);
                 row.querySelector('.skill-name').textContent = skill.name;
@@ -253,7 +246,17 @@ async function openSkillsPanel(opener) {
             panel.querySelector('.skill-empty').hidden = skills.length !== 0;
         }
 
+        function onSkillsChanged(changes, areaName) {
+            if (areaName === 'local' && changes[storageSkillsKey]) {
+                refresh().catch(error => {
+                    console.debug('Could not refresh Skills.', error);
+                    showMessage('Could not refresh Skills.', 'error');
+                });
+            }
+        }
+
         function closePanel() {
+            chrome.storage.onChanged?.removeListener(onSkillsChanged);
             panel.remove();
             opener?.focus();
         }
@@ -342,6 +345,7 @@ async function openSkillsPanel(opener) {
             else { name.focus(); }
         });
         sidebar.appendChild(panel);
+        chrome.storage.onChanged?.addListener(onSkillsChanged);
         await run(refresh);
         panel.focus();
     }

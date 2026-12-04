@@ -444,3 +444,88 @@ code, pre {
     margin-bottom: 0;
     padding-bottom: 0;
 }
+
+#optionsSkillList {
+    list-style: none;
+    padding: 0;
+}
+
+#optionsSkillList > li {
+    border-top: 1px solid #ccc;
+    padding: .5rem 0;
+}
+
+.options-skill-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 2rem;
+    gap: .75rem;
+}
+
+.options-skill-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.options-skill-actions,
+.options-skill-confirm:not([hidden]) {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: .4rem;
+}
+
+.options-skill-head:has(.options-skill-confirm:not([hidden])) .options-skill-actions {
+    display: none;
+}
+
+.options-skill-head button {
+    min-width: 0;
+    width: auto;
+}
+
+.options-skill-confirm {
+    font-size: .75rem;
+    line-height: 1.2;
+    color: #555;
+}
+
+.options-skill-confirm button {
+    padding: 0 .2rem;
+    border: 1px solid #999;
+    border-radius: 2px;
+    background: #fff;
+    font: inherit;
+    line-height: 1.2;
+}
+
+.options-skill-description {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+#optionsSkillEditor {
+    box-sizing: border-box;
+    width: min(52rem, calc(100% - 2rem));
+    max-height: calc(100% - 2rem);
+}
+
+#optionsSkillForm {
+    display: grid;
+    gap: .5rem;
+}
+
+#optionsSkillForm textarea {
+    resize: vertical;
+}
+
+#optionsSkillBody {
+    font-family: monospace;
+}
+
+#optionsSkillError {
+    color: #a12020;
+}

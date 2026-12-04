@@ -13,7 +13,7 @@ const commandSource = ['parseSessionSystemCommand', 'runSessionSystemCommand', '
     .join('\n');
 const createLibrary = new Function(
     'chrome',
-    `${constantsSource}\n${storageSource}\nreturn { createSkillLibrary, validateSkill, parseSkillMarkdown };`
+    `${constantsSource}\n${storageSource}\nreturn { createSkillLibrary, validateSkill, parseSkillMarkdown, readSkillFile, skillImportByteLimit, storageSkillsKey };`
 );
 const skill = {
     name: 'review-notes',
@@ -25,7 +25,7 @@ let data;
 let storage;
 let locks;
 let library;
-const { createSkillLibrary, validateSkill, parseSkillMarkdown } = createLibrary({ runtime: { getManifest: () => ({}) } });
+const { createSkillLibrary, validateSkill, parseSkillMarkdown, readSkillFile, skillImportByteLimit, storageSkillsKey } = createLibrary({ runtime: { getManifest: () => ({}) } });
 
 beforeEach(() => {
     data = { aiUserCommands: [{ commandName: 'saved' }], aiTools: [{ name: 'saved' }] };
@@ -207,6 +207,7 @@ describe('Skills Library sidebar', () => {
     let runCommand;
     let abortStreamingForSessionCommand;
     let query;
+    let storageListeners;
 
     beforeEach(() => {
         document = new JSDOM(sidebarSource).window.document;
@@ -216,7 +217,13 @@ describe('Skills Library sidebar', () => {
             throw new Error('Skills commands must leave the reply streaming.');
         });
         const laiSetImg = vi.fn(img => { img.src = `img/${img.getAttribute('data-type')}.svg`; });
+        storageListeners = new Set();
+        const chrome = { storage: { onChanged: {
+            addListener: listener => storageListeners.add(listener),
+            removeListener: listener => storageListeners.delete(listener)
+        } } };
         const register = new Function(
+            'chrome', 'storageSkillsKey', 'skillImportByteLimit', 'readSkillFile',
             'getShadowRoot', 'createSkillLibrary', 'parseSkillMarkdown', 'laiSetImg', 'showMessage', 'abortStreamingForSessionCommand', 'laiHideSuggestions', `
             ${commandSource}
             ${ribbonSource}
@@ -228,6 +235,7 @@ describe('Skills Library sidebar', () => {
             return { hidePopups, runCommand: checkCommandHandler };
         `);
         ({ hidePopups, runCommand } = register(
+            chrome, storageSkillsKey, skillImportByteLimit, readSkillFile,
             () => document, () => library, parseSkillMarkdown, laiSetImg, showMessage,
             abortStreamingForSessionCommand, vi.fn()
         ));
@@ -520,6 +528,17 @@ describe('Skills Library sidebar', () => {
         pressEscape(query('.skill-new'));
         expect(query('#skillLibrary')).toBeNull();
         expect(document.activeElement).toBe(query('#libraryBtn'));
+    });
+
+    it('updates the open panel when Options changes skills and removes the listener on close', async () => {
+        await open();
+        await library.create(skill);
+        for (const listener of storageListeners) {
+            listener({ [storageSkillsKey]: { newValue: await library.list() } }, 'local');
+        }
+        await vi.waitFor(() => expect(query('.skill-name')?.textContent).toBe(skill.name));
+        query('.skill-close').click();
+        expect(storageListeners.size).toBe(0);
     });
 
     it('puts the name, actions and confirmation on the same line above the description', async () => {

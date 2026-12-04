@@ -8,6 +8,7 @@ import { JSDOM } from 'jsdom';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf-8');
 
+const SKILL = { name: 'review-notes', description: 'Review: notes', body: 'Review the notes.\n' };
 const MANIFEST = { name: 'Local AI helper', version: '1.29.80' };
 const OPTIONS_SOURCE = read('src/options.js');
 const DEPRECATION_FLAG = 'hideExternalToolsDeprecationNotice';
@@ -27,7 +28,10 @@ function loadOptionsPage() {
     window.URL.createObjectURL = vi.fn(() => 'blob:local-ai-test');
     window.URL.revokeObjectURL = vi.fn();
     window.Object.defineProperty(window.navigator, 'locks', { value: { request: async (_name, task) => task() } });
-    window.eval(`${read('src/jslib/external-tools-deprecation.js')}
+    window.eval(`${read('src/jslib/constants.js')}
+${read('src/jslib/skill-library.js')}
+${read('src/options-skills.js')}
+${read('src/jslib/external-tools-deprecation.js')}
 ${OPTIONS_SOURCE}\n;window.__api = { ${EXPORTED_API.join(', ')} };`);
     return { window, document: window.document, api: window.__api };
 }
@@ -170,10 +174,10 @@ describe('options global export/import', () => {
     });
 
     describe('exportAllAsFile', () => {
-        it('downloads one full-export file containing the three stored collections', async () => {
+        it('downloads and restores all four collections', async () => {
             const downloads = captureDownloads(window);
             await fakeBrowser.storage.sync.set({ laiOptions: { aiModel: 'llama3' } });
-            await fakeBrowser.storage.local.set({ aiUserCommands: [{ commandName: 'one' }], aiTools: [] });
+            await fakeBrowser.storage.local.set({ aiUserCommands: [{ commandName: 'one' }], aiTools: [], aiSkills: [SKILL] });
 
             await api.exportAllAsFile();
 
@@ -190,7 +194,17 @@ describe('options global export/import', () => {
             expect(envelope.data).toEqual({
                 laiOptions: { aiModel: 'llama3' },
                 aiUserCommands: [{ commandName: 'one' }],
-                aiTools: []
+                aiTools: [],
+                aiSkills: [SKILL]
+            });
+            await fakeBrowser.storage.local.clear();
+            await fakeBrowser.storage.sync.clear();
+            await api.importAllFromFile(makeFile(window, envelope), {
+                loadSettings: vi.fn(), getAiUserCommands: vi.fn(), getTools: vi.fn()
+            });
+            expect(await fakeBrowser.storage.sync.get('laiOptions')).toEqual({ laiOptions: envelope.data.laiOptions });
+            expect(await fakeBrowser.storage.local.get()).toEqual({
+                aiUserCommands: envelope.data.aiUserCommands, aiTools: [], aiSkills: [SKILL]
             });
         });
 
@@ -267,6 +281,30 @@ describe('options global export/import', () => {
             expect(calls.loadSettings).not.toHaveBeenCalled();
             expect(calls.getAiUserCommands).not.toHaveBeenCalled();
             expect(calls.getTools).toHaveBeenCalledTimes(1);
+        });
+
+        it('leaves skills untouched when importing an older export', async () => {
+            await fakeBrowser.storage.local.set({ aiSkills: [SKILL] });
+            await api.importAllFromFile(makeFile(window, fullEnvelope()), refreshers());
+            expect(await fakeBrowser.storage.local.get('aiSkills')).toEqual({ aiSkills: [SKILL] });
+        });
+
+        it.each([
+            [[SKILL, { ...SKILL, name: 'broken', body: '' }], 'Enter the skill instructions'],
+            [[SKILL, { ...SKILL, name: ' review-notes ' }], 'A skill with this name already exists'],
+            [{}, 'the exported skills are not a list']
+        ])('refuses the whole import when the skills are invalid', async (skills, reason) => {
+            await fakeBrowser.storage.local.set({ aiSkills: [SKILL] });
+            await fakeBrowser.storage.sync.set({ laiOptions: { aiModel: 'keep-me' } });
+            const envelope = fullEnvelope();
+            envelope.data.aiSkills = skills;
+
+            await api.importAllFromFile(makeFile(window, envelope), refreshers());
+
+            expect(window.confirm).not.toHaveBeenCalled();
+            expect(messageBox(document).textContent).toContain(reason);
+            expect(await fakeBrowser.storage.local.get()).toEqual({ aiSkills: [SKILL] });
+            expect(await fakeBrowser.storage.sync.get()).toEqual({ laiOptions: { aiModel: 'keep-me' } });
         });
 
         it('writes nothing when the file fails validation', async () => {

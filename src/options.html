@@ -18,6 +18,7 @@
         <li class="menu-item" data-section="general">General Settings</li>
         <li class="menu-item" data-section="filtering">Filtering</li>
         <li class="menu-item" data-section="prompts">User Prompts</li>
+        <li class="menu-item" data-section="skills">Skills</li>
         <li class="menu-item" data-section="tools">Functions</li>
       </ul>
       <div class="keyboard-hints">
@@ -341,6 +342,22 @@
           </div>
         </section>
 
+        <section id="skills" class="content-section invisible">
+          <div class="ribbon">
+            <button type="button" id="newSkillBtn">New</button>
+            <button type="button" id="exportSkillsBtn">Export JSON</button>
+            <button type="button" id="importSkillsBtn">Import SKILL.md</button>
+            <button type="button" id="deleteSkillsBtn">Delete All</button>
+            <input id="skillFiles" type="file" accept=".md,.markdown,text/markdown" multiple hidden>
+          </div>
+          <div class="container">
+            <h1>Skills</h1>
+            <ul id="skillImportReport" aria-label="Skill import results" aria-live="polite" hidden></ul>
+            <p id="skillsEmpty">No skills yet.</p>
+            <ul id="optionsSkillList"></ul>
+          </div>
+        </section>
+
         <section id="tools" class="content-section invisible">
           <div id="toolsRibbon" class="ribbon">
             <button id="newFuncBtn">New</button>
@@ -360,6 +377,42 @@
       </form>
     </main>
   </div>
+
+  <dialog id="optionsSkillEditor" aria-labelledby="optionsSkillEditorTitle">
+    <form id="optionsSkillForm">
+      <h2 id="optionsSkillEditorTitle">New skill</h2>
+      <label for="optionsSkillName">Name</label>
+      <input id="optionsSkillName" type="text">
+      <label for="optionsSkillDescription">Description</label>
+      <textarea id="optionsSkillDescription" rows="3"></textarea>
+      <label for="optionsSkillBody">Instructions (Markdown)</label>
+      <textarea id="optionsSkillBody" rows="14"></textarea>
+      <p id="optionsSkillError" role="alert" hidden></p>
+      <div class="form-actions">
+        <button type="submit">Save</button>
+        <button type="button" id="cancelSkillBtn">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <template id="optionsSkillRow">
+    <li>
+      <div class="options-skill-head">
+        <strong class="options-skill-name"></strong>
+        <div class="options-skill-actions">
+          <button type="button" class="options-skill-edit">Edit</button>
+          <button type="button" class="options-skill-export">Export SKILL.md</button>
+          <button type="button" class="options-skill-delete">Delete</button>
+        </div>
+        <div class="options-skill-confirm" role="group" aria-label="Delete this skill?" hidden>
+          <span>Delete?</span>
+          <button type="button" class="options-skill-approve" title="Delete skill" aria-label="Confirm delete skill">✓</button>
+          <button type="button" class="options-skill-cancel" title="Cancel" aria-label="Cancel delete skill">✗</button>
+        </div>
+      </div>
+      <p class="options-skill-description"></p>
+    </li>
+  </template>
 
   <!-- TODO(#143): Remove this dialog with external tools. -->
   <dialog id="externalToolsDeprecationDialog" aria-label="External tools deprecation"
@@ -437,6 +490,9 @@
 
   <!-- <script src="jslib/log.js"></script> -->
   <script src="jslib/external-tools-deprecation.js"></script>
+  <script src="jslib/constants.js"></script>
+  <script src="jslib/skill-library.js"></script>
+  <script src="options-skills.js"></script>
   <script src="options.js"></script>
 </body>
 

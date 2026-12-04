@@ -1,4 +1,3 @@
-const manifest = chrome.runtime.getManifest();
 document.title = manifest?.name || 'Unknown' || '';
 document.getElementById('pageTitle').textContent = `${manifest?.name ?? ''} - ${manifest.version}`;
 
@@ -29,13 +28,15 @@ document.addEventListener('DOMContentLoaded', async (e) => {
     await attachDataListListeners(e);
     await getAiUserCommands();
     attachListeners(e);
+    attachOptionsSkills();
     watchExternalToolsDeprecationDialog();
 });
 
 document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        document.getElementById('laiOptionsForm')?.requestSubmit();
+        const form = document.querySelector('#optionsSkillEditor[open] form') ?? document.getElementById('laiOptionsForm');
+        form?.requestSubmit();
         return;
     }
 
@@ -345,6 +346,7 @@ async function mainMenuSwitched(section) {
         case 'tools':
             await showToolSection();
             break;
+        case 'skills':
         case 'filtering':
         case 'general':
             break;
@@ -932,8 +934,8 @@ async function exportAsFile(e) {
     }
 }
 
-const FULL_EXPORT_COLLECTIONS = ['laiOptions', 'aiUserCommands', 'aiTools'];
-const FULL_EXPORT_LABELS = { laiOptions: 'settings', aiUserCommands: 'user prompts', aiTools: 'functions' };
+const FULL_EXPORT_COLLECTIONS = ['laiOptions', 'aiUserCommands', 'aiTools', storageSkillsKey];
+const FULL_EXPORT_LABELS = { laiOptions: 'settings', aiUserCommands: 'user prompts', aiTools: 'functions', [storageSkillsKey]: 'skills' };
 
 function exportDateSuffix(date = new Date()) {
     return date.toISOString().split('T')[0].replace(/\D/g, '');
@@ -944,11 +946,15 @@ function isPlainObject(value) {
 }
 
 function downloadJson(json, fileName) {
-    const blob = new Blob([JSON.stringify(json, null, 4)], { type: 'application/json' });
+    downloadOptionsFile(JSON.stringify(json, null, 4), `${fileName}.json`, 'application/json');
+}
+
+function downloadOptionsFile(contents, fileName, type) {
+    const blob = new Blob([contents], { type });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${fileName}.json`;
+    link.download = fileName;
     try {
         link.click();
     } finally {
@@ -985,6 +991,17 @@ function validateFullImport(obj) {
     if (keys.includes('aiUserCommands') && !Array.isArray(obj.data.aiUserCommands)) { return { ok: false, error: 'the exported user prompts are not a list' }; }
     if (keys.includes('aiTools') && !Array.isArray(obj.data.aiTools)) { return { ok: false, error: 'the exported functions are not a list' }; }
 
+    if (keys.includes(storageSkillsKey)) {
+        const skills = obj.data[storageSkillsKey];
+        if (!Array.isArray(skills)) { return { ok: false, error: 'the exported skills are not a list' }; }
+        const validated = [];
+        for (const [index, skill] of skills.entries()) {
+            const error = validateSkill(skill, validated);
+            if (error) { return { ok: false, error: `skill ${index + 1}: ${error}` }; }
+            validated.push({ name: skill.name.trim() });
+        }
+    }
+
     return { ok: true, keys };
 }
 
@@ -997,7 +1014,7 @@ function describeCollections(keys = []) {
 async function exportAllAsFile() {
     try {
         const syncData = await chrome.storage.sync.get(['laiOptions']);
-        const localData = await chrome.storage.local.get(['aiUserCommands', 'aiTools']);
+        const localData = await chrome.storage.local.get(['aiUserCommands', 'aiTools', storageSkillsKey]);
         const envelope = buildFullExport({ ...syncData, ...localData }, manifest?.version || '', new Date());
         downloadJson(envelope, `localAI_full_export_${exportDateSuffix()}`);
     } catch (err) {
@@ -1022,7 +1039,16 @@ async function writeFullImport(data, keys = []) {
     ['aiUserCommands', 'aiTools'].forEach(key => {
         if (keys.includes(key)) { localData[key] = data[key]; }
     });
-    if (Object.keys(localData).length > 0) { await chrome.storage.local.set(localData); }
+    if (keys.includes(storageSkillsKey)) {
+        localData[storageSkillsKey] = data[storageSkillsKey].map(skill => ({
+            ...skill,
+            name: skill.name.trim(),
+            description: skill.description.trim()
+        }));
+        await navigator.locks.request(storageSkillsKey, () => chrome.storage.local.set(localData));
+    } else if (Object.keys(localData).length > 0) {
+        await chrome.storage.local.set(localData);
+    }
 }
 
 async function refreshAfterFullImport(keys = [], refreshers = {}) {
