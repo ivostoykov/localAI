@@ -1050,6 +1050,8 @@ local-ai *,
 }
 
 .skill-library {
+    --skill-panel-background: #eee;
+    background-color: var(--skill-panel-background);
     z-index: 20;
     box-sizing: border-box;
     width: calc(100% - 1rem);
@@ -1095,12 +1097,58 @@ local-ai *,
     height: 1.2rem;
 }
 
+.skill-row-head {
+    --skill-confirmation-width: 6rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: relative;
+}
+
+.skill-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .skill-actions {
     display: flex;
-    flex-wrap: wrap;
+    flex: 0 0 auto;
     align-items: center;
     justify-content: space-between;
     gap: .5rem;
+}
+
+.skill-row-head:has(.skill-confirmation:not([hidden])) .skill-actions {
+    min-width: var(--skill-confirmation-width);
+    visibility: hidden;
+}
+
+.skill-confirmation:not([hidden]) {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: clamp(2px, 1cqi, 6px);
+    width: var(--skill-confirmation-width);
+    background-color: var(--skill-panel-background);
+    font-size: .75rem;
+    line-height: 1.2;
+    color: #555;
+    white-space: nowrap;
+}
+
+.skill-library .skill-confirmation button {
+    padding: 0 .2rem;
+    border: 1px solid #999;
+    border-radius: 2px;
+    background: #fff;
+    font: inherit;
+    line-height: 1.2;
 }
 
 .skill-list {

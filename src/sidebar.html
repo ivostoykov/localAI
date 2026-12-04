@@ -302,19 +302,21 @@
 
 <template id="skillEntryTemplate">
     <li>
-        <strong class="skill-name"></strong>
-        <p class="skill-description"></p>
-        <div class="skill-actions">
-            <button type="button" class="skill-edit">✏️</button>
-            <button type="button" class="skill-delete">🗑️</button>
-        </div>
-        <div class="skill-confirmation" hidden>
-            <p>Delete this skill?</p>
+        <div class="skill-row-head">
+            <strong class="skill-name"></strong>
             <div class="skill-actions">
-                <button type="button" class="skill-confirm-delete" title="Confirm delete" aria-label="Confirm delete">✔</button>
-                <button type="button" class="skill-cancel-delete" title="Cancel delete" aria-label="Cancel delete">✖</button>
+                <button type="button" class="skill-edit">✏️</button>
+                <button type="button" class="skill-delete">🗑️</button>
+            </div>
+            <div class="skill-confirmation" role="group" aria-label="Delete this skill?" hidden>
+                <span>Delete?</span>
+                <button type="button" class="skill-confirm-delete" title="Delete skill"
+                    aria-label="Confirm delete skill">✓</button>
+                <button type="button" class="skill-cancel-delete" title="Cancel"
+                    aria-label="Cancel delete skill">✗</button>
             </div>
         </div>
+        <p class="skill-description"></p>
     </li>
 </template>
 
