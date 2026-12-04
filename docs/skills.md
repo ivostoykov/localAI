@@ -2,7 +2,7 @@
 
 A skill is a saved instruction you can attach to a prompt. The model follows it for that request only when you select it or when the model decides the skill is relevant.
 
-Skills live in the extension's local storage. Nothing is sent anywhere until a skill is used in a request, and the text then goes only to the endpoint you configured.
+Skills are stored in the extension's local storage. Their names and descriptions go with every chat request to a model that supports tools, and to the decision model when it shortlists. A skill's instructions are sent only when you select it or the model reads it with `read_skill`, and all of it goes only to the endpoints you configured.
 
 ## What a skill is
 
@@ -58,7 +58,7 @@ With up to ten saved skills, every request offers the model the full set. Nothin
 
 With more than ten skills, the optional decision model can shortlist them:
 
-1. Enable **Decision model: Enable** in [Options](../documentation.md#options) under General Settings, and choose its endpoint and model.
+1. In [Options](../documentation.md#options) → General Settings, tick **Enable** next to **Decision model**, then choose its endpoint and model.
 2. The decision model scores each skill from 0 to 2 against your request and the recent conversation.
 3. Skills scoring below 1.25 are dropped, and at most six are sent, highest score first. The shortlist can be empty.
 
