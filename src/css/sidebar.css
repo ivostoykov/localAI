@@ -497,16 +497,14 @@ local-ai *,
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
-    min-height: 100px;
+    min-height: 175px;
 /*    padding-bottom: 5px;
     bottom: 2px;*/
     position: relative;
-    height: 175px;
     transition: all .65s ease-out;
 }
 
 .lai-user-area.focused {
-    flex-wrap: wrap;
     height: 500px;
 }
 
@@ -584,7 +582,9 @@ local-ai *,
     z-index: 0;
     position: relative;
     overflow: auto;
-    flex-grow: 1;
+    height: 0;
+    min-height: calc(3lh + 6px);
+    flex: 1 1 auto;
 }
 
 /* status bar user input ribbon*/
@@ -764,8 +764,9 @@ local-ai *,
 
 /* intelliSense */
 .lai-suggestion-box {
+    flex-shrink: 0;
     width: 100%;
-    max-height: 200px;
+    max-height: min(200px, 40vh);
     overflow-y: auto;
     border: 1px solid var(--lai-border-color, #ccc);
     background: var(--lai-bg-color, #fff);
@@ -936,6 +937,7 @@ local-ai *,
     border: 1px solid #bbb;
     border-radius: 3px;
     display: flex;
+    flex-direction: column;
     position: absolute;
     top: 50%;
     left: 50%;
@@ -1046,4 +1048,134 @@ local-ai *,
     100% {
         transform: rotate(360deg);
     }
+}
+
+.skill-library {
+    --skill-panel-background: #eee;
+    background-color: var(--skill-panel-background);
+    z-index: 20;
+    box-sizing: border-box;
+    width: calc(100% - 1rem);
+    max-width: 32rem;
+    height: auto;
+    max-height: calc(100% - 1rem);
+    overflow: auto;
+    padding: 1rem;
+    color: #222;
+    overflow-wrap: anywhere;
+}
+
+.skill-library h2 {
+    margin: 0;
+}
+
+.skill-library button {
+    width: auto;
+    transform: none;
+    padding: .2rem .4rem;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    color: inherit;
+    font-size: 1.2rem;
+    line-height: 1.4;
+    cursor: pointer;
+}
+
+.skill-library button:enabled:hover {
+    background-color: #ccc;
+    box-shadow: none;
+}
+
+.skill-library button:disabled {
+    opacity: .45;
+    cursor: default;
+}
+
+.skill-library button img {
+    display: block;
+    width: 1.2rem;
+    height: 1.2rem;
+}
+
+.skill-row-head {
+    --skill-confirmation-width: 6rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: relative;
+}
+
+.skill-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.skill-actions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+}
+
+.skill-row-head:has(.skill-confirmation:not([hidden])) .skill-actions {
+    min-width: var(--skill-confirmation-width);
+    visibility: hidden;
+}
+
+.skill-confirmation:not([hidden]) {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: clamp(2px, 1cqi, 6px);
+    width: var(--skill-confirmation-width);
+    background-color: var(--skill-panel-background);
+    font-size: .75rem;
+    line-height: 1.2;
+    color: #555;
+    white-space: nowrap;
+}
+
+.skill-library .skill-confirmation button {
+    padding: 0 .2rem;
+    border: 1px solid #999;
+    border-radius: 2px;
+    background: #fff;
+    font: inherit;
+    line-height: 1.2;
+}
+
+.skill-list {
+    list-style: none;
+    padding: 0;
+}
+
+.skill-list li {
+    border-top: 1px solid #aaa;
+    padding: .5rem 0;
+}
+
+.skill-editor:not([hidden]) {
+    display: grid;
+    gap: .5rem;
+}
+
+.skill-editor input,
+.skill-editor textarea {
+    min-width: 0;
+}
+
+.skill-editor textarea {
+    resize: vertical;
+}
+
+.skill-description {
+    white-space: pre-wrap;
 }

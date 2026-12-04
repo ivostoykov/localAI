@@ -111,7 +111,7 @@ The active session's title sits at the bottom centre of the ribbon, between `+` 
 
 The `♻` button deletes the current session after an inline `Delete? ✓ ✗` confirmation: `✓` deletes it and starts a new session, while `✗`, `Escape` or a click elsewhere cancels. Until the session has a stored record the `♻` button is dimmed with the tooltip `No session to delete`. A long title is shortened with an ellipsis and the full title is available in its tooltip; until the session has a stored title it reads `New session`. The three controls are buttons reachable with `Tab`.
 
-The same two actions are available from the keyboard: send `/new` to start a new session (the current one stays saved), or `/delete` to delete the current session and start a new one. `/delete` skips the inline confirmation. Both commands must be the whole prompt, so `/delete now` is not executed and the text is left in the prompt area. A streaming reply is aborted first.
+The same two actions are available from the keyboard: send `/new` to start a new session (the current one stays saved), or `/delete` (alias `/del`) to delete the current session and start a new one. `/delete` skips the inline confirmation. Both commands must be the whole prompt, so `/delete now` is not executed and the text is left in the prompt area. A streaming reply is aborted first.
 
 <img src="src/img/think.svg" height="30" alt="Think"/> - Toggle thinking. When the model [is changed](#changing-ollama-model) the thinking status is adjusted with the model capability.
 
@@ -272,7 +272,7 @@ To list all available commands type `/list` and press `Enter`.
 
 On the top of the list there are two buttons: `Close` (<img src="src/img/remove-all.svg" height="26" alt="Close"/>) on the right and `New` (<img src="src/img/new.svg" height="26" alt="New"/>) on the left. Custom commands could be imported (<img src="src/img/import.svg" height="26" alt="Close"/>) and exported (<img src="src/img/export.svg" height="26" alt="Close"/>) from here.
 
-Following are a few predefined commands which connot be changed, with their descriptions: `/add`, `/list`, `/error`, `/session` (opens the [sessions dialog](#session)), `/new` (starts a new session; the current one stays saved) and `/delete` (deletes the current session and starts a new one).
+Built-in commands include `/add`, `/list`, `/error`, `/session` (opens the [sessions dialog](#session)), `/new` (starts a new session and keeps the current one saved), `/delete` or `/del` (deletes the current session and starts a new one), and `/skills` or `/skill` (opens the [Skills panel](#skills)).
 
 A custom command whose name matches a system command is shadowed by the system command. The hint box, `/list` and `/help` mark it as `(shadowed by system command)`.
 
@@ -319,11 +319,13 @@ This will send the content of the page from current active tab to the AI with a 
 
 <img src="media/options.png" width="1200" alt="Options"/>
 
+Skills have their own section in Options; see [Skills in Options](docs/skills.md#skills-in-options).
+
 <img src="media/default_temp.png" width="250" alt="Temperature" title="Temperature"/> Use temperature slider to set default temperature, adjustable anytime from the [Ribbon](#ribbon). The short description is: the lower the value, the stricter the response; conversely, a higher value allows for a more relaxed and creative outcome. If you're interested in learning more about temperature, here is a [helpful article](https://www.hopsworks.ai/dictionary/llm-temperature), or you can simply Google it.
 
 ### Export All / Import All
 
-The `Export All` and `Import All` buttons in the General Settings ribbon move your settings, user prompts and functions together in one file. Chat sessions, caches and other transient data are not included. Importing first validates the whole file, then asks for confirmation, and finally replaces only the collections present in it; anything absent from the file stays as it is. A file that fails validation, or a cancelled confirmation, changes nothing. The per-section buttons are labelled `Export Prompts` / `Import Prompts` and `Export Functions` / `Import Functions`; they continue to handle only their own collection.
+The `Export All` and `Import All` buttons in the General Settings ribbon move your settings, user prompts, functions and skills together in one file. Chat sessions, caches and other transient data are not included. Importing first validates the whole file, then asks for confirmation, and finally replaces only the collections present in it; anything absent from the file stays as it is. A file that fails validation, or a cancelled confirmation, changes nothing. The per-section buttons are labelled `Export Prompts` / `Import Prompts` and `Export Functions` / `Import Functions`; they continue to handle only their own collection.
 
 ### Debug logging
 
@@ -471,3 +473,7 @@ Environment="OLLAMA_ORIGINS=*"
 ```
 sudo systemctl daemon-reload && sudo systemctl restart ollama
 ```
+
+## Skills
+
+Skills are reusable instructions the model follows for one request, either because you selected one with `$` in the prompt or because the model found it relevant. Manage them in the sidebar **Skills** panel (or `/skills`) and in Options, where they can also be imported from and exported to `SKILL.md` files. The full guide is in [Skills](docs/skills.md).

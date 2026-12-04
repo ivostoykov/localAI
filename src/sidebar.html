@@ -21,6 +21,7 @@
 <script defer src="jslib/stt.js"></script>
 <script defer src="jslib/user_input_ribbon.js"></script>
 <script defer src="jslib/draft-store.js"></script>
+<script defer src="jslib/skill-library.js"></script>
 <script defer src="jslib/visibility-gate.js"></script>
 <script defer src="jslib/sidebar-draft.js"></script>
 <script defer src="jslib/sidebar-reconnect.js"></script>
@@ -197,8 +198,8 @@
             <button id="quickPromptBtn" title="Quick Action">
                 <img src="" alt="Insert Prompt" title="Insert Prompt" data-type="insert-prompt" />
             </button>
-            <button id="libraryBtn" title="Library">
-                <img src="" alt="Library" title="Library" data-type="library" />
+            <button id="libraryBtn" title="Skills">
+                <img src="" alt="Skills" title="Skills" data-type="library" />
             </button>
             <button id="eraserBtn" title="Eraser">
                 <img src="" alt="Eraser" title="Eraser" data-type="eraser" />
@@ -235,6 +236,7 @@
         </div>
         <div id="cmdListClose" class="help-close-btn" title="Close">✖</div>
     </div>
+    <p>Type <code>$</code> in the prompt and press Tab on a suggestion to select a skill.</p>
     <div class="user-command-block"></div>
 </div>
 
@@ -256,6 +258,7 @@
 <template id="helpTemplate">
     <div id="helpPopup">
         <div class="help-close-btn" title="Close">✖</div>
+        <p>Type <code>$</code> in the prompt and press Tab on a suggestion to select a skill.</p>
         <h3>Available Placeholder Commands</h3>
         <ul id="placeholderCommandList">
             <!-- Command items will be inserted here -->
@@ -267,6 +270,55 @@
     </div>
 </template>
 
+
+<template id="skillLibraryTemplate">
+    <section id="skillLibrary" class="user-command-editor skill-library" aria-label="Skills" tabindex="-1">
+        <header class="skill-actions">
+            <h2>Skills</h2>
+            <div class="skill-actions">
+                <button type="button" class="skill-import" title="Import SKILL.md" aria-label="Import SKILL.md"><img src="" alt="Import" data-type="import"></button>
+                <button type="button" class="skill-new" title="New skill" aria-label="New skill">➕</button>
+                <button type="button" class="skill-close" title="Close Skills" aria-label="Close Skills">✖</button>
+            </div>
+        </header>
+        <div class="skill-catalogue">
+            <p class="skill-empty" hidden>No skills yet. Select ➕ to add one.</p>
+            <ul class="skill-list"></ul>
+        </div>
+        <form class="skill-editor" hidden>
+            <label for="skillName">Name</label>
+            <input id="skillName" type="text" spellcheck="false">
+            <label for="skillDescription">Description</label>
+            <textarea id="skillDescription" rows="3"></textarea>
+            <label for="skillBody">Instructions (Markdown)</label>
+            <textarea id="skillBody" rows="8"></textarea>
+            <div class="skill-actions">
+                <button type="submit" title="Save skill" aria-label="Save skill">💾</button>
+                <button type="button" class="skill-cancel" title="Cancel editing" aria-label="Cancel editing">↩</button>
+            </div>
+        </form>
+    </section>
+</template>
+
+<template id="skillEntryTemplate">
+    <li>
+        <div class="skill-row-head">
+            <strong class="skill-name"></strong>
+            <div class="skill-actions">
+                <button type="button" class="skill-edit">✏️</button>
+                <button type="button" class="skill-delete">🗑️</button>
+            </div>
+            <div class="skill-confirmation" role="group" aria-label="Delete this skill?" hidden>
+                <span>Delete?</span>
+                <button type="button" class="skill-confirm-delete" title="Delete skill"
+                    aria-label="Confirm delete skill">✓</button>
+                <button type="button" class="skill-cancel-delete" title="Cancel"
+                    aria-label="Cancel delete skill">✗</button>
+            </div>
+        </div>
+        <p class="skill-description"></p>
+    </li>
+</template>
 
 <template id="editorTemplate">
     <div id="userCommandEditor" class="user-command-editor">

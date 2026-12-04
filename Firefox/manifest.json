@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Local AI helper",
-    "version": "1.31.17",
+    "version": "1.32.0",
   "options_page": "options.html",
   "permissions": [
     "activeTab",
@@ -24,10 +24,12 @@
       "background-memory.js",
       "jslib/sessions.js",
       "jslib/session-repository.js",
+      "jslib/skill-library.js",
       "jslib/internal-tools.js",
       "jslib/search-engines.js",
       "jslib/web-search.js",
       "jslib/decision-model.js",
+      "jslib/skill-ranking.js",
       "jslib/page-navigation.js",
       "jslib/external-tools-deprecation.js",
       "background.js"

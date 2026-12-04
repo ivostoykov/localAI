@@ -1,5 +1,23 @@
 # Local AI - Changelog
 
+## [1.32.0] - 2026-12-04
+
+### Fixes
+
+- The prompt suggestion list for `$`, `/` and `@` shows several rows instead of one, and the input keeps at least three lines (#172).
+
+### Changes
+
+- The sidebar Skills button lets you create, view, edit and delete reusable Markdown instructions (#147).
+- Added `/skills` (`/skill`), the `/del` alias for `/delete`, and pictogram controls in the Skills panel (#157).
+- Tool-capable chat models can discover Skills by name and description and read relevant instructions on demand (#149).
+- Skills can import one SKILL.md file: `name` and `description` from frontmatter prefill the editor and the body stays unchanged until the user saves (#148).
+- Type `$` in the composer and confirm a suggestion to use that skill with any chat model (#150).
+- With more than ten saved skills, the optional decision model can shortlist relevant skills for chat (#151).
+- Options has a Skills section to create, edit, delete, import several SKILL.md files and export skills; Export All / Import All now include skills, and changes appear in the sidebar without a reload (#163).
+- New Skills guide in `docs/skills.md`, linked from the README and the documentation (#169).
+- Each Skills panel row shows the name and actions on one line; delete asks for confirmation inline on that row (#167).
+
 ## [1.31.17] - 2026-12-02
 
 ### Fixes

@@ -245,6 +245,16 @@ async function execInternalTool(call = {}, tabId = null, context = {}) {
         return `Tool "${funcName}" was not found!\n\nIMPORTANT: Only use tools from the provided tools list. Do not invent or assume tool names.\nAvailable internal tools: ${getInternalToolNames().join(', ')}`;
     }
     switch (funcName) {
+        case "read_skill": {
+            const library = createSkillLibrary();
+            const name = call.function.arguments?.name;
+            const skill = await library.get(name);
+            if (skill) { return `Skill: ${skill.name}\n\n${skill.body}`; }
+
+            const names = (await library.list()).map(entry => entry.name).join(', ');
+            return `Skill name missing or unknown. Available skills: ${names || 'none'}.`;
+        }
+
         case "get_current_tab_url": {
             const vid = await validateAndGetTabId(tabId);
             if (!vid) return 'No URL available';
@@ -357,7 +367,24 @@ async function callContentScriptExtractor(tabId, functionName, argument = null) 
  * These are built-in tools that don't require external endpoints
  * IMMUTABLE: These cannot be modified by users via options page
  */
+const READ_SKILL_TOOL = {
+    type: 'function',
+    function: {
+        name: 'read_skill',
+        description: 'Read the instructions for a relevant skill from the Skills catalogue.',
+        parameters: {
+            type: 'object',
+            properties: {
+                name: { type: 'string', description: 'A skill name listed in the Skills catalogue.' }
+            },
+            required: ['name']
+        }
+    },
+    strict: true
+};
+
 const INTERNAL_TOOL_DEFINITIONS = [
+    READ_SKILL_TOOL,
     {
         "function": {
             "description": "Use when the user refers to a page open in another tab of this conversation. Only tabs sharing this conversation's session are reachable. Call this list tool first, then pass a returned tab_reference to read_session_tab_page. Lists other currently open tabs with their title, URL and discarded status; does not retrieve stored session page history.",

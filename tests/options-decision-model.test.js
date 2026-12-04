@@ -25,7 +25,10 @@ function loadOptions(backgroundResponder) {
         storage: { ...fakeBrowser.storage, onChanged: { addListener: vi.fn() } }
     };
     window.Object.defineProperty(window.navigator, 'locks', { value: { request: async (_name, task) => task() } });
-    window.eval(`${read('src/jslib/external-tools-deprecation.js')}
+    window.eval(`${read('src/jslib/constants.js')}
+${read('src/jslib/skill-library.js')}
+${read('src/options-skills.js')}
+${read('src/jslib/external-tools-deprecation.js')}
 ${source}\n;window.__api = { getOptions, getDecisionModelDefaults, saveSettings, attachDataListListeners };`);
     return { window, document: window.document, api: window.__api, sendMessage };
 }

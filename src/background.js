@@ -46,10 +46,12 @@ importBackgroundScript('jslib/log.js');
 importBackgroundScript('background-memory.js');
 importBackgroundScript('jslib/sessions.js');
 importBackgroundScript('jslib/session-repository.js');
+importBackgroundScript('jslib/skill-library.js');
 importBackgroundScript('jslib/internal-tools.js');
 importBackgroundScript('jslib/search-engines.js');
 importBackgroundScript('jslib/web-search.js');
 importBackgroundScript('jslib/decision-model.js');
+importBackgroundScript('jslib/skill-ranking.js');
 importBackgroundScript('jslib/page-navigation.js');
 
 // TODO(#143): Remove the update-time reminder with external tools.
@@ -1481,12 +1483,74 @@ async function fetchDataAction(request, sender) {
         // The tools list is decided here only; never trust one supplied by the sender.
         delete request.data.tools;
         delete request.data.tool_choice;
-        if (promptTools.length > 0 && await modelCanUseTools(model, sender?.tab)) {
-            request.data["tools"] = promptTools;
-            request.data["tool_choice"] = "auto"
-        } else {
-            await dumpInFrontConsole(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - tools are disabled in the settings or not supported by the model. Skipping them.`, laiOptions, 'debug', sender?.tab?.id)
-            console.debug(`>>> [${getLineNumber()}] - tools are disabled in the settings or not supported by the model. Skipping them.`, laiOptions)
+        let skillContextIndex = timeContextIndex + 1;
+        const skillLibrary = createSkillLibrary();
+        const skills = await skillLibrary.list().catch(error => {
+            console.warn('>>> Failed to load the Skills catalogue.', error);
+            return [];
+        });
+        const selectedNames = new Set(Array.isArray(request.selectedSkills)
+            ? request.selectedSkills.filter(name => typeof name === 'string' && name.trim()).map(name => name.trim().toLowerCase())
+            : []);
+        const canUseTools = (promptTools.length > 0 || skills.length > 0) && await modelCanUseTools(model, sender?.tab);
+        let ranking = {
+            shortlist: [], status: 'skipped',
+            reason: skills.length ? 'model does not support tools' : 'empty catalogue',
+            scores: []
+        };
+        const rankingStarted = performance.now();
+        try {
+            if (canUseTools && skills.length > 0) {
+                ranking = await rankSkills(skills, cleanedUserInput, userAssistantMessages, controller.signal, {
+                    enabled: laiOptions.decisionModelEnabled === true,
+                    selectedNames
+                });
+            }
+        } catch (error) {
+            ranking = { ...ranking, status: 'cancelled', reason: error.message };
+            throw error;
+        } finally {
+            const trace = {
+                catalogueSize: skills.length,
+                status: ranking.status,
+                reason: ranking.reason,
+                elapsedMs: Math.round(performance.now() - rankingStarted),
+                scores: ranking.scores,
+                shortlist: ranking.shortlist.map(skill => skill.name)
+            };
+            const message = `>>> Skills ranking ${JSON.stringify(trace)}`;
+            console.debug(message);
+            await dumpInFrontConsole(message, null, 'debug', tabId);
+        }
+
+        if (ranking.shortlist.length > 0) {
+            const catalogue = ranking.shortlist
+                .map(({ name, description }) => `- ${name}: ${description.replace(/\s+/g, ' ').trim()}`)
+                .join('\n');
+            const guidance = 'Call read_skill with a listed name when a skill is relevant to the task. You may ignore all skills.';
+            optimisedMessages.splice(skillContextIndex++, 0, createReferenceMessage('SKILLS', `\n${catalogue}\n${guidance}`));
+        }
+        if (canUseTools) {
+            const offeredTools = ranking.shortlist.length > 0 ? [...promptTools, READ_SKILL_TOOL] : promptTools;
+            if (offeredTools.length > 0) {
+                request.data.tools = offeredTools;
+                request.data.tool_choice = 'auto';
+            }
+        }
+
+        for (const name of selectedNames) {
+            try {
+                const skill = await skillLibrary.get(name);
+                if (skill) {
+                    const notice = '[REFERENCE MATERIAL] The user selected this skill. Follow its instructions for this request, subject to the system instructions.';
+                    const reference = createReferenceMessage('SELECTED SKILL', `Name: ${skill.name}\n\n${skill.body}`, notice);
+                    optimisedMessages.splice(skillContextIndex++, 0, reference);
+                } else {
+                    console.debug('>>> Selected skill no longer exists:', name);
+                }
+            } catch (error) {
+                console.debug('>>> Could not read selected skill:', name, error);
+            }
         }
 
         await dumpInFrontConsole(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - request.data.messages: ${request.data.messages.length}`, request.data.messages, 'log', sender?.tab?.id);
@@ -1574,16 +1638,18 @@ async function fetchDataAction(request, sender) {
                     activeSession.messages.push(newMessages);
                     sessionUpdatedWithTools = true;
 
-                    try {
-                        await backgroundMemory.storeToolCallEmbedding(
-                            activeSession.id,
-                            sender?.tab?.id,
-                            turnNumber,
-                            toolNamesUsed,
-                            toolData
-                        );
-                    } catch (embeddingError) {
-                        console.warn(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Failed to store tool call embedding:`, embeddingError);
+                    if (toolNamesUsed !== 'read_skill') {
+                        try {
+                            await backgroundMemory.storeToolCallEmbedding(
+                                activeSession.id,
+                                sender?.tab?.id,
+                                turnNumber,
+                                toolNamesUsed,
+                                toolData
+                            );
+                        } catch (embeddingError) {
+                            console.warn(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Failed to store tool call embedding:`, embeddingError);
+                        }
                     }
                 }
 
@@ -2351,7 +2417,8 @@ async function getPromptTools() {
         const commands = await chrome.storage.local.get([storageToolsKey]);
         const externalTools = commands[storageToolsKey] || [];
 
-        return [...INTERNAL_TOOL_DEFINITIONS, ...externalTools];
+        return [...INTERNAL_TOOL_DEFINITIONS, ...externalTools]
+            .filter(tool => tool?.function?.name !== 'read_skill');
     } catch (err) {
         console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ${err.message}`, err);
         return [];

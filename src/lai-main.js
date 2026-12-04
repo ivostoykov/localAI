@@ -6,6 +6,8 @@ let lastAutoScrollTop = null;
 let chatStartScrollTop = null;
 const pendingScrollArrowUpdates = new WeakMap();
 const ignoredForeignRequestIds = new Set();
+const selectedSkillNames = new Set();
+let composerSkills = [];
 const rateLinkFirefoxUrl = 'https://addons.mozilla.org/en-GB/firefox/addon/local-ai-helper/';
 const rateLinkChromiumUrl = 'https://chromewebstore.google.com/detail/local-ai-helper/mplpnjanhjddepeecpmjbglbiccdhnfp';
 const starLinkUrl = 'https://github.com/ivostoykov/localAI/';
@@ -83,7 +85,9 @@ async function initSidebar(deadline) {
     userInput?.addEventListener('paste', async e => await onImagePaste(e));
 
     const userAreaContainer = shadowRoot.querySelector('.lai-user-area');
-    userAreaContainer.querySelector('#libraryBtn')?.addEventListener('mousedown', e => libraryBtnClicked(e), { capture: false });
+    const libraryBtn = userAreaContainer.querySelector('#libraryBtn');
+    libraryBtn?.addEventListener('mousedown', e => e.preventDefault());
+    libraryBtn?.addEventListener('click', libraryBtnClicked);
     const quickPromptBtn = userAreaContainer.querySelector('#quickPromptBtn');
     quickPromptBtn?.addEventListener('mousedown', e => e.preventDefault());
     quickPromptBtn?.addEventListener('click', quickPromptClicked);
@@ -194,6 +198,7 @@ function getCurrentSystemInstructions() {
 async function createNewSessionClicked(e, shadowRoot) {
     shadowRoot.getElementById('laiChatMessageList').replaceChildren();
     const userInput = shadowRoot.getElementById('laiUserInput')
+    clearSelectedSkills();
     if (userInput) {
         userInput.value = '';
         userInput.focus();
@@ -285,6 +290,39 @@ async function laiPushpinClicked(e) {
     shadowRoot.getElementById('laiUserInput')?.focus();
 }
 
+async function loadComposerSkills() {
+    const previous = composerSkills;
+    try {
+        const skills = await createSkillLibrary().list();
+        if (composerSkills === previous) { composerSkills = skills; }
+    } catch (error) {
+        console.debug('Failed to load Skills for the composer.', error);
+    }
+}
+
+function onComposerSkillsChanged(changes, areaName) {
+    if (areaName !== 'local' || !changes?.[storageSkillsKey]) { return; }
+    const input = getShadowRoot()?.activeElement;
+    composerSkills = changes[storageSkillsKey].newValue ?? [];
+    if (input?.id === 'laiUserInput' && laiGetActiveTrigger(input)?.type === '$') {
+        laiUpdateSuggestions(input);
+    }
+}
+
+function clearSelectedSkills() {
+    selectedSkillNames.clear();
+}
+
+function retainSelectedSkills(text) {
+    if (!selectedSkillNames.size) { return; }
+    const namesInPrompt = new Set(
+        Array.from(text.matchAll(/(?:^|\s)\$([a-z0-9-]+)(?![\w-]|[.,]\d)/gi), match => match[1].toLowerCase())
+    );
+    for (const name of selectedSkillNames) {
+        if (!namesInPrompt.has(name)) { selectedSkillNames.delete(name); }
+    }
+}
+
 function laiGetActiveTrigger(textarea) {
     const cursor = textarea.selectionStart;
     const textBeforeCursor = textarea.value.substring(0, cursor);
@@ -304,19 +342,20 @@ function laiGetActiveTrigger(textarea) {
         return { type: '/', filter: slashMatch[2] };
     }
 
+    const skillMatch = lineBeforeCursor.match(/(?:^|(?<=\s))\$([a-z0-9-]*)$/i);
+    if (skillMatch) {
+        return { type: '$', filter: skillMatch[1] };
+    }
+
     return null;
 }
 
-function laiInsertSuggestionSuffix(suffix) {
+function laiInsertSuggestionSuffix(suffix, replaceLength = 0) {
     const shadowRoot = getShadowRoot();
     if (!shadowRoot) { return; }
     const textarea = shadowRoot.getElementById('laiUserInput');
     const cursor = textarea.selectionStart;
-    const before = textarea.value.substring(0, cursor);
-    const after = textarea.value.substring(cursor);
-    textarea.value = before + suffix;
-    textarea.value += after;
-    textarea.selectionStart = textarea.selectionEnd = cursor + suffix.length;
+    textarea.setRangeText(suffix, cursor - replaceLength, cursor, 'end');
     textarea.focus();
     laiHideSuggestions();
 }
@@ -346,6 +385,22 @@ function laiShowSuggestions(trigger) {
                     suffix: cmd.substring(3 + filter.length)
                 }));
         }
+    } else if (trigger.type === '$') {
+        const filter = trigger.filter.toLowerCase();
+        const matches = [];
+        for (const { name, description } of composerSkills) {
+            const normalisedName = name.toLowerCase();
+            const prefix = normalisedName.startsWith(filter);
+            if (prefix || normalisedName.includes(filter) || description.toLowerCase().includes(filter)) {
+                matches.push({
+                    label: `$${name}`,
+                    description: description.replace(/\s+/g, ' ').trim(),
+                    skillName: name,
+                    prefix
+                });
+            }
+        }
+        items = matches.sort((a, b) => Number(b.prefix) - Number(a.prefix));
     } else {
         const filter = (trigger.filter ?? '').toLowerCase();
         const predefinedCount = userPredefinedCmd.length;
@@ -380,7 +435,12 @@ function laiShowSuggestions(trigger) {
         descEl.textContent = item.description;
         row.appendChild(labelEl);
         row.appendChild(descEl);
-        row.dataset.suffix = item.suffix;
+        if (item.skillName) {
+            row.dataset.skillName = item.skillName;
+            row.dataset.filter = trigger.filter;
+        } else {
+            row.dataset.suffix = item.suffix;
+        }
         suggestionBox.appendChild(row);
     });
 
@@ -415,11 +475,25 @@ function laiConfirmSuggestion() {
     if (suggestionBox.classList.contains('invisible')) { return false; }
     const active = suggestionBox.querySelector('.lai-suggestion-item.active');
     if (!active) { return false; }
-    laiInsertSuggestionSuffix(active.dataset.suffix);
+    const { skillName, filter, suffix } = active.dataset;
+    if (skillName) {
+        const textarea = shadowRoot.getElementById('laiUserInput');
+        const trigger = laiGetActiveTrigger(textarea);
+        if (trigger?.type !== '$' || trigger.filter !== filter) {
+            laiHideSuggestions();
+            return false;
+        }
+        laiInsertSuggestionSuffix(`$${skillName} `, filter.length + 1);
+        selectedSkillNames.add(skillName);
+        textarea.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    } else {
+        laiInsertSuggestionSuffix(suffix);
+    }
     return true;
 }
 
 function laiUpdateSuggestions(textarea) {
+    retainSelectedSkills(textarea.value);
     const trigger = laiGetActiveTrigger(textarea);
     if (!trigger) {
         laiHideSuggestions();
@@ -627,9 +701,8 @@ function onSuggestionBoxKeyDown(e) {
         laiMoveSuggestionSelection(-1);
         return true;
     }
-    if (e.key === 'Tab') {
+    if (e.key === 'Tab' && laiConfirmSuggestion()) {
         e.preventDefault();
-        laiConfirmSuggestion();
         return true;
     }
     if (e.key === 'Escape') {
@@ -648,15 +721,14 @@ async function onPromptTextAreaKeyDown(e) {
     if (onSuggestionBoxKeyDown(e)) { return; }
 
     if (e.key === 'Enter' && e.code !== 'NumpadEnter' && !e.shiftKey) {
+        e.preventDefault();
         laiHideSuggestions();
 
         if (isAskingForHelp(e) || await checkCommandHandler(elTarget)) {
-            e.preventDefault();
+            retainSelectedSkills(elTarget.value);
             return false;
-            // if (elTarget?.value?.trim() === '') {  return false;  }
         }
 
-        e.preventDefault();
         const shadowRoot = getShadowRoot();
         if (!shadowRoot) { return; }
         shadowRoot.getElementById('laiSysIntructContainer')?.classList.remove('active');
@@ -668,6 +740,9 @@ async function onPromptTextAreaKeyDown(e) {
         if (typeof sidebarActionAllowed === 'function' && !sidebarActionAllowed()) { return; }
 
         const userInput = await stripDebugCommands(elTarget.value.trim()) ?? "";
+        retainSelectedSkills(userInput);
+        const selectedSkills = [...selectedSkillNames];
+        clearSelectedSkills();
         if(!userInput) {
             elTarget.value = '';
             elTarget?.blur();
@@ -684,7 +759,7 @@ async function onPromptTextAreaKeyDown(e) {
             elTarget?.classList.add('invisible');
             elTarget.value = '';
             hideUserInputRibbon(e);
-            await queryAI(userInput);
+            await queryAI(userInput, selectedSkills);
         } catch (e) {
             showMessage(`ERROR: ${e.message}`, e);
         } finally {
@@ -1174,6 +1249,7 @@ async function editUserInput(e, type) {
     const idx = await findElementHistoryIndex(element);
 
     const userInputField = container.parentElement.querySelector('#laiUserInput');
+    clearSelectedSkills();
     userInputField.value = textContent;
     let children = Array.from(container?.querySelectorAll('.lai-chat-history'));
 
@@ -1248,7 +1324,7 @@ async function laiAbortRequest(e) {
     shadowRoot?.getElementById('laiUserInput')?.classList.remove('invisible');
 }
 
-async function queryAI(userInput) {
+async function queryAI(userInput, selectedSkills = []) {
     const laiOptions = await getOptions();
     if (!checkExtensionState()) {
         setTimeout(async () => await laiAbortRequest(), 1000);
@@ -1288,7 +1364,8 @@ async function queryAI(userInput) {
         systemInstructions: sysInstruct || '',
         url: laiOptions.aiUrl,
         data: data,
-        tools: toolFunctions
+        tools: toolFunctions,
+        selectedSkills
     };
 
     try {
@@ -2168,6 +2245,7 @@ async function ask2ExplainSelection(response) {
     }
 
     const contextNote = cleanPageText ? ' Use the attached page context only as context for its meaning.' : '';
+    clearSelectedSkills();
     userInput.value = `Explain the meaning of the selected text below.${contextNote}\n\n${wrapInTextFence(selection)}`;
     userInput?.dispatchEvent(enterEvent);
 }
@@ -2188,12 +2266,12 @@ function getRegExpMatches(regex, userInput) {
 }
 
 function parseSessionSystemCommand(value) {
-    const trimmed = (value ?? '').trim();
-    const exact = trimmed.match(/^\/(new|delete)$/i);
-    if (exact) { return { command: exact[1].toLowerCase(), hasArguments: false }; }
-    const withArguments = trimmed.match(/^\/(new|delete)\s+/i);
-    if (withArguments) { return { command: withArguments[1].toLowerCase(), hasArguments: true }; }
-    return null;
+    const match = (value ?? '').trim().match(/^\/(new|delete|del|skills|skill)(?:$|(\s))/i);
+    if (!match) { return null; }
+    const typedName = match[1];
+    const name = typedName.toLowerCase();
+    const aliases = { del: 'delete', skill: 'skills' };
+    return { command: aliases[name] ?? name, typedName, hasArguments: Boolean(match[2]) };
 }
 
 async function abortStreamingForSessionCommand() {
@@ -2219,6 +2297,10 @@ async function runSessionSystemCommand(command, userInput) {
     }
     userInput.value = '';
     laiHideSuggestions();
+    if (command === 'skills') {
+        await openSkillsPanel(userInput);
+        return;
+    }
     await abortStreamingForSessionCommand();
     if (command === 'delete') {
         const deletedSessionId = laiActiveSessionId;
@@ -2239,8 +2321,8 @@ async function checkCommandHandler(userInput) {
     const sessionCommand = parseSessionSystemCommand(userInput.value);
     if (sessionCommand) {
         if (sessionCommand.hasArguments) {
-            console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - /${sessionCommand.command} takes no arguments; the prompt was left unsent.`, { value: userInput.value });
-            showMessage(`/${sessionCommand.command} takes no arguments. Send /${sessionCommand.command} on its own.`, 'info');
+            console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - /${sessionCommand.typedName} takes no arguments; the prompt was left unsent.`, { value: userInput.value });
+            showMessage(`/${sessionCommand.typedName} takes no arguments. Send /${sessionCommand.typedName} on its own.`, 'info');
             return true;
         }
         await runSessionSystemCommand(sessionCommand.command, userInput);
