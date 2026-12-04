@@ -319,11 +319,13 @@ This will send the content of the page from current active tab to the AI with a 
 
 <img src="media/options.png" width="1200" alt="Options"/>
 
+Skills have their own section in Options; see [Skills in Options](docs/skills.md#skills-in-options).
+
 <img src="media/default_temp.png" width="250" alt="Temperature" title="Temperature"/> Use temperature slider to set default temperature, adjustable anytime from the [Ribbon](#ribbon). The short description is: the lower the value, the stricter the response; conversely, a higher value allows for a more relaxed and creative outcome. If you're interested in learning more about temperature, here is a [helpful article](https://www.hopsworks.ai/dictionary/llm-temperature), or you can simply Google it.
 
 ### Export All / Import All
 
-The `Export All` and `Import All` buttons in the General Settings ribbon move your settings, user prompts and functions together in one file. Chat sessions, caches and other transient data are not included. Importing first validates the whole file, then asks for confirmation, and finally replaces only the collections present in it; anything absent from the file stays as it is. A file that fails validation, or a cancelled confirmation, changes nothing. The per-section buttons are labelled `Export Prompts` / `Import Prompts` and `Export Functions` / `Import Functions`; they continue to handle only their own collection.
+The `Export All` and `Import All` buttons in the General Settings ribbon move your settings, user prompts, functions and skills together in one file. Chat sessions, caches and other transient data are not included. Importing first validates the whole file, then asks for confirmation, and finally replaces only the collections present in it; anything absent from the file stays as it is. A file that fails validation, or a cancelled confirmation, changes nothing. The per-section buttons are labelled `Export Prompts` / `Import Prompts` and `Export Functions` / `Import Functions`; they continue to handle only their own collection.
 
 ### Debug logging
 
@@ -474,14 +476,4 @@ sudo systemctl daemon-reload && sudo systemctl restart ollama
 
 ## Skills
 
-Select **Skills** in the sidebar or enter `/skills` (alias `/skill`) on its own to manage reusable instructions. The command keeps any streaming reply running. Select **New skill** (➕) and enter a unique name, a description of when to use the skill, and its instructions in Markdown. Names use up to 64 lowercase letters, digits and single hyphens between words. Descriptions can be up to 1,024 characters.
-
-Select the import button (labelled **Import SKILL.md**) to load one Markdown file from disk. When the file starts with a `---` frontmatter block, its `name` and `description` fill the editor and the remaining text becomes the instructions unchanged; the editor opens for review and nothing is saved until you select **Save skill** (💾). Files over 256 KiB, empty files and files that cannot be read are rejected.
-
-Use ✏️ to view or edit a skill, or select 🗑️ and confirm with ✔ to remove it. Saved skills are available when you reopen the sidebar or start a new session.
-
-Models that support tools receive saved skill names and descriptions with each chat request. The model can ignore the catalogue or call `read_skill` to read the instructions for a relevant skill. This works with the sidebar Tools toggle off. Turn it on to let the model use ordinary tools alongside Skills.
-
-To select a skill explicitly, type `$` at the start of a line or after a space. Keep typing to filter by name or description. Use the arrow keys to highlight a skill and press Tab to confirm, or Escape to dismiss the list. Delete the inserted `$name` token to remove the selection. Only a confirmed suggestion selects a skill. Explicit selections work with any chat model and apply to the next prompt.
-
-With more than ten saved skills, the optional decision model can shortlist up to six using your request and recent conversation. The shortlist can be empty, and explicitly selected skills are always included. If the decision model is disabled, unavailable or returns an unusable result, the chat model receives the full catalogue.
+Skills are reusable instructions the model follows for one request, either because you selected one with `$` in the prompt or because the model found it relevant. Manage them in the sidebar **Skills** panel (or `/skills`) and in Options, where they can also be imported from and exported to `SKILL.md` files. The full guide is in [Skills](docs/skills.md).
