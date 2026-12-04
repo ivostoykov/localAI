@@ -170,6 +170,8 @@ function compileSkillRecipePattern(pattern) {
     const match = /^(https?):\/\/([^/\s]+)(\/\S*)$/.exec(pattern.trim());
     if (!match) { return null; }
     const [, scheme, host, path] = match;
+    // WebExtension match patterns ignore the port, so a pattern must not carry one.
+    if (host.includes(':')) { return null; }
 
     let hostSource;
     if (host === '*') {
@@ -194,7 +196,7 @@ function skillRecipeMatchesUrl(patterns, rawUrl) {
         return false;
     }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') { return false; }
-    const target = `${url.protocol}//${url.host}${url.pathname}${url.search}`;
+    const target = `${url.protocol}//${url.hostname}${url.pathname}${url.search}`;
     return patterns.some(pattern => compileSkillRecipePattern(pattern)?.test(target) === true);
 }
 

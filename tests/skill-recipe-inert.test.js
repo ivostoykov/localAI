@@ -94,7 +94,7 @@ describe('recipe execution stays unreachable from model and data paths (#165)', 
         const { document } = new JSDOM(sidebarSource).window;
         document.defaultView.HTMLElement.prototype.scrollIntoView = vi.fn();
         const input = document.getElementById('laiUserInput');
-        const bindings = mainSource.match(/^(?:const selectedSkillNames|let composerSkills).*$/gm).join('\n');
+        const bindings = mainSource.match(/^(?:const selectedSkillNames|let composerSkills|let attachedRecipeResultId).*$/gm).join('\n');
         const names = [
             'laiGetActiveTrigger', 'laiInsertSuggestionSuffix', 'laiShowSuggestions', 'laiHideSuggestions',
             'laiMoveSuggestionSelection', 'laiConfirmSuggestion', 'laiUpdateSuggestions',

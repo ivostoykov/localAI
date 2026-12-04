@@ -27,7 +27,7 @@ const extraction = {
     }
 };
 
-function createEnv({ confirmed = true, tabUrl = 'https://example.com/jobs/1', send = vi.fn(async () => extraction), skillRecord = skill } = {}) {
+function createEnv({ confirmed = true, tabUrl = 'https://example.com/jobs/1', send = vi.fn(async () => extraction), skillRecord = skill, storage } = {}) {
     const registry = { isConfirmedSender: vi.fn(async () => confirmed) };
     const library = { get: vi.fn(async name => (skillRecord?.name === name ? skillRecord : undefined)) };
     const tabs = {
@@ -39,6 +39,7 @@ function createEnv({ confirmed = true, tabUrl = 'https://example.com/jobs/1', se
         registry,
         library,
         tabs,
+        storage,
         now: () => clock,
         ttl: 5000
     });
@@ -100,7 +101,7 @@ describe('recipe dispatch (#165)', () => {
         const empty = createEnv({ send: vi.fn(async () => ({ result: { rows: [], matched: 0 } })) });
         expect(await empty.runner.run(sender, { requestId: 'b', skillName: 'jobs' }))
             .toMatchObject({ ok: false, error: 'The recipe found no items on this page.' });
-        expect(empty.runner.takeAttached(7)).toBeNull();
+        expect(await empty.runner.takeAttached(7)).toBeNull();
     });
 
     it('rejects a skill without a recipe or with an invalid one', async () => {
@@ -125,13 +126,13 @@ describe('recipe attachment (#165)', () => {
         const response = await env.runner.run(sender, { requestId: 'req-1', skillName: 'jobs' });
 
         expect(await env.runner.attach(sender, { id: 'other' })).toMatchObject({ ok: false });
-        expect(env.runner.takeAttached(7)).toBeNull();
+        expect(await env.runner.takeAttached(7)).toBeNull();
 
         expect(await env.runner.attach(sender, { id: response.id })).toEqual({ ok: true });
-        const taken = env.runner.takeAttached(7);
+        const taken = await env.runner.takeAttached(7);
         expect(taken).toMatchObject({ skillName: 'jobs', url: 'https://example.com/jobs/1' });
         expect(taken.rows).toEqual([{ title: 'Frontend developer' }]);
-        expect(env.runner.takeAttached(7)).toBeNull();
+        expect(await env.runner.takeAttached(7)).toBeNull();
     });
 
     it('discards a result and clears it on navigation', async () => {
@@ -141,7 +142,7 @@ describe('recipe attachment (#165)', () => {
         expect(await env.runner.attach(sender, { id: response.id })).toMatchObject({ ok: false });
 
         await env.runner.run(sender, { requestId: 'req-2', skillName: 'jobs' });
-        env.runner.clear(7);
+        await env.runner.clear(7);
         expect(await env.runner.attach(sender, { id: 'req-2' })).toMatchObject({ ok: false });
     });
 
@@ -156,5 +157,66 @@ describe('recipe attachment (#165)', () => {
         const response = await env.runner.run(sender, { requestId: 'req-1', skillName: 'jobs' });
         env.advance(6000);
         expect(await env.runner.attach(sender, { id: response.id })).toMatchObject({ ok: false });
+    });
+});
+
+function fakeSession() {
+    const data = {};
+    return {
+        data,
+        async get(key) { return key in data ? { [key]: data[key] } : {}; },
+        async set(values) { Object.assign(data, values); },
+        async remove(key) { delete data[key]; }
+    };
+}
+
+describe('recipe persistence across service-worker restarts (#165)', () => {
+    it('keeps an attached result in session storage for a new worker', async () => {
+        const storage = fakeSession();
+        const first = createEnv({ storage });
+        const response = await first.runner.run(sender, { requestId: 'req-1', skillName: 'jobs' });
+        expect(await first.runner.attach(sender, { id: response.id })).toEqual({ ok: true });
+        expect(Object.keys(storage.data)).toHaveLength(1);
+
+        // A restarted worker builds a new runner over the same session storage.
+        const second = createEnv({ storage });
+        const taken = await second.runner.takeAttached(7, response.id);
+        expect(taken).toMatchObject({ skillName: 'jobs', rows: [{ title: 'Frontend developer' }] });
+        expect(await second.runner.takeAttached(7)).toBeNull();
+        expect(Object.keys(storage.data)).toHaveLength(0);
+    });
+
+    it('does not consume a different attached result for an expected id', async () => {
+        const storage = fakeSession();
+        const env = createEnv({ storage });
+        const response = await env.runner.run(sender, { requestId: 'req-1', skillName: 'jobs' });
+        await env.runner.attach(sender, { id: response.id });
+
+        expect(await env.runner.takeAttached(7, 'some-other-id')).toBeNull();
+        expect(await env.runner.takeAttached(7, response.id)).toMatchObject({ id: 'req-1' });
+    });
+
+    it('clears a stored pending result on navigation', async () => {
+        const storage = fakeSession();
+        const env = createEnv({ storage });
+        const response = await env.runner.run(sender, { requestId: 'req-1', skillName: 'jobs' });
+        await env.runner.attach(sender, { id: response.id });
+        await env.runner.clear(7);
+
+        const restarted = createEnv({ storage });
+        expect(await restarted.runner.takeAttached(7)).toBeNull();
+        expect(Object.keys(storage.data)).toHaveLength(0);
+    });
+
+    it('falls back to memory when session storage is unavailable', async () => {
+        const failing = {
+            async get() { throw new Error('unavailable'); },
+            async set() { throw new Error('unavailable'); },
+            async remove() { throw new Error('unavailable'); }
+        };
+        const env = createEnv({ storage: failing });
+        const response = await env.runner.run(sender, { requestId: 'req-1', skillName: 'jobs' });
+        expect(await env.runner.attach(sender, { id: response.id })).toEqual({ ok: true });
+        expect(await env.runner.takeAttached(7)).toMatchObject({ skillName: 'jobs' });
     });
 });

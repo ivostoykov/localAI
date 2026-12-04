@@ -255,3 +255,15 @@ describe('attached reference (#165)', () => {
         expect(message.content).toContain('Frontend developer');
     });
 });
+
+describe('match patterns ignore the port (#165)', () => {
+    it('matches a page on any port', () => {
+        expect(recipeApi.skillRecipeMatchesUrl(['http://localhost/*'], 'http://localhost:8080/jobs')).toBe(true);
+        expect(recipeApi.skillRecipeMatchesUrl(['https://example.com/*'], 'https://example.com:8443/jobs/1')).toBe(true);
+    });
+
+    it('rejects a pattern that carries a port', () => {
+        const error = recipeApi.validateSkillRecipe({ ...validRecipe, match: ['http://localhost:8080/*'] }).error;
+        expect(error).toMatch(/http or https/);
+    });
+});

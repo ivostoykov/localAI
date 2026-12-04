@@ -69,7 +69,7 @@ A skill can carry a read-only extraction recipe. Add a fenced block with the inf
 }
 ```
 
-`match` lists the page patterns the recipe applies to; only `http` and `https` are accepted. `items` selects the repeated element. Without `items`, each field reads the first match in the document. A field reads `textContent` with whitespace collapsed, or one attribute from `href`, `src`, `alt`, `title`, `datetime`, `aria-label` and `data-*`. `href` and `src` are resolved to absolute URLs. A recipe cannot run code, click, scroll or fill forms.
+`match` lists the page patterns the recipe applies to; only `http` and `https` are accepted, and the port is ignored, as in WebExtension match patterns. `items` selects the repeated element. Without `items`, each field reads the first match in the document. A field reads `textContent` with whitespace collapsed, or one attribute from `href`, `src`, `alt`, `title`, `datetime`, `aria-label` and `data-*`. `href` and `src` are resolved to absolute URLs. A recipe cannot run code, click, scroll or fill forms.
 
 Limits: at most 20 fields, selectors up to 300 characters, up to 200 items (default 50) and 50,000 characters (default 20,000). An invalid recipe is refused when the skill is saved or imported, with the reason.
 

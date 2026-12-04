@@ -162,6 +162,7 @@ async function openSkillsPanel(opener) {
         let runningRecipe = false;
         let runTargets = [];
         let previewState;
+        let promptSentListener;
 
         const preview = panel.querySelector('.skill-recipe-preview');
         const previewTitle = preview.querySelector('.skill-recipe-title');
@@ -200,8 +201,27 @@ async function openSkillsPanel(opener) {
             discardButton.hidden = false;
         }
 
+        function stopPromptWatch() {
+            if (!promptSentListener) { return; }
+            document.removeEventListener('laiPromptSent', promptSentListener);
+            promptSentListener = undefined;
+        }
+
+        function watchNextPrompt() {
+            stopPromptWatch();
+            promptSentListener = () => {
+                promptSentListener = undefined;
+                if (previewState?.attached) { clearPreview(); }
+            };
+            document.addEventListener('laiPromptSent', promptSentListener, { once: true });
+        }
+
         function discardPreview() {
             const id = previewState?.id;
+            if (previewState?.attached) {
+                attachedRecipeResultId = null;
+                stopPromptWatch();
+            }
             clearPreview();
             if (id) {
                 void chrome.runtime.sendMessage({ action: 'discardRecipeResult', id }).catch(console.debug);
@@ -502,7 +522,9 @@ async function openSkillsPanel(opener) {
                     return;
                 }
                 previewState.attached = true;
-                previewNote.textContent = 'Attached to the next prompt.';
+                attachedRecipeResultId = previewState.id;
+                watchNextPrompt();
+                previewNote.textContent = 'Attached. It goes with your next prompt.';
                 previewNote.hidden = false;
             } catch (error) {
                 attachButton.disabled = false;

@@ -35,9 +35,9 @@ const speechSession = typeof createSpeechSessionController === 'function'
     ? createSpeechSessionController(chrome, sender => sidebarFrameRegistry.isConfirmedSender(sender))
     : null;
 
-chrome.tabs.onRemoved.addListener(tabId => { void speechSession?.removeTab(tabId); skillRecipeRunner?.clear(tabId); });
+chrome.tabs.onRemoved.addListener(tabId => { void speechSession?.removeTab(tabId); void skillRecipeRunner?.clear(tabId); });
 chrome.tabs.onUpdated?.addListener((tabId, changeInfo) => {
-    if (changeInfo.status === 'loading') { void speechSession?.removeTab(tabId); skillRecipeRunner?.clear(tabId); }
+    if (changeInfo.status === 'loading') { void speechSession?.removeTab(tabId); void skillRecipeRunner?.clear(tabId); }
 });
 
 chrome.runtime.onConnect.addListener(createSidebarPortBroker(sidebarFrameRegistry, chrome.tabs));
@@ -1410,11 +1410,14 @@ async function fetchDataAction(request, sender) {
 
         // A recipe result exists only after the explicit Run click and Attach; it is
         // consumed here once, so it cannot leak into a later prompt or another tab.
+        const expectedRecipeId = typeof request.recipeResultId === 'string' ? request.recipeResultId : '';
         const recipeReference = typeof skillRecipeRunner !== 'undefined'
-            ? skillRecipeRunner?.takeAttached(tabId) : null;
+            ? await skillRecipeRunner?.takeAttached(tabId, expectedRecipeId || undefined) : null;
         if (recipeReference) {
             const { label, body } = buildSkillRecipeReference(recipeReference);
             optimisedMessages.splice(skillContextIndex++, 0, createReferenceMessage(label, body));
+        } else if (expectedRecipeId) {
+            await showUIMessage('The attached recipe result was no longer available. The prompt was sent without it.', 'warning', sender?.tab);
         }
 
         await dumpInFrontConsole(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - request.data.messages: ${request.data.messages.length}`, request.data.messages, 'log', sender?.tab?.id);

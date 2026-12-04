@@ -2,11 +2,84 @@
 // the pending result because the host page output must not round-trip through a
 // caller that could replay it into a different prompt.
 
+const skillRecipePendingPrefix = 'skillRecipePending:';
 const skillRecipePendingTtlMs = 10 * 60 * 1000;
 
-function createSkillRecipeRunner({ registry, library, tabs, now = () => Date.now(), ttl = skillRecipePendingTtlMs }) {
-    const pending = new Map(); // tabId -> one result awaiting Attach
+function createSkillRecipeRunner({
+    registry,
+    library,
+    tabs,
+    storage = globalThis.chrome?.storage?.session,
+    now = () => Date.now(),
+    ttl = skillRecipePendingTtlMs
+}) {
+    const memory = new Map(); // fallback when the browser has no session storage
     const inFlight = new Map(); // tabId -> requestId of the run in progress
+    let sessionUsable = null;
+
+    function pendingKey(tabId) {
+        return `${skillRecipePendingPrefix}${tabId}`;
+    }
+
+    async function hasSessionStorage() {
+        if (sessionUsable !== null) { return sessionUsable; }
+        if (typeof storage?.get !== 'function' || typeof storage?.set !== 'function') {
+            sessionUsable = false;
+            return false;
+        }
+        try {
+            await storage.get(pendingKey(-1));
+            sessionUsable = true;
+        } catch {
+            sessionUsable = false;
+        }
+        return sessionUsable;
+    }
+
+    async function readPending(tabId) {
+        if (await hasSessionStorage()) {
+            try {
+                return (await storage.get(pendingKey(tabId)))?.[pendingKey(tabId)] ?? null;
+            } catch {
+                sessionUsable = false;
+            }
+        }
+        return memory.get(tabId) ?? null;
+    }
+
+    async function writePending(tabId, record) {
+        if (await hasSessionStorage()) {
+            try {
+                await storage.set({ [pendingKey(tabId)]: record });
+                return;
+            } catch {
+                sessionUsable = false;
+            }
+        }
+        memory.set(tabId, record);
+    }
+
+    async function removePending(tabId) {
+        memory.delete(tabId);
+        if (await hasSessionStorage()) {
+            try {
+                await storage.remove?.(pendingKey(tabId));
+            } catch {
+                sessionUsable = false;
+            }
+        }
+    }
+
+    async function current(tabId) {
+        const record = await readPending(tabId);
+        if (!record) { return null; }
+        // An expired result must not come back after a worker restart.
+        if (!Number.isFinite(record.createdAt) || now() - record.createdAt > ttl) {
+            await removePending(tabId);
+            return null;
+        }
+        return record;
+    }
 
     async function isConfirmed(sender) {
         return !!registry?.isConfirmedSender && await registry.isConfirmedSender(sender);
@@ -72,7 +145,7 @@ function createSkillRecipeRunner({ registry, library, tabs, now = () => Date.now
                 return fail('The recipe found no items on this page.');
             }
 
-            pending.set(tabId, {
+            const stored = {
                 id: requestId,
                 skillName: skill.name,
                 url: typeof result.url === 'string' && result.url ? result.url : url,
@@ -83,9 +156,9 @@ function createSkillRecipeRunner({ registry, library, tabs, now = () => Date.now
                 limit: parsed.recipe.limit,
                 attached: false,
                 createdAt: now()
-            });
+            };
+            await writePending(tabId, stored);
 
-            const stored = pending.get(tabId);
             return {
                 ok: true,
                 id: stored.id,
@@ -102,46 +175,39 @@ function createSkillRecipeRunner({ registry, library, tabs, now = () => Date.now
         }
     }
 
-    function current(tabId) {
-        const stored = pending.get(tabId);
-        if (!stored) { return null; }
-        if (!Number.isFinite(stored.createdAt) || now() - stored.createdAt > ttl) {
-            pending.delete(tabId);
-            return null;
-        }
-        return stored;
-    }
-
     async function attach(sender, request = {}) {
         if (!await isConfirmed(sender)) { return fail('Attach a recipe result from the Skills panel.'); }
         const tabId = tabIdOf(sender);
-        const stored = tabId === null ? null : current(tabId);
+        const stored = tabId === null ? null : await current(tabId);
         if (!stored || stored.id !== request.id) { return fail('That result is no longer available. Run the recipe again.'); }
         stored.attached = true;
+        await writePending(tabId, stored);
         return { ok: true };
     }
 
     async function discard(sender, request = {}) {
         if (!await isConfirmed(sender)) { return fail('Discard a recipe result from the Skills panel.'); }
         const tabId = tabIdOf(sender);
-        const stored = tabId === null ? null : pending.get(tabId);
-        if (stored && stored.id === request.id) { pending.delete(tabId); }
+        const stored = tabId === null ? null : await readPending(tabId);
+        if (stored && stored.id === request.id) { await removePending(tabId); }
         return { ok: true };
     }
 
-    // Called once per request assembly. A result is consumed only after Attach.
-    function takeAttached(tabId) {
+    // Called once per request assembly. A result is consumed only after Attach, so
+    // the same page data cannot leak into a later prompt or another tab.
+    async function takeAttached(tabId, expectedId) {
         if (tabId == null) { return null; }
-        const stored = current(tabId);
+        const stored = await current(tabId);
         if (!stored?.attached) { return null; }
-        pending.delete(tabId);
+        if (expectedId && stored.id !== expectedId) { return null; }
+        await removePending(tabId);
         return stored;
     }
 
-    function clear(tabId) {
+    async function clear(tabId) {
         if (tabId == null) { return; }
-        pending.delete(tabId);
         inFlight.delete(tabId);
+        await removePending(tabId);
     }
 
     return { run, attach, discard, takeAttached, clear };
