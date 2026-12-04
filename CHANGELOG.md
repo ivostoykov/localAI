@@ -1,6 +1,10 @@
 # Local AI - Changelog
 
-## [Unreleased] - Skills
+## [1.32.0] - 2026-12-04
+
+### Fixes
+
+- The prompt suggestion list for `$`, `/` and `@` shows several rows instead of one, and the input keeps at least three lines (#172).
 
 ### Changes
 
@@ -11,6 +15,7 @@
 - Type `$` in the composer and confirm a suggestion to use that skill with any chat model (#150).
 - With more than ten saved skills, the optional decision model can shortlist relevant skills for chat (#151).
 - Options has a Skills section to create, edit, delete, import several SKILL.md files and export skills; Export All / Import All now include skills, and changes appear in the sidebar without a reload (#163).
+- New Skills guide in `docs/skills.md`, linked from the README and the documentation (#169).
 - Each Skills panel row shows the name and actions on one line; delete asks for confirmation inline on that row (#167).
 
 ## [1.31.17] - 2026-12-02
