@@ -44,7 +44,6 @@ const modelCanUseToolsCode = backgroundCode.match(/async function modelCanUseToo
 const validateModelInfoCacheCode = backgroundCode.match(/async function validateModelInfoCache\([\s\S]*?\n}\n/)[0];
 const getOfferedToolNamesCode = backgroundCode.match(/function getOfferedToolNames\([\s\S]*?\n}\n/)[0];
 const toolCallRejectionCode = ['getToolCallRejection', 'getRejectedToolCallMessage'].map(name => backgroundCode.match(new RegExp(`function ${name}\\([\\s\\S]*?\\n}\\n`))[0]).join('\n');
-const buildExternalToolUrlCode = backgroundCode.match(/function buildExternalToolUrl\([\s\S]*?\n}\n/)[0];
 const memorySource = fs.readFileSync(path.join(__dirname, '../src/background-memory.js'), 'utf-8');
 const roleBoundaryCode = [
     memorySource.match(/const REFERENCE_MATERIAL_NOTICE = .*;\n/)[0],
@@ -55,7 +54,7 @@ const roleBoundaryCode = [
     ...['selectSystemInstructions', 'enforceSystemRoleBoundary', 'normaliseModelReplyMessage']
         .map(name => backgroundCode.match(new RegExp(`function ${name}\\([\\s\\S]*?\\n}\\n`))[0])
 ].join('\n');
-const toolGateCode = `${backgroundCode.match(/const MAX_REJECTED_TOOL_ROUNDS = \d+;/)[0]}\n${getOfferedToolNamesCode}\n${toolCallRejectionCode}\n${buildExternalToolUrlCode}`;
+const toolGateCode = `${backgroundCode.match(/const MAX_REJECTED_TOOL_ROUNDS = \d+;/)[0]}\n${getOfferedToolNamesCode}\n${toolCallRejectionCode}`;
 
 const testFunctionsCode = `
 ${processTextChunkCode}

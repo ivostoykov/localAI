@@ -1,13 +1,10 @@
-// TODO(#143): Remove this storage state when external tools are removed.
-const externalToolsDeprecationFlag = 'hideExternalToolsDeprecationNotice';
-const externalToolsDeprecationPending = 'externalToolsDeprecationPending';
+const externalToolsRemovalSeen = 'externalToolsRemovalNoticeSeen';
+const externalToolsRemovalPending = 'externalToolsRemovalNoticePending';
 
-// TODO(#143): Remove the reminder storage helpers with external tools.
-function readExternalToolsDeprecation(...additionalKeys) {
-    return chrome.storage.local.get([externalToolsDeprecationFlag, externalToolsDeprecationPending, ...additionalKeys]);
+function readExternalToolsDeprecation() {
+    return chrome.storage.local.get([externalToolsRemovalSeen, externalToolsRemovalPending, storageToolsKey]);
 }
 
-async function suppressDeprecationDialog(reason) {
-    await chrome.storage.local.set({ [externalToolsDeprecationFlag]: true });
-    console.debug('External tools deprecation reminder suppressed:', reason);
+function hasStoredFunctions(functions) {
+    return Array.isArray(functions) && functions.length > 0;
 }

@@ -79,3 +79,7 @@ dialog h2{
         gap: 0.5rem;
     }
 }
+
+#externalToolsRemovalTitle {
+    text-transform: none;
+}

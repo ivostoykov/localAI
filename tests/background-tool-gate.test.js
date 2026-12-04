@@ -9,7 +9,7 @@ const backgroundCode = fs.readFileSync(path.join(__dirname, '../src/background.j
 const extract = name => backgroundCode.match(new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n}\\n`))[0];
 const gateCode = [
     backgroundCode.match(/const MAX_REJECTED_TOOL_ROUNDS = \d+;/)[0],
-    ...['getOfferedToolNames', 'getToolCallRejection', 'getRejectedToolCallMessage', 'buildExternalToolUrl', 'resolveToolCalls', 'fetchDataAction',
+    ...['getOfferedToolNames', 'getToolCallRejection', 'getRejectedToolCallMessage', 'resolveToolCalls', 'fetchDataAction',
         'registerRequestController', 'unregisterRequestController', 'throwIfRequestCancelled', 'sendStreamAbort',
         'createStreamRequestId', 'sendStreamError', 'wasTerminalMessageDelivered'].map(extract)
 ].join('\n');
@@ -25,7 +25,7 @@ const roleBoundaryCode = [
         .map(name => backgroundCode.match(new RegExp(`function ${name}\\([\\s\\S]*?\\n}\\n`))[0])
 ].join('\n');
 
-const load = deps => new Function('deps', `with (deps) { ${gateCode}\n${roleBoundaryCode}\nreturn { fetchDataAction, resolveToolCalls, buildExternalToolUrl, getOfferedToolNames }; }`)(deps);
+const load = deps => new Function('deps', `with (deps) { ${gateCode}\n${roleBoundaryCode}\nreturn { fetchDataAction, resolveToolCalls, getOfferedToolNames }; }`)(deps);
 
 const skillLibrarySource = fs.readFileSync(path.join(__dirname, '../src/jslib/skill-library.js'), 'utf-8');
 const internalToolsSource = fs.readFileSync(path.join(__dirname, '../src/jslib/internal-tools.js'), 'utf-8');
@@ -55,7 +55,7 @@ const toolsReply = (...calls) => ({ message: { role: 'assistant', content: '', t
 const finalReply = { message: { role: 'assistant', content: 'Final answer' } };
 
 function createEnv({
-    bodies, externalTools = [], toolFunc = 'http://tools.local/api', canUseTools = true,
+    bodies, canUseTools = true,
     skills = [], decisionModelEnabled = false, askDecision = vi.fn(async () => null), recentMessages = []
 }) {
     const sentBodies = [];
@@ -75,8 +75,8 @@ function createEnv({
         getLineNumber: () => 'test',
         console: { debug: vi.fn(), warn: vi.fn(), error: vi.fn(), log: vi.fn() },
         chrome: { runtime: {}, tabs: { sendMessage: vi.fn(async () => undefined), get: vi.fn(async id => ({ id })) } },
-        getLaiOptions: vi.fn(async () => ({ toolFunc, debug: false, decisionModelEnabled })),
-        getPromptTools: vi.fn(async () => [...INTERNAL, ...externalTools]),
+        getLaiOptions: vi.fn(async () => ({ debug: false, decisionModelEnabled })),
+        getPromptTools: vi.fn(async () => INTERNAL),
         createSkillLibrary: skillTools.createSkillLibrary,
         READ_SKILL_TOOL: skillTools.READ_SKILL_TOOL,
         rankSkills: loadRanking(askDecision),
@@ -116,7 +116,6 @@ function createEnv({
                 ? skillTools.execInternalTool(toolCall, tabId, context)
                 : 'internal result'
         ),
-        fetchExtResponse: vi.fn(async () => ({ status: 200, json: async () => ({ temp: 21 }) })),
         updateUIStatusBar: vi.fn(async () => undefined),
         checkResponseTextAndBody: vi.fn(async () => undefined),
         sanitizeAssistantMessageForHistory: message => message,
@@ -137,7 +136,6 @@ function createEnv({
 
 const expectNothingExecuted = deps => {
     expect(deps.execInternalTool).not.toHaveBeenCalled();
-    expect(deps.fetchExtResponse).not.toHaveBeenCalled();
     expect(deps.createNavigationSession.mock.results.length).toBeLessThanOrEqual(1);
 };
 
@@ -188,7 +186,6 @@ describe('tool call gate (#97)', () => {
         expect(env.deps.fetch).toHaveBeenCalledTimes(3);
         expect(env.deps.consumeStreamResponse).toHaveBeenCalledTimes(3);
         expect(env.deps.execInternalTool.mock.calls.map(([toolCall]) => toolCall.function.name)).toEqual(['browse_url', 'get_current_page']);
-        expect(env.deps.fetchExtResponse).not.toHaveBeenCalled();
         for (const body of env.sentBodies) {
             expect(body.tools.map(tool => tool.function.name)).toEqual(['browse_url', 'get_current_page']);
         }
@@ -203,101 +200,31 @@ describe('tool call gate (#97)', () => {
         expectNothingExecuted(env.deps);
     });
 
-    it('runs a valid offered built-in and a valid offered external tool', async () => {
+    it('executes an offered built-in and rejects an old external tool name', async () => {
         const env = createEnv({
-            bodies: [toolsReply(call('browse_url', { url: 'https://a.example/' }), call('ext_weather', { city: 'Sofia' }))],
-            externalTools: [external('ext_weather')]
+            bodies: [toolsReply(call('browse_url', { url: 'https://a.example/' }), call('ext_weather')), finalReply]
         });
-        const result = await env.run();
-        expect(result.status).toBe('success');
+        expect((await env.run()).status).toBe('success');
         expect(env.deps.execInternalTool).toHaveBeenCalledOnce();
         expect(env.deps.execInternalTool.mock.calls[0][0].function.name).toBe('browse_url');
-        expect(env.deps.fetchExtResponse).toHaveBeenCalledOnce();
-        const [url, options] = env.deps.fetchExtResponse.mock.calls[0];
-        expect(url).toBe('http://tools.local/api/ext_weather');
-        expect(options).toMatchObject({ method: 'POST', redirect: 'error', body: JSON.stringify({ city: 'Sofia' }) });
-        expect(env.toolMessages().map(message => message.content)).toEqual(['internal result', JSON.stringify({ temp: 21 })]);
-    });
-
-    it.each(['../admin', '..', '.', 'a/b', 'a\\b', '%2e%2e', '%2F', 'a\nb', 'a\u0000b', 'http://evil.example/x'])(
-        'refuses the unsafe offered external name %j before any POST', async name => {
-            const env = createEnv({ bodies: [toolsReply(call(name, { city: 'Sofia' }))], externalTools: [external(name)] });
-            await env.run();
-            expectNothingExecuted(env.deps);
-            expect(env.sentBodies[0].tools.map(tool => tool.function.name)).toContain(name);
-            expect(env.toolMessages()[0].content).toContain('rejected and not executed');
-        }
-    );
-
-    it.each([
-        ['.hidden', 'http://tools.local/api/.hidden'],
-        ['...', 'http://tools.local/api/...'],
-        ['a b', 'http://tools.local/api/a%20b'],
-        ['a?x=1', 'http://tools.local/api/a%3Fx%3D1'],
-        ['a#frag', 'http://tools.local/api/a%23frag']
-    ])('keeps the configured single-segment name %j, encoded under the endpoint', async (name, expected) => {
-        const env = createEnv({ bodies: [toolsReply(call(name, { city: 'Sofia' }))], externalTools: [external(name)] });
-        await env.run();
-        expect(env.deps.fetchExtResponse).toHaveBeenCalledOnce();
-        expect(env.deps.fetchExtResponse.mock.calls[0][0]).toBe(expected);
-        expect(env.deps.fetchExtResponse.mock.calls[0][1].redirect).toBe('error');
-    });
-
-    it('stops after repeated offered but unsafe external calls without any POST', async () => {
-        const env = createEnv({ bodies: Array.from({ length: 5 }, () => toolsReply(call('../admin'))), externalTools: [external('../admin')] });
-        const result = await env.run();
-        expect(result.status).toBe('error');
-        expect(env.deps.fetch).toHaveBeenCalledTimes(3);
-        expectNothingExecuted(env.deps);
+        expect(env.toolMessages()[0].content).toBe('internal result');
+        expect(env.toolMessages()[1].content).toContain('not offered');
     });
 
     it('keeps call arguments out of rejection logs', async () => {
         const secret = 'SECRET-ARGUMENT-VALUE';
-        const env = createEnv({ bodies: [toolsReply(call('ext_weather', { city: secret }), call('../admin', { city: secret }))], externalTools: [external('../admin')] });
+        const env = createEnv({ bodies: [toolsReply(call('ext_weather', { city: secret }), call('../admin', { city: secret }))] });
         await env.run();
         const logged = JSON.stringify([env.deps.console.warn.mock.calls, env.deps.dumpInFrontConsole.mock.calls.filter(([, , type]) => type === 'warn')]);
         expect(env.deps.console.warn).toHaveBeenCalled();
         expect(logged).not.toContain(secret);
     });
 
-    it('refuses an offered external call when no endpoint is configured', async () => {
-        const env = createEnv({ bodies: [toolsReply(call('ext_weather'))], externalTools: [external('ext_weather')], toolFunc: '' });
-        await env.run();
-        expectNothingExecuted(env.deps);
-        expect(env.toolMessages()[0].content).toContain('not configured');
-    });
-
     it('fails closed in resolveToolCalls without an offered list', async () => {
         const env = createEnv({ bodies: [] });
-        const result = await env.api.resolveToolCalls(call('browse_url', { url: 'https://a.example/' }), 'http://tools.local/api', { id: 1 }, 's1');
+        const result = await env.api.resolveToolCalls(call('browse_url', { url: 'https://a.example/' }), { id: 1 }, 's1');
         expect(result).toContain('not offered');
         expectNothingExecuted(env.deps);
-    });
-});
-
-describe('buildExternalToolUrl (#97)', () => {
-    const { buildExternalToolUrl } = createEnv({ bodies: [] }).api;
-
-    it.each([
-        ['http://tools.local', 'fn', 'http://tools.local/fn'],
-        ['http://tools.local/', 'fn', 'http://tools.local/fn'],
-        ['http://tools.local/api', 'get_weather', 'http://tools.local/api/get_weather'],
-        ['http://tools.local/api//', 'v1.lookup-x', 'http://tools.local/api/v1.lookup-x'],
-        ['https://tools.local:8443/a/b?key=1#frag', 'fn', 'https://tools.local:8443/a/b/fn?key=1'],
-        ['http://tools.local/api', '.hidden', 'http://tools.local/api/.hidden'],
-        ['http://tools.local/api', 'a b', 'http://tools.local/api/a%20b']
-    ])('keeps %s + %s under the endpoint', (base, name, expected) => {
-        expect(buildExternalToolUrl(base, name)).toBe(expected);
-    });
-
-    it.each([['', 'fn'], ['   ', 'fn'], [undefined, 'fn'], ['not a url', 'fn'], ['file:///tmp', 'fn'], ['javascript:alert(1)', 'fn']])(
-        'rejects the endpoint %j', (base, name) => {
-            expect(() => buildExternalToolUrl(base, name)).toThrow();
-        }
-    );
-
-    it.each(['..', '.', '../x', 'a/b', 'a\\b', '%2e', '%2e%2e', 'a\tb', '', null, 42])('rejects the name %j', name => {
-        expect(() => buildExternalToolUrl('http://tools.local/api', name)).toThrow();
     });
 });
 
@@ -413,25 +340,25 @@ describe('Skills in chat requests (#149)', () => {
         );
     });
 
-    it('reserves read_skill for request assembly even if an external tool uses that name', async () => {
+    it('offers only built-ins even with legacy tools in storage and reserves read_skill for request assembly', async () => {
         const tools = loadSkills({}, 'aiSkills');
         expect(tools.getInternalToolNames()).toContain('read_skill');
         expect(tools.READ_SKILL_TOOL.function.parameters).toMatchObject({
             properties: { name: { type: 'string' } },
             required: ['name']
         });
-        const ext = external('weather');
+        const get = vi.fn(async () => ({ aiTools: [external('weather'), external('read_skill')] }));
         const getPromptTools = new Function(
             'chrome', 'storageToolsKey', 'INTERNAL_TOOL_DEFINITIONS',
             `${extract('getPromptTools')}\nreturn getPromptTools;`
         )(
-            { storage: { local: { get: async () => ({ aiTools: [ext, external('read_skill')] }) } } },
+            { storage: { local: { get } } },
             'aiTools', tools.INTERNAL_TOOL_DEFINITIONS
         );
         expect(await getPromptTools()).toEqual([
-            ...tools.INTERNAL_TOOL_DEFINITIONS.filter(tool => tool !== tools.READ_SKILL_TOOL),
-            ext
+            ...tools.INTERNAL_TOOL_DEFINITIONS.filter(tool => tool !== tools.READ_SKILL_TOOL)
         ]);
+        expect(get).not.toHaveBeenCalled();
     });
 
     it('keeps ordinary chat working when skill storage cannot be read', async () => {
@@ -612,12 +539,11 @@ describe('optional Skills ranking (#151)', () => {
 
     it.each([false, true])('omits Skills after zero survivors and preserves the Tools toggle (%s)', async tools => {
         const askDecision = vi.fn(async () => answersFor(Array(11).fill(0.3)));
-        const ext = external('weather');
-        const env = envFor({ askDecision, externalTools: [ext] });
+        const env = envFor({ askDecision });
         expect((await env.run({ tools })).status).toBe('success');
         const [request] = env.sentBodies;
         expect(request.messages.some(message => message.content.includes('[SKILLS]:'))).toBe(false);
-        expect(request.tools).toEqual(tools ? [...INTERNAL, ext] : undefined);
+        expect(request.tools).toEqual(tools ? INTERNAL : undefined);
         expect(request.tool_choice).toBe(tools ? 'auto' : undefined);
         expect(traceIn(env).shortlist).toEqual([]);
     });

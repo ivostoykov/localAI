@@ -11,7 +11,6 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf-8');
 const SKILL = { name: 'review-notes', description: 'Review: notes', body: 'Review the notes.\n' };
 const MANIFEST = { name: 'Local AI helper', version: '1.29.80' };
 const OPTIONS_SOURCE = read('src/options.js');
-const DEPRECATION_FLAG = 'hideExternalToolsDeprecationNotice';
 const EXPORTED_API = [
     'buildFullExport', 'validateFullImport', 'describeCollections', 'downloadJson',
     'exportAllAsFile', 'exportAsFile', 'importAllFromFile', 'importFromFile', 'importUserCommand'
@@ -103,7 +102,7 @@ describe('options global export/import', () => {
                 formatVersion: 1,
                 extensionVersion: '1.29.80',
                 exportedAt: '2026-11-03T09:00:00.000Z',
-                data: { laiOptions: { a: 1 }, aiUserCommands: [], aiTools: [{ b: 2 }] }
+                data: { laiOptions: { a: 1 }, aiUserCommands: [] }
             });
         });
 
@@ -121,13 +120,13 @@ describe('options global export/import', () => {
 
     describe('validateFullImport', () => {
         it('accepts a full export and reports all collections', () => {
-            expect(api.validateFullImport(fullEnvelope())).toEqual({ ok: true, keys: ['laiOptions', 'aiUserCommands', 'aiTools'] });
+            expect(api.validateFullImport(fullEnvelope())).toEqual({ ok: true, keys: ['laiOptions', 'aiUserCommands'], ignoredFunctions: true });
         });
 
         it('accepts a partial export listing only the present collections', () => {
             const result = api.validateFullImport(fullEnvelope({ data: { aiTools: [] } }));
 
-            expect(result).toEqual({ ok: true, keys: ['aiTools'] });
+            expect(result).toEqual({ ok: true, keys: [], ignoredFunctions: true });
         });
 
         it('ignores unknown keys inside data', () => {
@@ -153,8 +152,7 @@ describe('options global export/import', () => {
             ['data as list', { data: [] }],
             ['data empty', { data: {} }],
             ['laiOptions as list', { data: { laiOptions: [] } }],
-            ['aiUserCommands as object', { data: { aiUserCommands: {} } }],
-            ['aiTools as string', { data: { aiTools: 'tools' } }]
+            ['aiUserCommands as object', { data: { aiUserCommands: {} } }]
         ])('rejects a wrong %s', (label, overrides) => {
             const result = api.validateFullImport(fullEnvelope(overrides));
 
@@ -167,16 +165,16 @@ describe('options global export/import', () => {
     describe('describeCollections', () => {
         it('names one, two or three collections in readable form', () => {
             expect(api.describeCollections(['laiOptions'])).toBe('settings');
-            expect(api.describeCollections(['aiUserCommands', 'aiTools'])).toBe('user prompts and functions');
-            expect(api.describeCollections(['laiOptions', 'aiUserCommands', 'aiTools'])).toBe('settings, user prompts and functions');
+            expect(api.describeCollections(['aiUserCommands', 'aiSkills'])).toBe('user prompts and skills');
+            expect(api.describeCollections(['laiOptions', 'aiUserCommands', 'aiSkills'])).toBe('settings, user prompts and skills');
             expect(api.describeCollections([])).toBe('');
         });
     });
 
     describe('exportAllAsFile', () => {
-        it('downloads and restores all four collections', async () => {
+        it('downloads and restores supported collections, excluding stored functions', async () => {
             const downloads = captureDownloads(window);
-            await fakeBrowser.storage.sync.set({ laiOptions: { aiModel: 'llama3' } });
+            await fakeBrowser.storage.sync.set({ laiOptions: { aiModel: 'llama3', toolFunc: 'https://legacy.example/' } });
             await fakeBrowser.storage.local.set({ aiUserCommands: [{ commandName: 'one' }], aiTools: [], aiSkills: [SKILL] });
 
             await api.exportAllAsFile();
@@ -194,7 +192,6 @@ describe('options global export/import', () => {
             expect(envelope.data).toEqual({
                 laiOptions: { aiModel: 'llama3' },
                 aiUserCommands: [{ commandName: 'one' }],
-                aiTools: [],
                 aiSkills: [SKILL]
             });
             await fakeBrowser.storage.local.clear();
@@ -204,7 +201,7 @@ describe('options global export/import', () => {
             });
             expect(await fakeBrowser.storage.sync.get('laiOptions')).toEqual({ laiOptions: envelope.data.laiOptions });
             expect(await fakeBrowser.storage.local.get()).toEqual({
-                aiUserCommands: envelope.data.aiUserCommands, aiTools: [], aiSkills: [SKILL]
+                aiUserCommands: envelope.data.aiUserCommands, aiSkills: [SKILL]
             });
         });
 
@@ -214,7 +211,7 @@ describe('options global export/import', () => {
 
             await api.exportAllAsFile();
 
-            expect(Object.keys(readDownload(downloads.blobs[0]).data)).toEqual(['aiTools']);
+            expect(Object.keys(readDownload(downloads.blobs[0]).data)).toEqual([]);
         });
 
         it('names the file with the shared date pattern', async () => {
@@ -257,30 +254,49 @@ describe('options global export/import', () => {
 
             expect(await fakeBrowser.storage.sync.get(['laiOptions'])).toEqual({ laiOptions: fullEnvelope().data.laiOptions });
             expect(await fakeBrowser.storage.local.get(['aiUserCommands', 'aiTools'])).toEqual({
-                aiUserCommands: fullEnvelope().data.aiUserCommands,
-                aiTools: fullEnvelope().data.aiTools
+                aiUserCommands: fullEnvelope().data.aiUserCommands
             });
             expect(calls.loadSettings).toHaveBeenCalledTimes(1);
             expect(calls.getAiUserCommands).toHaveBeenCalledTimes(1);
-            expect(calls.getTools).toHaveBeenCalledTimes(1);
-            expect(messageBox(document).textContent).toBe(`${file.name} imported successfully.`);
+            expect(calls.getTools).not.toHaveBeenCalled();
+            expect(messageBox(document).textContent).toBe(`${file.name} imported successfully. Stored functions were ignored.`);
             expect(messageBox(document).classList.contains('success')).toBe(true);
             expect(document.getElementById('spinner').classList.contains('invisible')).toBe(true);
         });
 
         it('leaves collections absent from the file untouched', async () => {
             await fakeBrowser.storage.sync.set({ laiOptions: { aiModel: 'keep-me' } });
-            await fakeBrowser.storage.local.set({ aiUserCommands: [{ commandName: 'keep' }] });
+            await fakeBrowser.storage.local.set({ aiUserCommands: [{ commandName: 'keep' }], aiTools: [{ type: 'existing' }] });
             const calls = refreshers();
 
             await api.importAllFromFile(makeFile(window, fullEnvelope({ data: { aiTools: [{ type: 'tool' }] } })), calls);
 
             expect(await fakeBrowser.storage.sync.get(['laiOptions'])).toEqual({ laiOptions: { aiModel: 'keep-me' } });
             expect(await fakeBrowser.storage.local.get(['aiUserCommands'])).toEqual({ aiUserCommands: [{ commandName: 'keep' }] });
-            expect(await fakeBrowser.storage.local.get(['aiTools'])).toEqual({ aiTools: [{ type: 'tool' }] });
+            expect(await fakeBrowser.storage.local.get(['aiTools'])).toEqual({ aiTools: [{ type: 'existing' }] });
             expect(calls.loadSettings).not.toHaveBeenCalled();
             expect(calls.getAiUserCommands).not.toHaveBeenCalled();
-            expect(calls.getTools).toHaveBeenCalledTimes(1);
+            expect(calls.getTools).not.toHaveBeenCalled();
+        });
+
+        it('ignores a legacy-only backup and preserves the existing definitions', async () => {
+            await fakeBrowser.storage.local.set({ aiTools: [{ type: 'existing' }] });
+            const backup = fullEnvelope({ data: { aiTools: [{ type: 'legacy' }] } });
+            await api.importAllFromFile(makeFile(window, backup), refreshers());
+
+            expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Continue without importing them?'));
+            expect(messageBox(document).textContent).toBe('No collections were imported. Stored functions were ignored.');
+            expect(await fakeBrowser.storage.local.get('aiTools')).toEqual({ aiTools: [{ type: 'existing' }] });
+        });
+
+        it('preserves the current legacy endpoint without importing a replacement', async () => {
+            await fakeBrowser.storage.sync.set({ laiOptions: { toolFunc: 'https://current.example/' } });
+            const backup = fullEnvelope({ data: { laiOptions: { toolFunc: 'https://old.example/', aiModel: 'restored' } } });
+            await api.importAllFromFile(makeFile(window, backup), refreshers());
+
+            expect(await fakeBrowser.storage.sync.get('laiOptions')).toEqual({
+                laiOptions: { toolFunc: 'https://current.example/', aiModel: 'restored' }
+            });
         });
 
         it('leaves skills untouched when importing an older export', async () => {
@@ -370,7 +386,7 @@ describe('options global export/import', () => {
         it('names the collections in the confirmation prompt', async () => {
             await api.importAllFromFile(makeFile(window, fullEnvelope({ data: { laiOptions: {}, aiTools: [] } })), refreshers());
 
-            expect(window.confirm.mock.calls[0][0]).toContain('settings and functions');
+            expect(window.confirm.mock.calls[0][0]).toContain('Stored functions in this backup will be ignored');
         });
 
         it('reports a write failure, still hides the spinner and does not refresh', async () => {
@@ -411,15 +427,7 @@ describe('options global export/import', () => {
             expect(await fakeBrowser.storage.local.get(['aiUserCommands'])).toEqual({ aiUserCommands: commands });
         });
 
-        it('keeps the per-section functions import unchanged', async () => {
-            const tools = [{ type: 'tool', function: { name: 'get_tab_info' } }];
-            const event = { target: { dataset: { key: 'importFuncBtn' }, files: [makeFile(window, tools, 'tools.json')] } };
 
-            await api.importFromFile(event);
-            await vi.waitFor(() => expect(messageBox(document).textContent).toBe('tools.json imported successfully.'));
-
-            expect(await fakeBrowser.storage.local.get(['aiTools'])).toEqual({ aiTools: tools });
-        });
     });
 
     describe('exportAsFile per-section behaviour', () => {
@@ -439,64 +447,10 @@ describe('options global export/import', () => {
         it('exports an empty list when the collection is missing', async () => {
             const downloads = captureDownloads(window);
 
-            await api.exportAsFile({ target: { id: 'exportFuncBtn' } });
+            await api.exportAsFile({ target: { id: 'exportPromptBtn' } });
 
             expect(readDownload(downloads.blobs[0])).toEqual([]);
-            expect(downloads.names[0]).toMatch(/^localAI_tool_functions_\d{8}\.json$/);
-        });
-    });
-
-    describe('external tools deprecation suppression', () => {
-        it('suppresses the reminder after a non-empty Functions download starts', async () => {
-            await fakeBrowser.storage.local.set({ aiTools: [{ type: 'tool' }] });
-            const downloads = captureDownloads(window);
-
-            await api.exportAsFile({ target: { id: 'exportFuncBtn' } });
-
-            expect(readDownload(downloads.blobs[0])).toEqual([{ type: 'tool' }]);
-            expect(await fakeBrowser.storage.local.get(DEPRECATION_FLAG)).toEqual({ [DEPRECATION_FLAG]: true });
-        });
-
-        it('keeps the reminder enabled when triggering the download throws', async () => {
-            await fakeBrowser.storage.local.set({ aiTools: [{ type: 'tool' }] });
-            window.HTMLAnchorElement.prototype.click = () => { throw new Error('download blocked'); };
-
-            await api.exportAsFile({ target: { id: 'exportFuncBtn' } });
-
-            expect(messageBox(document).textContent).toContain('download blocked');
-            expect(await fakeBrowser.storage.local.get(DEPRECATION_FLAG)).toEqual({});
-        });
-
-        it('keeps the reminder enabled after an empty Functions download', async () => {
-            await fakeBrowser.storage.local.set({ aiTools: [] });
-            const downloads = captureDownloads(window);
-
-            await api.exportAsFile({ target: { id: 'exportFuncBtn' } });
-
-            expect(readDownload(downloads.blobs[0])).toEqual([]);
-            expect(await fakeBrowser.storage.local.get(DEPRECATION_FLAG)).toEqual({});
-        });
-
-        it('leaves the flag out of Export All and does not suppress after exporting', async () => {
-            await fakeBrowser.storage.local.set({ aiTools: [{ type: 'tool' }] });
-            const downloads = captureDownloads(window);
-
-            await api.exportAllAsFile();
-            expect(await fakeBrowser.storage.local.get(DEPRECATION_FLAG)).toEqual({});
-
-            await fakeBrowser.storage.local.set({ [DEPRECATION_FLAG]: true });
-            await api.exportAllAsFile();
-            expect(readDownload(downloads.blobs[1]).data).toEqual({ aiTools: [{ type: 'tool' }] });
-        });
-
-        it.each([true, false])('keeps the local flag (%s) when importing an opposing value', async flag => {
-            await fakeBrowser.storage.local.set({ [DEPRECATION_FLAG]: flag });
-            const file = makeFile(window, fullEnvelope({ data: { aiTools: [], [DEPRECATION_FLAG]: !flag } }));
-
-            await api.importAllFromFile(file, { getTools: vi.fn() });
-
-            expect(messageBox(document).textContent).toContain('imported successfully');
-            expect(await fakeBrowser.storage.local.get(DEPRECATION_FLAG)).toEqual({ [DEPRECATION_FLAG]: flag });
+            expect(downloads.names[0]).toMatch(/^localAI_user_commands_export_\d{8}\.json$/);
         });
     });
 
@@ -565,8 +519,11 @@ describe('options global export/import', () => {
         it('relabels the per-section buttons without changing their IDs', () => {
             expect(document.getElementById('exportPromptBtn').textContent.trim()).toBe('Export Prompts');
             expect(document.getElementById('importPromptBtn').textContent.trim()).toBe('Import Prompts');
-            expect(document.getElementById('exportFuncBtn').textContent.trim()).toBe('Export Functions');
-            expect(document.getElementById('importFuncBtn').textContent.trim()).toBe('Import Functions');
+        });
+
+        it('removes the Functions settings while keeping the one-off notice', () => {
+            expect(document.querySelector('[data-section="tools"], #toolFunc, #functionTemplate')).toBeNull();
+            expect(document.querySelector('#externalToolsDeprecationDialog #downloadStoredFunctions')).toBeTruthy();
         });
 
         it('renames the prompts menu item', () => {
@@ -594,9 +551,9 @@ describe('options global export/import', () => {
 
             expect(general).toContain('Export All');
             expect(general).toContain('Import All');
-            expect(general).toContain('not included');
+            expect(general).toContain('are excluded');
             expect(general).toContain('Export Prompts');
-            expect(general).toContain('Import Functions');
+            expect(general).not.toContain('Import Functions');
         });
     });
 });

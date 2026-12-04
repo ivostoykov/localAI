@@ -9,8 +9,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = path => readFileSync(join(root, path), 'utf8');
 const manifest = JSON.parse(read('src/manifest.json'));
 const deprecationCode = read('src/jslib/external-tools-deprecation.js');
-const pendingKey = 'externalToolsDeprecationPending';
-const flagKey = 'hideExternalToolsDeprecationNotice';
+const pendingKey = 'externalToolsRemovalNoticePending';
+const flagKey = 'externalToolsRemovalNoticeSeen';
 const previousVersion = '1.31.14';
 const tools = [{ type: 'function', function: { name: 'configured_tool' } }];
 
@@ -25,10 +25,10 @@ describe('external tools deprecation on extension update', () => {
         openOptionsPage = vi.fn().mockResolvedValue(undefined);
         const background = read('src/background.js');
         const handler = background.match(/chrome\.runtime\.onInstalled\.addListener\(handleExternalToolsDeprecationUpdate\);[\s\S]*?\n}\n/)[0];
-        new Function('chrome', deprecationCode + handler)({
+        new Function('chrome', 'storageToolsKey', 'manifest', 'getLineNumber', deprecationCode + handler)({
             runtime: { getManifest: () => manifest, onInstalled, openOptionsPage },
             storage: fakeBrowser.storage
-        });
+        }, 'aiTools', manifest, () => 'test');
     });
 
     async function install(details) {
@@ -37,7 +37,7 @@ describe('external tools deprecation on extension update', () => {
     }
 
     it('stores the version before opening Options on an update with configured functions', async () => {
-        await fakeBrowser.storage.local.set({ aiTools: tools });
+        await fakeBrowser.storage.local.set({ aiTools: tools, hideExternalToolsDeprecationNotice: true });
         const markersAtOpen = [];
         openOptionsPage.mockImplementation(async () => {
             markersAtOpen.push(await fakeBrowser.storage.local.get(pendingKey));
@@ -64,13 +64,13 @@ describe('external tools deprecation on extension update', () => {
         expect(await fakeBrowser.storage.local.get(pendingKey)).toEqual({});
     });
 
-    it('clears the marker if Options cannot be opened', async () => {
+    it('keeps the marker for the next Options visit if Options cannot be opened', async () => {
         await fakeBrowser.storage.local.set({ aiTools: tools });
         openOptionsPage.mockRejectedValue(new Error('Options unavailable'));
 
         await install({ reason: 'update', previousVersion });
 
-        expect(await fakeBrowser.storage.local.get(pendingKey)).toEqual({});
+        expect(await fakeBrowser.storage.local.get(pendingKey)).toEqual({ [pendingKey]: manifest.version });
     });
 });
 
@@ -125,61 +125,60 @@ describe('external tools deprecation in Options', () => {
         const scripts = Array.from(window.document.querySelectorAll('script[src]'));
         window.eval(scripts.map(script => read(`src/${script.getAttribute('src')}`)).join('\n'));
         await vi.waitFor(() => expect(listeners).toHaveLength(2));
-        return { window, dialog, checkbox: dialog.querySelector('input[type=checkbox]') };
+        return { window, dialog };
     }
 
     it.each([{}, { [pendingKey]: previousVersion }, { [pendingKey]: manifest.version, [flagKey]: true }])(
-        'skips a normal load, old marker or suppressed reminder (%j)', async state => {
+        'skips opening for %j',
+        async state => {
             await fakeBrowser.storage.local.set({ ...state, aiTools: tools });
             const { dialog } = await loadOptions();
             await lockQueue;
-
             expect(dialog.showModal).not.toHaveBeenCalled();
         }
     );
 
-    it.each([
-        ['OK', false],
-        ['OK', true],
-        ['Esc', true],
-        ['backdrop click', true]
-    ])('handles %s with checkbox checked = %s', async (action, checked) => {
-        await fakeBrowser.storage.local.set({ [pendingKey]: manifest.version, aiTools: tools });
-        const { window, dialog, checkbox } = await loadOptions();
-        const { document } = window;
-        await vi.waitFor(() => expect(dialog.open).toBe(true));
-        expect(document.querySelector('.menu-item.active').dataset.section).toBe('tools');
-        expect(document.getElementById('tools').classList.contains('invisible')).toBe(false);
-        expect(dialog.querySelector('button[autofocus]').textContent).toBe('OK');
-        expect(checkbox.labels[0].textContent).toBe('Do not show this message again');
-        expect(checkbox.checked).toBe(false);
-        expect(await fakeBrowser.storage.local.get(pendingKey)).toEqual({ [pendingKey]: manifest.version });
-
-        checkbox.checked = checked;
-        if (action === 'OK') {
-            dialog.querySelector('button').click();
-        } else if (action === 'Esc') {
-            dialog.dispatchEvent(new window.Event('cancel', { cancelable: true }));
-        } else {
-            dialog.dispatchEvent(new window.MouseEvent('click', { clientX: 100, cancelable: true }));
-        }
-
+    it('skips a pending notice when there are no stored definitions', async () => {
+        await fakeBrowser.storage.local.set({ [pendingKey]: manifest.version, aiTools: [] });
+        const { dialog } = await loadOptions();
         await lockQueue;
-        expect(dialog.open).toBe(false);
-        expect(await fakeBrowser.storage.local.get([pendingKey, flagKey])).toEqual(checked ? { [flagKey]: true } : {});
+        expect(dialog.showModal).not.toHaveBeenCalled();
     });
 
-    it('shows a new marker in an existing Options page and consumes it once across tabs', async () => {
+    it('shows the notice once across tabs and keeps data on Close', async () => {
+        await fakeBrowser.storage.local.set({ [pendingKey]: manifest.version, aiTools: tools, hideExternalToolsDeprecationNotice: true });
         const first = await loadOptions();
         const second = await loadOptions();
-        await fakeBrowser.storage.local.set({ [pendingKey]: manifest.version, aiTools: tools });
-
-        await vi.waitFor(() => expect([first, second].some(({ dialog }) => dialog.open)).toBe(true));
-        const showing = [first, second].find(({ dialog }) => dialog.open);
-        showing.dialog.querySelector('button').click();
         await lockQueue;
+        expect(first.dialog.showModal).toHaveBeenCalledOnce();
+        expect(second.dialog.showModal).not.toHaveBeenCalled();
+        first.dialog.close();
+        expect(await fakeBrowser.storage.local.get(['aiTools', pendingKey, flagKey])).toEqual({ aiTools: tools, [flagKey]: true });
+    });
 
-        expect(first.dialog.showModal.mock.calls.length + second.dialog.showModal.mock.calls.length).toBe(1);
-        expect(await fakeBrowser.storage.local.get(pendingKey)).toEqual({});
+    it('downloads the legacy JSON array and only deletes data on request', async () => {
+        await fakeBrowser.storage.local.set({ [pendingKey]: manifest.version, aiTools: tools });
+        await fakeBrowser.storage.sync.set({ laiOptions: { toolFunc: 'https://example.com/tools', aiModel: 'keep' } });
+        const { window, dialog } = await loadOptions();
+        await lockQueue;
+        let payload;
+        window.Blob = class {
+            constructor(parts) { payload = parts.join(''); }
+        };
+        window.URL.createObjectURL = vi.fn(() => 'blob:functions');
+        window.URL.revokeObjectURL = vi.fn();
+        const download = vi.fn();
+        window.HTMLAnchorElement.prototype.click = function () { download(this.download); };
+
+        dialog.querySelector('#downloadStoredFunctions').click();
+        await vi.waitFor(() => expect(download).toHaveBeenCalledOnce());
+        expect(download.mock.calls[0][0]).toMatch(/^localAI_tool_functions_\d{8}\.json$/);
+        expect(JSON.parse(payload)).toEqual(tools);
+        expect(await fakeBrowser.storage.local.get('aiTools')).toEqual({ aiTools: tools });
+
+        dialog.querySelector('#deleteStoredFunctions').click();
+        await vi.waitFor(() => expect(dialog.open).toBe(false));
+        expect(await fakeBrowser.storage.local.get('aiTools')).toEqual({});
+        expect(await fakeBrowser.storage.sync.get('laiOptions')).toEqual({ laiOptions: { aiModel: 'keep' } });
     });
 });
