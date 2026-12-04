@@ -10,6 +10,7 @@
 - Skills can import one SKILL.md file: `name` and `description` from frontmatter prefill the editor and the body stays unchanged until the user saves (#148).
 - Type `$` in the composer and confirm a suggestion to use that skill with any chat model (#150).
 - With more than ten saved skills, the optional decision model can shortlist relevant skills for chat (#151).
+- Options has a Skills section to create, edit, delete, import several SKILL.md files and export skills; Export All / Import All now include skills, and changes appear in the sidebar without a reload (#163).
 - Each Skills panel row shows the name and actions on one line; delete asks for confirmation inline on that row (#167).
 
 ## [1.31.17] - 2026-12-02
