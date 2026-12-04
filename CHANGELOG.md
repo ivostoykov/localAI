@@ -1,5 +1,16 @@
 # Local AI - Changelog
 
+## [1.33.0] - 2026-12-04
+
+### Removed
+
+- External tools (Functions), deprecated in 1.31.15, have been removed: the Options Functions section, its import and export, the **External tools** endpoint setting and the external tool calls. Built-in tools and `read_skill` work as before (#164).
+- Export All no longer includes functions. Import All still accepts older files that contain them and ignores that part (#164).
+
+### Changes
+
+- After the update, users who still have stored functions see a one-off notice with **Download functions (JSON)** and **Delete stored functions**. Closing it keeps the data (#164).
+
 ## [1.32.0] - 2026-12-04
 
 ### Fixes
