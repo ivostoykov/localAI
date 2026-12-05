@@ -1003,15 +1003,26 @@ class BackgroundMemory {
 
 globalThis.debugShowMemory = async function(sessionId) {
     console.debug('=== INDEXEDDB MEMORY DEBUG ===');
-    if (!sessionId) {
-        console.warn('debugShowMemory(sessionId): the background has no active session; pass a session id from the sidebar.');
-        return;
+
+    let targetSessionId = sessionId;
+    if (targetSessionId) {
+        console.debug('Session ID:', targetSessionId);
+    } else {
+        const sessions = await getAllSessions();
+        if (!sessions.length) {
+            console.warn('debugShowMemory(sessionId?): no stored sessions; open a chat first, or pass an id from await dbHelpers.getSessions().');
+            return;
+        }
+        const latestSession = sessions.reduce((latest, session) =>
+            (Number(session.lastAccessedAt) || 0) > (Number(latest.lastAccessedAt) || 0) ? session : latest);
+        targetSessionId = latestSession.id;
+        console.debug('Session:', targetSessionId, '-', latestSession.title);
     }
+
     try {
         await backgroundMemory.init();
 
-        const activeSession = { id: sessionId };
-        console.debug('Session ID:', activeSession.id);
+        const activeSession = { id: targetSessionId };
 
         const conversations = await backgroundMemory.query('conversations', 'sessionId', activeSession?.id);
         console.debug('📝 Conversations (' + conversations.length + ' turns):');
@@ -1053,17 +1064,16 @@ globalThis.dbHelpers = {
   },
 
   async getSessions() {
-    await backgroundMemory.init();
-    return await backgroundMemory.getAllFromStore('sessions');
+    return await getAllSessions();
   },
 
   async dump() {
     await backgroundMemory.init();
     const result = {};
-    const stores = ['conversations', 'context', 'sessions', 'embeddings'];
-    for (const store of stores) {
+    for (const store of ['conversations', 'context', 'embeddings']) {
       result[store] = await backgroundMemory.getAllFromStore(store);
     }
+    result.sessions = await getAllSessions();
     return result;
   },
 
@@ -1123,5 +1133,5 @@ globalThis.dbHelpers = {
   }
 };
 
-console.log('🔍 DB helpers available: dbHelpers.listStores(), .getAll(store), .dump(), .getEmbeddings(), .searchEmbeddings(), etc.');
-console.log('🔍 Memory helper available: debugShowMemory(sessionId)');
+console.log('🔍 DB helpers available in the background console: dbHelpers.listStores(), .getAll(store), .getSessions(), .dump(), .getEmbeddings(), .searchEmbeddings(), etc.');
+console.log('🔍 Memory helper available in the background console: debugShowMemory(sessionId?)');
