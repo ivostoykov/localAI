@@ -35,6 +35,12 @@ var userPredefinedCmd = [
   { "commandName": "del", "commandDescription": "Alias for /delete" },
   { "commandName": "skills", "commandDescription": "Open the Skills panel (alias /skill)" },
   { "commandName": "skill", "commandDescription": "Alias for /skills" },
+  { "commandName": "copy", "commandDescription": "Copy the active session as plain text" },
+  { "commandName": "copy_md", "commandDescription": "Copy the active session as Markdown" },
+  { "commandName": "export", "commandDescription": "Download the active session as plain text" },
+  { "commandName": "exp", "commandDescription": "Alias for /export" },
+  { "commandName": "export_md", "commandDescription": "Download the active session as Markdown" },
+  { "commandName": "exp_md", "commandDescription": "Alias for /export_md" },
   { "commandName": "help", "commandDescription": "Show the help and stop" }
 ];
 

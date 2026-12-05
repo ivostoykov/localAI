@@ -1267,6 +1267,8 @@ async function fetchDataAction(request, sender) {
         const userAssistantMessages = (activeSession?.messages || []).filter(m => m.role === 'user' || m.role === 'assistant');
         const turnNumber = Math.floor(userAssistantMessages.length / 2) + 1;
         let attachments = [...(activeSession?.attachments || [])];
+        const attachmentNames = attachments.map(attachment => attachment?.filename)
+            .filter(name => typeof name === 'string' && name.trim());
         const { pageContent, pageHash } = await processCommandArguments(userInput, attachments, tabId);
         const cleanedUserInput = replaceCommandPlaceholders(userInput);
         const systemInstructions = selectSystemInstructions(request.systemInstructions, laiOptions?.systemInstructions);
@@ -1315,7 +1317,7 @@ async function fetchDataAction(request, sender) {
         request.data.messages = optimisedMessages;
         activeSession.messages = [
             ...getVisibleSessionMessages(activeSession.messages),
-            { role: 'user', content: userInput }
+            { role: 'user', content: userInput, ...(attachmentNames.length ? { attachmentNames } : {}) }
         ];
         if (!await saveSession(activeSession, session => {
             delete session.lastPage;

@@ -18,7 +18,8 @@ const extractFunction = (source, name) => {
 const sessionCommandCode = [
     extractFunction(laiMainCode, 'parseSessionSystemCommand'),
     extractFunction(laiMainCode, 'abortStreamingForSessionCommand'),
-    extractFunction(laiMainCode, 'runSessionSystemCommand')
+    extractFunction(laiMainCode, 'runSessionSystemCommand'),
+    extractFunction(laiMainCode, 'runSessionTranscriptCommand')
 ].join('\n');
 
 function loadSessionCommands({
@@ -28,13 +29,19 @@ function loadSessionCommands({
     laiAbortRequest = vi.fn(async () => undefined),
     showMessage = vi.fn(),
     shadowRoot = {},
-    sessionId = 'session-7'
+    sessionId = 'session-7',
+    getActiveSessionId = vi.fn(async () => sessionId),
+    getSession = vi.fn(async () => ({ messages: [] })),
+    copyWithFeedback = vi.fn()
 } = {}) {
+    const transcriptCode = fs.readFileSync(path.join(__dirname, '../src/jslib/session-transcript.js'), 'utf-8');
     const api = new Function(
+        'getActiveSessionId', 'getSession', 'copyWithFeedback', 'renderModelTranscriptText',
         'laiActiveSessionId', 'laiAbortRequest', 'recycleActiveSession', 'createNewSessionClicked',
         'getShadowRoot', 'showMessage', 'laiHideSuggestions', 'manifest', 'getLineNumber',
         `let activeStreamRequestId = ${JSON.stringify(streamRequestId)};
 ${sessionCommandCode}
+${transcriptCode}
 return {
     parseSessionSystemCommand,
     runSessionSystemCommand,
@@ -42,10 +49,11 @@ return {
     setActiveStreamRequestId: value => activeStreamRequestId = value
 };`
     )(
+        getActiveSessionId, getSession, copyWithFeedback, vi.fn(),
         sessionId, laiAbortRequest, recycleActiveSession, createNewSessionClicked,
         () => shadowRoot, showMessage, vi.fn(), { name: 'Local AI helper' }, () => 'test:1'
     );
-    return { api, recycleActiveSession, createNewSessionClicked, laiAbortRequest, showMessage, shadowRoot };
+    return { api, recycleActiveSession, createNewSessionClicked, laiAbortRequest, showMessage, shadowRoot, getSession, copyWithFeedback };
 }
 
 describe('/new and /delete parsing (#142)', () => {
@@ -61,6 +69,12 @@ describe('/new and /delete parsing (#142)', () => {
         ['  /skill  ', 'skills', false],
         ['/skills foo', 'skills', true],
         ['/new', 'new', false],
+        ['/copy', 'copy', false],
+        ['/copy_md', 'copy_md', false],
+        ['/export', 'export', false],
+        ['/export_md', 'export_md', false],
+        ['/exp', 'export', false],
+        [' /EXP_MD ', 'export_md', false],
         ['  /DELETE \n', 'delete', false],
         ['/New', 'new', false],
         ['/delete now', 'delete', true],
@@ -135,7 +149,13 @@ return checkCommandHandler;`
         ['/del x', 'del'],
         ['/skill x', 'skill'],
         ['/SKILL x', 'SKILL'],
-        ['/skills foo', 'skills']
+        ['/skills foo', 'skills'],
+        ['/copy text', 'copy'],
+        ['/copy_md text', 'copy_md'],
+        ['/export text', 'export'],
+        ['/export_md text', 'export_md'],
+        ['/exp text', 'exp'],
+        ['/EXP_MD\ntext', 'EXP_MD']
     ])('leaves %s unsent and quotes the typed command in the message', async (value, typedName) => {
         const runSessionSystemCommand = vi.fn(async () => undefined);
         const { handler, showMessage } = loadHandler(runSessionSystemCommand);
@@ -151,7 +171,7 @@ return checkCommandHandler;`
         );
     });
 
-    it.each(['new', 'skills', 'skill', 'del'])('leaves mid-text /%s untouched even when a custom command has that name', async name => {
+    it.each(['new', 'skills', 'skill', 'del', 'copy', 'copy_md', 'export', 'export_md', 'exp', 'exp_md'])('leaves mid-text /%s untouched even when a custom command has that name', async name => {
         const value = `please /${name} later`;
         const userInput = { value };
         const runSessionSystemCommand = vi.fn();
@@ -314,5 +334,42 @@ return recycleActiveSession;`
         expect(await built.recycle({}, {})).toBe(true);
         expect(built.clearChatHistoryUI).toHaveBeenCalledOnce();
         expect(built.createNewSessionClicked).toHaveBeenCalledOnce();
+    });
+});
+
+describe('session transcript commands (#179)', () => {
+    it.each(['copy', 'copy_md', 'export', 'export_md'])('reports an empty session for /%s without side effects', async command => {
+        const built = loadSessionCommands({ streamRequestId: 'live-request' });
+        const createObjectURL = vi.spyOn(URL, 'createObjectURL');
+        const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+        try {
+            await built.api.runSessionSystemCommand(command, { value: `/${command}` });
+
+            expect(built.getSession).toHaveBeenCalledExactlyOnceWith('session-7', false, false);
+            expect(built.showMessage).toHaveBeenCalledExactlyOnceWith('The active session has no turns to share.', 'info');
+            expect(debug).toHaveBeenCalledWith(expect.stringContaining(`/${command}`));
+            expect(built.copyWithFeedback).not.toHaveBeenCalled();
+            expect(createObjectURL).not.toHaveBeenCalled();
+            expect(built.laiAbortRequest).not.toHaveBeenCalled();
+            expect(built.createNewSessionClicked).not.toHaveBeenCalled();
+        } finally {
+            debug.mockRestore();
+            createObjectURL.mockRestore();
+        }
+    });
+
+    it.each([
+        ['copy', 'User:\nPrompt', 'text'],
+        ['copy_md', '**User:**\nPrompt', 'markdown']
+    ])('passes /%s through the shared clipboard feedback path', async (command, transcript, format) => {
+        const built = loadSessionCommands({
+            getSession: vi.fn(async () => ({ messages: [{ role: 'user', content: 'Prompt' }] }))
+        });
+        const input = { value: `/${command}` };
+
+        await built.api.runSessionSystemCommand(command, input);
+
+        expect(input.value).toBe('');
+        expect(built.copyWithFeedback).toHaveBeenCalledExactlyOnceWith(transcript, { detail: 0 }, input, format);
     });
 });
