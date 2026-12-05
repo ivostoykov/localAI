@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import 'fake-indexeddb/auto';
 import fs from 'fs';
 import path from 'path';
@@ -9,18 +9,30 @@ const memoryCode = fs.readFileSync(
     path.join(__dirname, '../src/background-memory.js'),
     'utf-8'
 );
+const sessionsCode = fs.readFileSync(
+    path.join(__dirname, '../src/jslib/sessions.js'),
+    'utf-8'
+);
 
-const executeMemoryCode = new Function('indexedDB', 'manifest', memoryCode + '; return { BackgroundMemory, backgroundMemory, STORES };');
+// The background loads sessions.js into the same scope, and the console helpers read the
+// session catalogue through its getAllSessions.
+const executeMemoryCode = new Function(
+    'indexedDB', 'manifest', 'chrome', 'allSessionsStorageKey',
+    sessionsCode + '\n' + memoryCode + '; return { BackgroundMemory, backgroundMemory, STORES, dbHelpers: globalThis.dbHelpers, debugShowMemory: globalThis.debugShowMemory };'
+);
 
-let BackgroundMemory, backgroundMemory, STORES;
+let BackgroundMemory, backgroundMemory, STORES, dbHelpers, debugShowMemory;
 
 describe('background-memory.js', () => {
     beforeEach(async () => {
-        const exports = executeMemoryCode(global.indexedDB, global.manifest);
+        const exports = executeMemoryCode(global.indexedDB, global.manifest, global.chrome, 'aiSessions');
         BackgroundMemory = exports.BackgroundMemory;
         backgroundMemory = new exports.BackgroundMemory();
         STORES = exports.STORES;
+        dbHelpers = exports.dbHelpers;
+        debugShowMemory = exports.debugShowMemory;
 
+        await global.chrome.storage.local.clear();
         await backgroundMemory.init();
     });
 
@@ -462,6 +474,82 @@ describe('background-memory.js', () => {
             const result = backgroundMemory.truncateToTokens(shortText, 50);
 
             expect(result).toBe(shortText);
+        });
+    });
+
+    describe('console helpers', () => {
+        const catalogue = [
+            { id: 'older', title: 'Older chat', lastAccessedAt: 100 },
+            { id: 'newer', title: 'Newer chat', lastAccessedAt: 200 }
+        ];
+
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        it('getSessions returns the stored catalogue', async () => {
+            await global.chrome.storage.local.set({ aiSessions: catalogue });
+
+            expect(await dbHelpers.getSessions()).toEqual(catalogue);
+        });
+
+        it('getSessions returns an empty array when the catalogue is unset', async () => {
+            expect(await dbHelpers.getSessions()).toEqual([]);
+        });
+
+        it('dump combines the IndexedDB stores with the stored catalogue', async () => {
+            await backgroundMemory.storeTurn('newer', 1, 'Question', 'Answer');
+            await backgroundMemory.storeContext('newer', 'Page text', []);
+            await global.chrome.storage.local.set({ aiSessions: catalogue });
+
+            const dump = await dbHelpers.dump();
+
+            expect(Object.keys(dump)).toEqual(['conversations', 'context', 'embeddings', 'sessions']);
+            expect(dump.conversations).toHaveLength(1);
+            expect(dump.conversations[0].sessionId).toBe('newer');
+            expect(dump.context[0].sessionId).toBe('newer');
+            expect(dump.sessions).toEqual(catalogue);
+        });
+
+        it('debugShowMemory without an id dumps the most recently accessed stored session', async () => {
+            await backgroundMemory.storeTurn('latest', 1, 'Question', 'Answer');
+            await backgroundMemory.storeContext('latest', 'Page text', []);
+            await global.chrome.storage.local.set({
+                aiSessions: [...catalogue, { id: 'latest', title: 'Latest chat', lastAccessedAt: 300 }].reverse()
+            });
+
+            const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+            const table = vi.spyOn(console, 'table').mockImplementation(() => {});
+
+            await debugShowMemory();
+
+            expect(debug).toHaveBeenCalledWith('Session:', 'latest', '-', 'Latest chat');
+            expect(table).toHaveBeenCalledTimes(1);
+            expect(table.mock.calls[0][0]).toHaveLength(1);
+            expect(table.mock.calls[0][0][0].sessionId).toBe('latest');
+            expect(debug).toHaveBeenCalledWith('📄 Context:');
+        });
+
+        it('debugShowMemory with an explicit id does not need the catalogue', async () => {
+            await backgroundMemory.storeTurn('manual', 1, 'Question', 'Answer');
+
+            const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+            await debugShowMemory('manual');
+
+            expect(warn).not.toHaveBeenCalled();
+            expect(debug).toHaveBeenCalledWith('Session ID:', 'manual');
+            expect(debug).not.toHaveBeenCalledWith('Session:', expect.anything(), '-', expect.anything());
+        });
+
+        it('debugShowMemory warns and returns when the catalogue is empty', async () => {
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+            await expect(debugShowMemory()).resolves.toBeUndefined();
+
+            expect(warn).toHaveBeenCalledTimes(1);
+            expect(warn).toHaveBeenCalledWith(expect.stringContaining('no stored sessions'));
         });
     });
 });
