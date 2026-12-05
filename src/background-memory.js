@@ -1010,7 +1010,7 @@ globalThis.debugShowMemory = async function(sessionId) {
     } else {
         const sessions = await getAllSessions();
         if (!sessions.length) {
-            console.warn('debugShowMemory(sessionId?): no stored sessions; open a chat or pass a session id from the sidebar.');
+            console.warn('debugShowMemory(sessionId?): no stored sessions; open a chat first, or pass an id from await dbHelpers.getSessions().');
             return;
         }
         const latestSession = sessions.reduce((latest, session) =>
