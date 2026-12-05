@@ -643,3 +643,55 @@ describe('optional Skills ranking (#151)', () => {
         expect(traceIn(env).reason).toContain('64-question limit');
     });
 });
+
+it('stores only the names of attachments sent with a user turn', async () => {
+    const env = createEnv({ bodies: [finalReply] });
+    env.deps.getSessionForRequest.mockResolvedValue({
+        id: 'session-1',
+        messages: [{ role: 'user', content: 'Old prompt' }],
+        titleGenerated: true,
+        attachments: [
+            { filename: 'report.txt', content: 'File body' },
+            { filename: 'photo.png', type: 'image' },
+            { filename: 'Selected Text', type: 'snippet' },
+            { filename: 'Selected Element', type: 'snippet' },
+            { content: 'Unnamed attachment' }
+        ]
+    });
+    env.deps.processCommandArguments.mockImplementation(async (prompt, attachments) => {
+        attachments.push({ filename: 'Synthetic page context', content: 'Page body' });
+        return { pageContent: 'Page body', pageHash: 'page-hash' };
+    });
+    const saved = [];
+    env.deps.saveSession.mockImplementation(async session => {
+        saved.push(structuredClone(session));
+        return true;
+    });
+
+    expect((await env.run()).status).toBe('success');
+    expect(saved.at(-1).attachments).toBeUndefined();
+    expect(saved.at(-1).messages).toEqual([
+        { role: 'user', content: 'Old prompt' },
+        { role: 'user', content: 'Do it', attachmentNames: ['report.txt', 'photo.png', 'Selected Text', 'Selected Element'] },
+        finalReply.message
+    ]);
+    expect(env.sentBodies[0].messages.every(message => !Object.hasOwn(message, 'attachmentNames'))).toBe(true);
+});
+
+it.each(['Page Content', 'Page context: Private page'])('omits %s from stored attachment names', async filename => {
+    const env = createEnv({ bodies: [finalReply] });
+    env.deps.getSessionForRequest.mockResolvedValue({
+        id: 'session-1',
+        messages: [],
+        titleGenerated: true,
+        attachments: [
+            { filename, type: 'snippet', content: 'Private page' },
+            { filename: 'report.txt', type: 'file', content: 'File body' }
+        ]
+    });
+
+    expect((await env.run()).status).toBe('success');
+    expect(env.deps.saveSession.mock.lastCall[0].messages[0]).toEqual({
+        role: 'user', content: 'Do it', attachmentNames: ['report.txt']
+    });
+});

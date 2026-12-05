@@ -1152,37 +1152,38 @@ async function findElementHistoryIndex(el) {
     return index;
 }
 
-async function copyChatElementContent(e, type) {
-    const evt = e;
-    const button = e.target?.closest('.lai-chat-item-button');
-    const element = e.target?.closest(`.lai-${type}-input`)?.querySelector('.lai-input-text');
-    let textContent;
-    if (type === 'ai') {
-        const blocks = Array.from(element.querySelectorAll('.think-block'), block => ({
-            block, display: block.style.display, priority: block.style.getPropertyPriority('display')
-        }));
-        try {
-            blocks.forEach(({ block }) => { block.style.display = 'none'; });
-            textContent = element.innerText || '';
-        } finally {
-            blocks.forEach(({ block, display, priority }) => { block.style.setProperty('display', display, priority); });
-        }
-        if (!textContent.trim()) {
-            console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Nothing to copy: this response contains only reasoning.`);
-            showMessage('Nothing to copy: this response contains only reasoning.', 'warning');
-            return;
-        }
-    } else {
-        textContent = element.innerText || '';
-    }
-
+function readModelCardText(element) {
+    const blocks = Array.from(element.querySelectorAll('.think-block'), block => ({
+        block, display: block.style.display, priority: block.style.getPropertyPriority('display')
+    }));
     try {
-        await navigator.clipboard.writeText(textContent);
-        laiShowCopyHint(evt, button)
+        blocks.forEach(({ block }) => { block.style.display = 'none'; });
+        return element.innerText || '';
+    } finally {
+        blocks.forEach(({ block, display, priority }) => { block.style.setProperty('display', display, priority); });
+    }
+}
+
+async function copyWithFeedback(text, e, anchor, kind) {
+    try {
+        await navigator.clipboard.writeText(text);
+        laiShowCopyHint(e, anchor);
     } catch (err) {
-        console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Failed to copy text: ${err.message}`, err);
+        console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Failed to copy ${kind}: ${err.message}`, err);
         showMessage(`Copy failed: ${err.message}`, 'error');
     }
+}
+
+async function copyChatElementContent(e, type) {
+    const button = e.target?.closest('.lai-chat-item-button');
+    const element = e.target?.closest(`.lai-${type}-input`)?.querySelector('.lai-input-text');
+    const textContent = type === 'ai' ? readModelCardText(element) : element.innerText || '';
+    if (type === 'ai' && !textContent.trim()) {
+        console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Nothing to copy: this response contains only reasoning.`);
+        showMessage('Nothing to copy: this response contains only reasoning.', 'warning');
+        return;
+    }
+    await copyWithFeedback(textContent, e, button, 'text');
 }
 
 function setMarkdownSource(element, markdown = '') {
@@ -1228,20 +1229,14 @@ async function copyChatElementContentAsMarkdown(e, type) {
         return;
     }
 
-    markdown = markdown.replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, '').trim();
+    markdown = stripTranscriptReasoning(markdown).trim();
     if (!markdown) {
         console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Nothing to copy: this response contains only reasoning.`);
         showMessage('Nothing to copy: this response contains only reasoning.', 'warning');
         return;
     }
 
-    try {
-        await navigator.clipboard.writeText(markdown);
-        laiShowCopyHint(e, button);
-    } catch (err) {
-        console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Failed to copy markdown: ${err.message}`, err);
-        showMessage(`Copy failed: ${err.message}`, 'error');
-    }
+    await copyWithFeedback(markdown, e, button, 'markdown');
 }
 
 async function editUserInput(e, type) {
@@ -2270,11 +2265,11 @@ function getRegExpMatches(regex, userInput) {
 }
 
 function parseSessionSystemCommand(value) {
-    const match = (value ?? '').trim().match(/^\/(new|delete|del|skills|skill)(?:$|(\s))/i);
+    const match = (value ?? '').trim().match(/^\/(new|delete|del|skills|skill|copy|copy_md|export|export_md|exp|exp_md)(?:$|(\s))/i);
     if (!match) { return null; }
     const typedName = match[1];
     const name = typedName.toLowerCase();
-    const aliases = { del: 'delete', skill: 'skills' };
+    const aliases = { del: 'delete', skill: 'skills', exp: 'export', exp_md: 'export_md' };
     return { command: aliases[name] ?? name, typedName, hasArguments: Boolean(match[2]) };
 }
 
@@ -2292,6 +2287,57 @@ async function abortStreamingForSessionCommand() {
     }
 }
 
+async function renderModelTranscriptText(markdown) {
+    const container = document.createElement('div');
+    container.className = 'lai-ai-input';
+    container.style.cssText = 'position: absolute; left: -99999px; visibility: visible;';
+    container.setAttribute('aria-hidden', 'true');
+    const element = document.createElement('span');
+    element.className = 'lai-input-text';
+    container.appendChild(element);
+    document.body.appendChild(container);
+    try {
+        await parseAndRender(markdown, element, { streamReply: false });
+        return readModelCardText(element);
+    } finally {
+        container.remove();
+    }
+}
+
+async function runSessionTranscriptCommand(command, userInput) {
+    const format = command.endsWith('_md') ? 'markdown' : 'text';
+    try {
+        const sessionId = await getActiveSessionId();
+        const session = sessionId ? await getSession(sessionId, false, false) : null;
+        const transcript = await buildSessionTranscript(session, { format, modelMarkdownToText: renderModelTranscriptText });
+        if (!transcript) {
+            console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - /${command}: the active session has no turns to share.`);
+            showMessage('The active session has no turns to share.', 'info');
+            return;
+        }
+
+        if (command === 'copy' || command === 'copy_md') {
+            await copyWithFeedback(transcript, { detail: 0 }, userInput, format);
+            return;
+        }
+
+        const fileName = getSessionTranscriptFilename(session.title, format);
+        const blob = new Blob([transcript], { type: `text/${format === 'markdown' ? 'markdown' : 'plain'};charset=utf-8` });
+        const url = URL.createObjectURL(blob);
+        try {
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = fileName;
+            link.click();
+        } finally {
+            setTimeout(() => URL.revokeObjectURL(url), 0);
+        }
+    } catch (err) {
+        console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - /${command}: ${err.message}`, err);
+        showMessage(`Could not prepare the session transcript: ${err.message}`, 'error');
+    }
+}
+
 async function runSessionSystemCommand(command, userInput) {
     const shadowRoot = getShadowRoot();
     if (!shadowRoot) {
@@ -2303,6 +2349,10 @@ async function runSessionSystemCommand(command, userInput) {
     laiHideSuggestions();
     if (command === 'skills') {
         await openSkillsPanel(userInput);
+        return;
+    }
+    if (command === 'copy' || command === 'copy_md' || command === 'export' || command === 'export_md') {
+        await runSessionTranscriptCommand(command, userInput);
         return;
     }
     await abortStreamingForSessionCommand();
