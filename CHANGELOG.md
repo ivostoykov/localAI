@@ -7,6 +7,11 @@
 - A skill can carry a read-only extraction recipe: a fenced `lai-recipe` JSON block that lists page patterns and the fields to read. An invalid recipe is refused on save or import with the reason (#165).
 - The **▶** button on a skill row runs its recipe on the current page, only when the page matches. The panel shows a bounded preview with **Attach** and **Discard**; an attached result goes to the next prompt as labelled reference material and survives a background restart for ten minutes. Nothing else runs a recipe (#165).
 - The Skills guide in `docs/skills.md` has a Recipes section (#165).
+- New commands copy or download the active session: `/copy` and `/copy_md` copy it as plain text or Markdown, `/export` (`/exp`) and `/export_md` (`/exp_md`) save it as `<title>_YYYYMMDD.txt` or `.md`. The model's reasoning, page context and tool output are left out; attachments sent from now on are listed by name (#179).
+
+### Fixes
+
+- The background console helpers work again: `dbHelpers.getSessions()` and `dbHelpers.dump()` read the real session list, and `debugShowMemory()` without an id shows the most recently used session (#180).
 
 ## [1.33.0] - 2026-12-04
 
