@@ -27,9 +27,10 @@ async function buildSessionTranscript(session, { format, modelMarkdownToText }) 
         const label = role === 'user' ? 'User:' : 'Model:';
         const lines = [markdown ? `**${label}**` : label, text];
         if (role === 'user' && Array.isArray(message.attachmentNames)) {
+            const attachmentLabel = markdown ? '*Attachment:*' : 'Attachment:';
             for (const name of message.attachmentNames) {
                 if (typeof name === 'string' && name.trim()) {
-                    lines.push(name.replace(/[\r\n\u2028\u2029]+/g, ' '));
+                    lines.push(`${attachmentLabel} ${name.replace(/[\r\n\u2028\u2029]+/g, ' ')}`);
                 }
             }
         }

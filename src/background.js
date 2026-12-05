@@ -1268,7 +1268,8 @@ async function fetchDataAction(request, sender) {
         const turnNumber = Math.floor(userAssistantMessages.length / 2) + 1;
         let attachments = [...(activeSession?.attachments || [])];
         const attachmentNames = attachments.map(attachment => attachment?.filename)
-            .filter(name => typeof name === 'string' && name.trim());
+            .filter(name => typeof name === 'string' && name.trim()
+                && name !== 'Page Content' && !name.startsWith('Page context:'));
         const { pageContent, pageHash } = await processCommandArguments(userInput, attachments, tabId);
         const cleanedUserInput = replaceCommandPlaceholders(userInput);
         const systemInstructions = selectSystemInstructions(request.systemInstructions, laiOptions?.systemInstructions);

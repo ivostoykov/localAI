@@ -30,7 +30,7 @@ describe('session transcript', () => {
         const modelMarkdownToText = vi.fn();
         const text = await buildSessionTranscript(session, { format: 'markdown', modelMarkdownToText });
 
-        expect(text).toBe('**User:**\n  **My prompt**\nSecond line  \nnotes.txt\nphoto.png\n\n**Model:**\n## Answer\n\n**Result**\n\n**User:**\nOld prompt');
+        expect(text).toBe('**User:**\n  **My prompt**\nSecond line  \n*Attachment:* notes.txt\n*Attachment:* photo.png\n\n**Model:**\n## Answer\n\n**Result**\n\n**User:**\nOld prompt');
         expect(modelMarkdownToText).not.toHaveBeenCalled();
     });
 
@@ -38,7 +38,7 @@ describe('session transcript', () => {
         const modelMarkdownToText = vi.fn(async () => 'Answer\n\nResult');
         const text = await buildSessionTranscript(session, { format: 'text', modelMarkdownToText });
 
-        expect(text).toBe('User:\n  **My prompt**\nSecond line  \nnotes.txt\nphoto.png\n\nModel:\nAnswer\n\nResult\n\nUser:\nOld prompt');
+        expect(text).toBe('User:\n  **My prompt**\nSecond line  \nAttachment: notes.txt\nAttachment: photo.png\n\nModel:\nAnswer\n\nResult\n\nUser:\nOld prompt');
         expect(modelMarkdownToText).toHaveBeenCalledExactlyOnceWith('## Answer\n\n**Result**');
     });
 
@@ -50,7 +50,7 @@ describe('session transcript', () => {
 
     it('keeps filenames on separate lines', async () => {
         const input = { messages: [{ role: 'user', content: 'Prompt', attachmentNames: ['first\r\nline.txt', ''] }] };
-        expect(await buildSessionTranscript(input, { format: 'markdown' })).toBe('**User:**\nPrompt\nfirst line.txt');
+        expect(await buildSessionTranscript(input, { format: 'markdown' })).toBe('**User:**\nPrompt\n*Attachment:* first line.txt');
     });
 });
 
