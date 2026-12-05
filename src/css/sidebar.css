@@ -1179,3 +1179,69 @@ local-ai *,
 .skill-description {
     white-space: pre-wrap;
 }
+
+.skill-recipe-preview:not([hidden]) {
+    display: block;
+    margin-top: .5rem;
+    padding-top: .5rem;
+    border-top: 1px solid #aaa;
+}
+
+.skill-recipe-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: .25rem .5rem;
+}
+
+.skill-recipe-meta {
+    font-size: .75rem;
+    color: #555;
+    overflow-wrap: anywhere;
+}
+
+.skill-recipe-note {
+    margin: .35rem 0;
+    font-size: .8rem;
+    color: #7a3b00;
+}
+
+.skill-recipe-table-wrap {
+    max-height: 12rem;
+    overflow: auto;
+    margin: .35rem 0;
+}
+
+.skill-recipe-table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: .75rem;
+}
+
+.skill-recipe-table th,
+.skill-recipe-table td {
+    max-width: 12rem;
+    padding: .15rem .3rem;
+    border: 1px solid #bbb;
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+}
+
+.skill-recipe-table th {
+    position: sticky;
+    top: 0;
+    background: #ddd;
+}
+
+.skill-recipe-preview button {
+    padding: .15rem .4rem;
+    border: 1px solid #999;
+    border-radius: 2px;
+    background: #fff;
+    font-size: .8rem;
+}
+
+.skill-recipe-preview .skill-actions {
+    justify-content: flex-start;
+}

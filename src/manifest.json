@@ -2,7 +2,7 @@
     "manifest_version": 3,
     "name": "Local AI helper",
     "short_name": "localAI",
-    "version": "1.33.0",
+    "version": "1.34.0",
     "options_page": "options.html",
     "permissions": [
         "activeTab",
@@ -39,6 +39,7 @@
                 "jslib/host-guard.js",
                 "jslib/page-snapshot.js",
                 "jslib/sidebar-port.js",
+                "jslib/skill-recipe.js",
                 "content.js"
             ],
             "run_at": "document_start"

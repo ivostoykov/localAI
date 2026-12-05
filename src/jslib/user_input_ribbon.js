@@ -158,8 +158,151 @@ async function openSkillsPanel(opener) {
         let displayedBody;
         let displayedDescription;
         let renderedSkills;
+        let panelUrl = '';
+        let runningRecipe = false;
+        let runTargets = [];
+        let previewState;
+        let promptSentListener;
+
+        const preview = panel.querySelector('.skill-recipe-preview');
+        const previewTitle = preview.querySelector('.skill-recipe-title');
+        const previewMeta = preview.querySelector('.skill-recipe-meta');
+        const previewNote = preview.querySelector('.skill-recipe-note');
+        const previewTableWrap = preview.querySelector('.skill-recipe-table-wrap');
+        const previewHead = preview.querySelector('thead');
+        const previewBody = preview.querySelector('tbody');
+        const attachButton = preview.querySelector('.skill-recipe-attach');
+        const discardButton = preview.querySelector('.skill-recipe-discard');
+
+        async function loadPanelUrl() {
+            try {
+                const state = await sidebarChannel.request('getHostState');
+                panelUrl = typeof state?.url === 'string' ? state.url : '';
+            } catch {
+                panelUrl = '';
+            }
+        }
+
+        function renderRunState() {
+            for (const target of runTargets) {
+                target.button.disabled = runningRecipe || !target.enabled;
+                target.button.title = target.title;
+                target.button.setAttribute('aria-label', target.title);
+            }
+        }
+
+        function clearPreview() {
+            previewState = undefined;
+            preview.hidden = true;
+            previewNote.hidden = true;
+            previewTableWrap.hidden = true;
+            attachButton.hidden = false;
+            attachButton.disabled = false;
+            discardButton.hidden = false;
+        }
+
+        function stopPromptWatch() {
+            if (!promptSentListener) { return; }
+            document.removeEventListener('laiPromptSent', promptSentListener);
+            promptSentListener = undefined;
+        }
+
+        function watchNextPrompt() {
+            stopPromptWatch();
+            promptSentListener = () => {
+                promptSentListener = undefined;
+                if (previewState?.attached) { clearPreview(); }
+            };
+            document.addEventListener('laiPromptSent', promptSentListener, { once: true });
+        }
+
+        function discardPreview() {
+            const id = previewState?.id;
+            if (previewState?.attached) {
+                attachedRecipeResultId = null;
+                stopPromptWatch();
+            }
+            clearPreview();
+            if (id) {
+                void chrome.runtime.sendMessage({ action: 'discardRecipeResult', id }).catch(console.debug);
+            }
+        }
+
+        function showRecipeError(skillName, message) {
+            previewState = undefined;
+            previewTitle.textContent = `Recipe result from ${skillName}`;
+            previewMeta.textContent = '';
+            previewNote.textContent = message;
+            previewNote.hidden = false;
+            previewTableWrap.hidden = true;
+            attachButton.hidden = true;
+            discardButton.hidden = false;
+            preview.hidden = false;
+        }
+
+        function showRecipeResult(payload) {
+            previewState = { id: payload.id, attached: false };
+            previewTitle.textContent = `Recipe result from ${payload.skillName}`;
+            previewMeta.textContent = `${payload.rows.length} of ${payload.matched} items · ${payload.url}`;
+            const notes = [];
+            if (payload.truncatedItems) { notes.push(`Stopped at the item limit (${payload.limit?.items ?? skillRecipeLimits.defaultItems}).`); }
+            if (payload.truncatedChars) { notes.push(`Stopped at the character limit (${payload.limit?.chars ?? skillRecipeLimits.defaultChars}).`); }
+            if (payload.rows.length > 10) { notes.push('Showing the first 10 rows.'); }
+            previewNote.textContent = notes.join(' ');
+            previewNote.hidden = notes.length === 0;
+
+            const columns = Array.from(new Set(payload.rows.flatMap(row => Object.keys(row))));
+            previewHead.replaceChildren();
+            const headRow = document.createElement('tr');
+            for (const column of columns) {
+                const cell = document.createElement('th');
+                cell.scope = 'col';
+                cell.textContent = column;
+                headRow.appendChild(cell);
+            }
+            previewHead.appendChild(headRow);
+            previewBody.replaceChildren(...payload.rows.slice(0, 10).map(row => {
+                const tr = document.createElement('tr');
+                for (const column of columns) {
+                    const cell = document.createElement('td');
+                    cell.textContent = row[column] ?? '—';
+                    tr.appendChild(cell);
+                }
+                return tr;
+            }));
+            previewTableWrap.hidden = false;
+            attachButton.hidden = false;
+            attachButton.disabled = false;
+            discardButton.hidden = false;
+            preview.hidden = false;
+        }
+
+        async function runRecipe(skill) {
+            if (runningRecipe) { return; }
+            runningRecipe = true;
+            renderRunState();
+            discardPreview();
+            try {
+                const response = await chrome.runtime.sendMessage({
+                    action: 'runSkillRecipe',
+                    requestId: crypto.randomUUID(),
+                    skillName: skill.name
+                });
+                if (!response?.ok) {
+                    showRecipeError(skill.name, response?.error ?? 'The recipe could not run.');
+                    return;
+                }
+                showRecipeResult(response);
+            } catch (error) {
+                showRecipeError(skill.name, error?.message ?? 'The recipe could not run.');
+            } finally {
+                runningRecipe = false;
+                renderRunState();
+            }
+        }
 
         function openEditor(skill, button, draft = skill) {
+            discardPreview();
             editing = skill;
             editorOpener = button;
             name.value = draft?.name ?? '';
@@ -203,9 +346,12 @@ async function openSkillsPanel(opener) {
 
         async function refresh() {
             const skills = await library.list();
-            const snapshot = JSON.stringify(skills);
-            if (!panel.isConnected || snapshot === renderedSkills) { return; }
+            if (!panel.isConnected) { return; }
+            await loadPanelUrl();
+            const snapshot = JSON.stringify([skills, panelUrl]);
+            if (snapshot === renderedSkills) { return; }
             renderedSkills = snapshot;
+            runTargets = [];
             list.replaceChildren(...skills.map(skill => {
                 const row = entryTemplate.content.firstElementChild.cloneNode(true);
                 row.querySelector('.skill-name').textContent = skill.name;
@@ -214,6 +360,24 @@ async function openSkillsPanel(opener) {
                 const editButton = row.querySelector('.skill-edit');
                 const deleteButton = row.querySelector('.skill-delete');
                 const confirmButton = row.querySelector('.skill-confirm-delete');
+                const runButton = row.querySelector('.skill-run');
+                const parsed = typeof extractSkillRecipe === 'function' ? extractSkillRecipe(skill.body) : { recipe: null };
+                if (!parsed.recipe) {
+                    runButton.remove();
+                } else {
+                    const matches = typeof skillRecipeMatchesUrl === 'function'
+                        && skillRecipeMatchesUrl(parsed.recipe.match, panelUrl);
+                    const title = matches
+                        ? `Run ${skill.name} on this page`
+                        : (panelUrl ? `This page does not match ${skill.name}` : 'The page address is unavailable.');
+                    runTargets.push({ button: runButton, enabled: matches, title });
+                    runButton.addEventListener('click', async () => { await runRecipe(skill); });
+                    if (!matches) {
+                        runButton.disabled = true;
+                        runButton.title = title;
+                        runButton.setAttribute('aria-label', title);
+                    }
+                }
                 for (const [button, label] of [
                     [editButton, `View or edit ${skill.name}`],
                     [deleteButton, `Delete ${skill.name}`]
@@ -244,6 +408,7 @@ async function openSkillsPanel(opener) {
                 return row;
             }));
             panel.querySelector('.skill-empty').hidden = skills.length !== 0;
+            renderRunState();
         }
 
         function onSkillsChanged(changes, areaName) {
@@ -256,6 +421,7 @@ async function openSkillsPanel(opener) {
         }
 
         function closePanel() {
+            if (previewState && !previewState.attached) { discardPreview(); }
             chrome.storage.onChanged?.removeListener(onSkillsChanged);
             panel.remove();
             opener?.focus();
@@ -275,6 +441,7 @@ async function openSkillsPanel(opener) {
                 event.stopPropagation();
                 const confirmation = list.querySelector('.skill-confirmation:not([hidden])');
                 if (confirmation) { closeConfirmation(confirmation, true); }
+                else if (!preview.hidden) { discardPreview(); }
                 else if (form.hidden) { closePanel(); }
                 else { closeEditor(); }
             }
@@ -344,6 +511,28 @@ async function openSkillsPanel(opener) {
             if (saved) { closeEditor(); }
             else { name.focus(); }
         });
+        attachButton.addEventListener('click', async () => {
+            if (!previewState || previewState.attached) { return; }
+            attachButton.disabled = true;
+            try {
+                const response = await chrome.runtime.sendMessage({ action: 'attachRecipeResult', id: previewState.id });
+                if (!response?.ok) {
+                    attachButton.disabled = false;
+                    showMessage(response?.error ?? 'Could not attach the result.', 'error');
+                    return;
+                }
+                previewState.attached = true;
+                attachedRecipeResultId = previewState.id;
+                watchNextPrompt();
+                previewNote.textContent = 'Attached. It goes with your next prompt.';
+                previewNote.hidden = false;
+            } catch (error) {
+                attachButton.disabled = false;
+                showMessage(error?.message ?? 'Could not attach the result.', 'error');
+            }
+        });
+        discardButton.addEventListener('click', discardPreview);
+
         sidebar.appendChild(panel);
         chrome.storage.onChanged?.addListener(onSkillsChanged);
         await run(refresh);

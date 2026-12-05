@@ -101,6 +101,10 @@ function validateSkill(skill, skills = [], originalName) {
     if (!description) { return 'Enter a skill description.'; }
     if (description.length > 1024) { return 'Use no more than 1024 characters for the description.'; }
     if (typeof skill.body !== 'string' || !skill.body.trim()) { return 'Enter the skill instructions.'; }
+    if (typeof extractSkillRecipe === 'function') {
+        const parsed = extractSkillRecipe(skill.body);
+        if (parsed.error) { return parsed.error; }
+    }
     return null;
 }
 

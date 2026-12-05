@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Local AI helper",
-    "version": "1.33.0",
+    "version": "1.34.0",
   "options_page": "options.html",
   "permissions": [
     "activeTab",
@@ -24,7 +24,9 @@
       "background-memory.js",
       "jslib/sessions.js",
       "jslib/session-repository.js",
+      "jslib/skill-recipe.js",
       "jslib/skill-library.js",
+      "jslib/skill-recipe-run.js",
       "jslib/internal-tools.js",
       "jslib/search-engines.js",
       "jslib/web-search.js",
@@ -49,6 +51,7 @@
         "jslib/host-guard.js",
         "jslib/page-snapshot.js",
         "jslib/sidebar-port.js",
+        "jslib/skill-recipe.js",
         "content.js"
       ],
       "run_at": "document_start"

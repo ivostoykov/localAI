@@ -8,6 +8,7 @@ const pendingScrollArrowUpdates = new WeakMap();
 const ignoredForeignRequestIds = new Set();
 const selectedSkillNames = new Set();
 let composerSkills = [];
+let attachedRecipeResultId = null;
 const rateLinkFirefoxUrl = 'https://addons.mozilla.org/en-GB/firefox/addon/local-ai-helper/';
 const rateLinkChromiumUrl = 'https://chromewebstore.google.com/detail/local-ai-helper/mplpnjanhjddepeecpmjbglbiccdhnfp';
 const starLinkUrl = 'https://github.com/ivostoykov/localAI/';
@@ -763,6 +764,8 @@ async function onPromptTextAreaKeyDown(e) {
         } catch (e) {
             showMessage(`ERROR: ${e.message}`, e);
         } finally {
+            attachedRecipeResultId = null;
+            document.dispatchEvent(new CustomEvent('laiPromptSent'));
             clearAttachments();
         }
     }
@@ -1365,7 +1368,8 @@ async function queryAI(userInput, selectedSkills = []) {
         url: laiOptions.aiUrl,
         data: data,
         tools: toolFunctions,
-        selectedSkills
+        selectedSkills,
+        recipeResultId: attachedRecipeResultId || undefined
     };
 
     try {

@@ -1,5 +1,13 @@
 # Local AI - Changelog
 
+## [1.34.0] - 2026-12-05
+
+### Changes
+
+- A skill can carry a read-only extraction recipe: a fenced `lai-recipe` JSON block that lists page patterns and the fields to read. An invalid recipe is refused on save or import with the reason (#165).
+- The **▶** button on a skill row runs its recipe on the current page, only when the page matches. The panel shows a bounded preview with **Attach** and **Discard**; an attached result goes to the next prompt as labelled reference material and survives a background restart for ten minutes. Nothing else runs a recipe (#165).
+- The Skills guide in `docs/skills.md` has a Recipes section (#165).
+
 ## [1.33.0] - 2026-12-04
 
 ### Removed

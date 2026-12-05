@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mainSource = readFileSync('src/lai-main.js', 'utf8');
 const sidebarSource = readFileSync('src/sidebar.html', 'utf8');
 const ribbonSource = readFileSync('src/jslib/user_input_ribbon.js', 'utf8');
-const bindings = mainSource.match(/^(?:const selectedSkillNames|let composerSkills).*$/gm).join('\n');
+const bindings = mainSource.match(/^(?:const selectedSkillNames|let composerSkills|let attachedRecipeResultId).*$/gm).join('\n');
 const functions = [
     'loadComposerSkills', 'onComposerSkillsChanged', 'clearSelectedSkills', 'retainSelectedSkills',
     'laiGetActiveTrigger', 'laiInsertSuggestionSuffix', 'laiShowSuggestions', 'laiHideSuggestions',
