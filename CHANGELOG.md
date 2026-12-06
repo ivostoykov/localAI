@@ -1,5 +1,11 @@
 # Local AI - Changelog
 
+## [1.34.4] - 2026-12-06
+
+### Changes
+
+- When an action is blocked because something on the page covers the sidebar, the panel is brought back to the front and the message says to try again. The details go to the console: the page console lists the likely covering elements (top-layer elements, including those in other extensions' shadow roots in Chrome, and what sits under the panel), and the sidebar console logs the blocked action and the visibility state. The report runs at most once every two seconds (#187).
+
 ## [1.34.3] - 2026-12-06
 
 ### Fixes
