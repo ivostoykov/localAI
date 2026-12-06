@@ -54,6 +54,124 @@ function keepPanelOnTop(event) {
   showPanelInTopLayer(container);
 }
 
+const VISIBILITY_REPORT_MAX_ELEMENTS = 2000;
+const VISIBILITY_REPORT_TIME_BUDGET_MS = 100;
+const VISIBILITY_REPORT_MAX_MATCHES = 20;
+const VISIBILITY_TOP_LAYER_SELECTORS = [':popover-open', 'dialog:modal', ':fullscreen'];
+
+function isOurHostNode(node) {
+  const host = getRootElement();
+  if (!host || !node) { return false; }
+  let current = node;
+  for (let depth = 0; current && depth < 32; depth++) {
+    if (current === host) { return true; }
+    const root = current.getRootNode?.();
+    if (!root?.host) { return false; }
+    current = root.host;
+  }
+  return false;
+}
+
+function getComposedShadowRoot(element) {
+  if (!element) { return null; }
+  if (element.shadowRoot) { return element.shadowRoot; }
+  const openShadowRoot = chrome?.dom?.openOrClosedShadowRoot;
+  if (typeof openShadowRoot !== 'function') { return null; }
+  try { return openShadowRoot.call(chrome.dom, element); }
+  catch { return null; }
+}
+
+function describeVisibilityElement(element) {
+  if (!element) { return null; }
+  const tag = element.tagName?.toLowerCase() ?? 'unknown';
+  const id = element.id ? `#${element.id}` : '';
+  const classes = [...(element.classList ?? [])].slice(0, 3).map(name => `.${name}`).join('');
+  const style = (element.getAttribute?.('style') ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  const hosts = [];
+  let root = element.getRootNode?.();
+  for (let depth = 0; root?.host && depth < 4; depth++) {
+    const host = root.host;
+    hosts.push(`${host.tagName?.toLowerCase() ?? 'host'}${host.id ? `#${host.id}` : ''}`);
+    root = host.getRootNode?.();
+  }
+  const hostChain = hosts.length ? ` in ${hosts.join(' < ')}` : '';
+  return `${tag}${id}${classes}${style ? ` style="${style}"` : ''}${hostChain}`;
+}
+
+function collectTopLayerVisibilityCandidates() {
+  const found = [];
+  const roots = [document];
+  const seenRoots = new Set();
+  const startedAt = Date.now();
+  let scanned = 0;
+
+  while (roots.length && scanned < VISIBILITY_REPORT_MAX_ELEMENTS &&
+      Date.now() - startedAt < VISIBILITY_REPORT_TIME_BUDGET_MS) {
+    const root = roots.shift();
+    if (!root || seenRoots.has(root)) { continue; }
+    seenRoots.add(root);
+
+    const matches = new Set();
+    for (const selector of VISIBILITY_TOP_LAYER_SELECTORS) {
+      try { root.querySelectorAll(selector).forEach(element => matches.add(element)); }
+      catch { /* selector unsupported */ }
+    }
+    for (const element of matches) {
+      if (isOurHostNode(element)) { continue; }
+      found.push(describeVisibilityElement(element));
+      if (found.length >= VISIBILITY_REPORT_MAX_MATCHES) { return found; }
+    }
+
+    let elements = [];
+    try { elements = root.querySelectorAll('*'); }
+    catch { elements = []; }
+    for (const element of elements) {
+      if (++scanned >= VISIBILITY_REPORT_MAX_ELEMENTS ||
+          Date.now() - startedAt >= VISIBILITY_REPORT_TIME_BUDGET_MS) { break; }
+      const shadow = getComposedShadowRoot(element);
+      if (shadow && !seenRoots.has(shadow)) { roots.push(shadow); }
+    }
+  }
+
+  return found;
+}
+
+function collectCoveringVisibilityElements(panel) {
+  if (!panel?.getBoundingClientRect || typeof document.elementsFromPoint !== 'function') { return []; }
+  const rect = panel.getBoundingClientRect();
+  if (!(rect.width > 0) || !(rect.height > 0)) { return []; }
+  const inset = 4;
+  const points = [
+    [rect.left + inset, rect.top + inset],
+    [rect.right - inset, rect.top + inset],
+    [rect.left + inset, rect.bottom - inset],
+    [rect.right - inset, rect.bottom - inset],
+    [(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2]
+  ];
+  return points.map(([x, y]) => {
+    let elements = [];
+    try { elements = document.elementsFromPoint(x, y) ?? []; }
+    catch { elements = []; }
+    const covering = elements.find(element => !isOurHostNode(element));
+    return { x: Math.round(x), y: Math.round(y), element: describeVisibilityElement(covering) };
+  });
+}
+
+function reportSidebarVisibilityBlock(action) {
+  const panel = getSideBar();
+  const report = {
+    action: String(action ?? '').slice(0, 80) || 'unknown',
+    topLayer: collectTopLayerVisibilityCandidates(),
+    points: collectCoveringVisibilityElements(panel)
+  };
+  const found = report.topLayer.length > 0 || report.points.some(point => point.element);
+  console.warn(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Sidebar action blocked; possible covering elements:`, report);
+
+  const raised = Boolean(panel?.classList.contains('active')) && supportsPopover(panel);
+  if (raised) { showPanelInTopLayer(panel); }
+  return { raised, found, report };
+}
+
 chrome.runtime.onMessage.addListener(onRuntimeMessage);
 
 let startRetry = null;
@@ -1058,6 +1176,7 @@ chrome.runtime.onConnect.addListener(port => {
         return getHostState();
       case 'escape': return handleSidebarEscape(false);
       case 'readPage': return handleContentExtractorCall({ functionName: payload.kind, argument: payload.argument });
+      case 'reportVisibilityBlock': return reportSidebarVisibilityBlock(payload?.action);
       default: throw new Error('Unknown page operation.');
     }
   }, () => {

@@ -35,11 +35,54 @@ function createSidebarVisibilityController({
     showMessage = () => { },
     createGate = createVisibilityGate,
     IntersectionObserverImpl = globalThis.IntersectionObserver,
-    waitForTransition = waitForOpenTransition
+    waitForTransition = waitForOpenTransition,
+    requestReport = async () => null,
+    now = () => Date.now(),
+    throttleMs = 2000,
+    warn = (...args) => console.warn(...args)
 } = {}) {
     let gate = null;
     let enabling = null;
     let generation = 0;
+    let lastBlockAt = null;
+    let lastBlockResult = null;
+
+    function blockedMessage(result) {
+        if (result?.raised) {
+            return 'Something on the page covers the sidebar. It has been brought to the front; try again. Details are in the console.';
+        }
+        return 'Something on the page covers the sidebar. Details are in the console.';
+    }
+
+    function reportBlock(action) {
+        const at = now();
+        if (lastBlockAt !== null && at - lastBlockAt < throttleMs) {
+            showMessage(blockedMessage(lastBlockResult), 'warning');
+            return;
+        }
+        lastBlockAt = at;
+
+        const prefix = `>>> ${manifest?.name ?? ''} - [${getLineNumber()}] -`;
+        const entry = gate?.getLastEntry?.() ?? null;
+        warn(`${prefix} Sidebar action blocked: ${action}`, {
+            action,
+            lastEntry: entry,
+            visibilityState: globalThis.document?.visibilityState,
+            hasFocus: typeof globalThis.document?.hasFocus === 'function' ? globalThis.document.hasFocus() : false
+        });
+
+        Promise.resolve()
+            .then(() => requestReport({ action }))
+            .then(result => {
+                lastBlockResult = result;
+                if (result?.report) { warn(`${prefix} Possible covering elements:`, result.report); }
+                showMessage(blockedMessage(result), 'warning');
+            })
+            .catch(error => {
+                warn(`${prefix} Could not collect the covering-element report.`, error);
+                showMessage(blockedMessage(null), 'warning');
+            });
+    }
 
     async function enable() {
         if (gate) { return gate; }
@@ -67,13 +110,13 @@ function createSidebarVisibilityController({
         enabling = null;
     }
 
-    function guard(action) {
+    function guard(action, label = 'action') {
         if (!gate) {
             action();
             return true;
         }
         return guardAction(gate, action, () => {
-            showMessage('The sidebar is not fully visible. Bring it into view and try again.', 'warning');
+            reportBlock(label);
         });
     }
 

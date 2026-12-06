@@ -99,6 +99,35 @@ describe('sidebar port', () => {
 });
 
 describe('sidebar frame', () => {
+    it('asks the content script for a covering-element report', async () => {
+        let captured;
+        const request = vi.fn(async () => ({ raised: true }));
+        const chrome = { runtime: { sendMessage: vi.fn(async () => ({ ok: true, tabId: 7 })) } };
+        const startCode = frameCode.slice(frameCode.indexOf('async function startSidebarFrame'), frameCode.indexOf('startSidebarFrame().catch'));
+        const start = new Function(
+            'chrome', 'createSidebarDraftController', 'createSidebarVisibilityController',
+            'createSidebarReconnector', 'connectAndSynchronise', 'installSidebarListeners', 'request',
+            'showSidebarConnectionFailure',
+            `let sidebarTabId, sidebarDraft, sidebarVisibility, sidebarReconnector, sidebarChannel = { request };
+            ${startCode}
+            return startSidebarFrame;`
+        )(
+            chrome,
+            () => ({}),
+            options => { captured = options; return {}; },
+            () => ({}),
+            async () => { },
+            () => { },
+            request,
+            () => { }
+        );
+
+        await start();
+        await captured.requestReport({ action: 'send' });
+
+        expect(request).toHaveBeenCalledExactlyOnceWith('reportVisibilityBlock', { action: 'send' });
+    });
+
     it('does not connect or load commands when registration confirmation fails', async () => {
         const connect = vi.fn();
         const getAiUserCommands = vi.fn();

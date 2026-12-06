@@ -49,7 +49,7 @@ The panel runs inside an extension frame that keeps chat history and prompt keys
 
 If a page removes or hides the panel, Local AI tries to recreate it and restores your unsent prompt. Repeated removals delay retries. A `!` on the toolbar icon means automatic retries have stopped. Click the toolbar icon to reopen the panel.
 
-In Chrome, Enter and Delete All are blocked while the panel is covered. Firefox lacks the visibility detection needed for that check.
+In Chrome, Enter, the microphone and Delete All are blocked while something covers the panel. The warning brings the panel back to the front and logs the likely covering elements in the browser console; try the action again. Firefox lacks the visibility detection needed for that check.
 
 <img src="media/UI.gif" height="600" />
 
