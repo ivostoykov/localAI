@@ -1,5 +1,11 @@
 # Local AI - Changelog
 
+## [1.34.2] - 2026-12-06
+
+### Changes
+
+- New command `/options` (also `/option` and `/opt`) opens the Options page. Like the other session commands, it runs only when it is the whole prompt (#189).
+
 ## [1.34.1] - 2026-12-06
 
 ### Fixes
