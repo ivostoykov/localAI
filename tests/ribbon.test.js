@@ -12,7 +12,7 @@ const ribbonCode = fs.readFileSync(
 
 const closeAllDropDownRibbonMenusCode = ribbonCode.match(/async function closeAllDropDownRibbonMenus\([\s\S]*?\n}\n/)[0];
 const sessionUtilsCode = fs.readFileSync(path.join(__dirname, '../src/jslib/utils.js'), 'utf-8');
-const sessionVisibilityCode = ['isSessionContextMessage', 'isVisibleSessionMessage', 'getVisibleSessionMessages']
+const sessionVisibilityCode = ['isSessionContextMessage', 'isVisibleSessionMessage', 'getVisibleSessionMessages', 'getSessionTurnNumber']
     .map(name => sessionUtilsCode.match(new RegExp(`function ${name}\\([\\s\\S]*?\\n}\\n`))[0]).join('\n');
 const closeRibbonMenuElementCode = ribbonCode.match(/function closeRibbonMenuElement\([\s\S]*?\n}\n/)[0];
 const closeModelListMenuCode = ribbonCode.match(/function closeModelListMenu\([\s\S]*?\n}\n/)[0];

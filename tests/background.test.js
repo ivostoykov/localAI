@@ -14,7 +14,7 @@ const utilsCode = fs.readFileSync(
     path.join(__dirname, '../src/jslib/utils.js'),
     'utf-8'
 );
-const sessionVisibilityCode = ['isSessionContextMessage', 'isVisibleSessionMessage', 'getVisibleSessionMessages']
+const sessionVisibilityCode = ['isSessionContextMessage', 'isVisibleSessionMessage', 'getVisibleSessionMessages', 'getSessionTurnNumber']
     .map(name => utilsCode.match(new RegExp(`function ${name}\\([\\s\\S]*?\\n}\\n`))[0]).join('\n');
 
 // Extract only the pure functions we want to test

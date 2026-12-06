@@ -285,6 +285,11 @@ function getVisibleSessionMessages(messages = []) {
     return Array.isArray(messages) ? messages.filter(isVisibleSessionMessage) : [];
 }
 
+function getSessionTurnNumber(messages = []) {
+    const userAssistantMessages = messages.filter(message => message.role === 'user' || message.role === 'assistant');
+    return Math.floor(userAssistantMessages.length / 2) + 1;
+}
+
 function isMessagePersistable(message = {}) {
     const hasContent = typeof message?.content === 'string' && message.content.trim().length > 0;
     const hasToolCalls = Array.isArray(message?.tool_calls) && message.tool_calls.length > 0;

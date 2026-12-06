@@ -913,6 +913,7 @@ async function addInputCardToUIChatHistory(inputText, type, index = -1) {
     });
 
     if (type === 'ai') {
+        if (index < 0) { lastChatElement.dataset.laiTransient = ''; }
         shadowRoot.querySelector('#laiPreviousAiInput')?.removeAttribute('id');
         shadowRoot.querySelectorAll("#laiActiveAiInput")?.forEach(el => {
             el?.removeAttribute("id");
@@ -1142,9 +1143,8 @@ function laiShowCopyHint(e, anchor = e.target?.closest('.lai-chat-item-button'))
 async function findElementHistoryIndex(el) {
     const shadowRoot = getShadowRoot();
     const chatList = shadowRoot?.querySelector('#laiChatMessageList');
-    const allInputText = Array.from(chatList?.querySelectorAll('.lai-input-text')) || [];
-    const index = Array.from(allInputText).indexOf(el);
-    return index;
+    const cards = Array.from(chatList?.querySelectorAll(':scope > .lai-chat-history:not([data-lai-transient])') ?? []);
+    return cards.findIndex(card => card.querySelector('.lai-input-text') === el);
 }
 
 function readModelCardText(element) {
@@ -1245,12 +1245,19 @@ async function editUserInput(e, type) {
         return;
     }
 
+    if (activeStreamRequestId) {
+        const message = 'Wait for the reply to finish before editing a prompt.';
+        console.warn(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ${message}`);
+        showMessage(message, 'warning');
+        return;
+    }
+
     const currentSession = await getSession(null, false, false);
     const messages = currentSession?.messages ?? [];
     const textContent = getUserPromptSource(element);
     const prompt = getVisibleSessionMessages(messages)[idx];
     const pos = messages.indexOf(prompt);
-    if (prompt?.role !== 'user' || prompt.content !== textContent || activeStreamRequestId) {
+    if (prompt?.role !== 'user' || prompt.content !== textContent) {
         const message = 'Could not edit this prompt in the saved session.';
         console.warn(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ${message}`);
         showMessage(message, 'warning');
@@ -1263,9 +1270,7 @@ async function editUserInput(e, type) {
     try {
         const remaining = messages.slice(0, cut);
         if (getVisibleSessionMessages(remaining).length > 0) {
-            // Use the same turn numbering as the send which stored this prompt.
-            const precedingMessages = getVisibleSessionMessages(remaining);
-            const turnNumber = Math.floor(precedingMessages.length / 2) + 1;
+            const turnNumber = getSessionTurnNumber(remaining);
             const response = await chrome.runtime.sendMessage({
                 action: 'truncateSessionMemory',
                 sessionId: currentSession.id,
@@ -1290,8 +1295,9 @@ async function editUserInput(e, type) {
     const userInputField = container.parentElement.querySelector('#laiUserInput');
     clearSelectedSkills();
     userInputField.value = textContent;
+    const card = element.closest('.lai-chat-history');
     const children = Array.from(container.querySelectorAll('.lai-chat-history'));
-    children.slice(idx).forEach(child => child.remove());
+    children.slice(children.indexOf(card)).forEach(child => child.remove());
     userInputField.focus();
 }
 
@@ -1589,6 +1595,12 @@ async function finaliseStreamRecipient(recipient, response = {}) {
     // A valid thinking-only final response is deliberately not rendered; only a missing,
     // malformed or aborted final falls back to the content streamed so far.
     const finalResponse = parseFinalStreamResponse(response);
+    const card = recipient.closest('.lai-chat-history[data-lai-transient]');
+    if (card && response.action !== 'streamAbort' && finalResponse &&
+        isVisibleSessionMessage({ ...finalResponse.message, role: 'assistant' })) {
+        delete card.dataset.laiTransient;
+    }
+
     let finalContent = '';
     let markdownSource = '';
     if (finalResponse) {

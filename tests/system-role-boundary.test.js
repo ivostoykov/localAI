@@ -6,11 +6,14 @@ import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const backgroundCode = fs.readFileSync(path.join(__dirname, '../src/background.js'), 'utf-8');
+const sessionTurnNumberCode = fs.readFileSync(path.join(__dirname, '../src/jslib/utils.js'), 'utf-8')
+    .match(/function getSessionTurnNumber\([\s\S]*?\n}\n/)[0];
 const memoryCode = fs.readFileSync(path.join(__dirname, '../src/background-memory.js'), 'utf-8');
 const laiMainCode = fs.readFileSync(path.join(__dirname, '../src/lai-main.js'), 'utf-8');
 
 const extract = name => backgroundCode.match(new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n}\\n`))[0];
 const fetchCode = [
+    sessionTurnNumberCode,
     backgroundCode.match(/const MAX_REJECTED_TOOL_ROUNDS = \d+;/)[0],
     ...['getOfferedToolNames', 'getToolCallRejection', 'getRejectedToolCallMessage',
         'selectSystemInstructions', 'enforceSystemRoleBoundary', 'normaliseModelReplyMessage', 'fetchDataAction',

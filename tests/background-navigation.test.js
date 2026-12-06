@@ -10,6 +10,8 @@ const backgroundCode = fs.readFileSync(
 );
 
 const fetchDataActionCode = backgroundCode.match(/async function fetchDataAction\([\s\S]*?\n}\n/)[0];
+const sessionTurnNumberCode = fs.readFileSync(path.join(__dirname, '../src/jslib/utils.js'), 'utf-8')
+    .match(/function getSessionTurnNumber\([\s\S]*?\n}\n/)[0];
 const memorySource = fs.readFileSync(path.join(__dirname, '../src/background-memory.js'), 'utf-8');
 const roleBoundaryCode = [
     memorySource.match(/const REFERENCE_MATERIAL_NOTICE = .*;\n/)[0],
@@ -27,7 +29,7 @@ const requestHelpersCode = [backgroundCode.match(/const MAX_REJECTED_TOOL_ROUNDS
     .join('\n');
 
 // The background script relies on globals; `with` scopes the stubs for the extracted code only.
-const loadFetchDataAction = new Function('deps', `with (deps) { ${requestHelpersCode}\n${roleBoundaryCode}\n${fetchDataActionCode}; return fetchDataAction; }`);
+const loadFetchDataAction = new Function('deps', `with (deps) { ${sessionTurnNumberCode}\n${requestHelpersCode}\n${roleBoundaryCode}\n${fetchDataActionCode}; return fetchDataAction; }`);
 const registerOnRemoved = new Function('deps', `with (deps) { ${onRemovedListenerCode} }`);
 
 const toolCall = (url) => ({ function: { name: 'browse_url', arguments: { url } } });

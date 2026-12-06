@@ -19,7 +19,7 @@ const utilsCode = fs.readFileSync(
     path.join(__dirname, '../src/jslib/utils.js'),
     'utf-8'
 );
-const sessionVisibilityCode = ['isSessionContextMessage', 'isVisibleSessionMessage', 'getVisibleSessionMessages']
+const sessionVisibilityCode = ['isSessionContextMessage', 'isVisibleSessionMessage', 'getVisibleSessionMessages', 'getSessionTurnNumber']
     .map(name => utilsCode.match(new RegExp(`function ${name}\\([\\s\\S]*?\\n}\\n`))[0]).join('\n');
 
 const ribbonCode = fs.readFileSync(
@@ -60,7 +60,7 @@ const laiMainExports = '; return { laiExtractDataFromResponse, composeStreamingP
 const frameCode = fs.readFileSync('src/sidebar-frame.js', 'utf8');
 const viewCode = frameCode.slice(frameCode.indexOf('async function applySidebarState'), frameCode.indexOf('function showSidebarConnectionFailure'));
 const executeLaiMainCode = new Function('document', 'window', 'manifest', 'chrome', 'getLineNumber', 'isMessagePersistable',
-    tabStateCode + '\nlet userScrolled = false;\nconst stopSidebarSpeech = () => {};\n' + isMessagePersistableCode + '\nconst checkExtensionState = () => true;\n' + contentCleanerCode + '\n' + fs.readFileSync('src/jslib/session-transcript.js', 'utf8') + '\n' + laiMainCode + '\nlet sidebarVisibility; let sidebarDraft;\n' + viewCode + laiMainExports
+    tabStateCode + '\nlet userScrolled = false;\nconst stopSidebarSpeech = () => {};\n' + sessionVisibilityCode + '\n' + isMessagePersistableCode + '\nconst checkExtensionState = () => true;\n' + contentCleanerCode + '\n' + fs.readFileSync('src/jslib/session-transcript.js', 'utf8') + '\n' + laiMainCode + '\nlet sidebarVisibility; let sidebarDraft;\n' + viewCode + laiMainExports
 );
 
 let laiExtractDataFromResponse, composeStreamingPreviewText, appendStreamChunkToRecipient, resetStreamTracking, clearStreamingRecipient, finaliseStreamRecipient, messageProcessor, setActiveStreamRequestId, getActiveStreamRequestId, isMessagePersistable;
@@ -2416,7 +2416,10 @@ describe('user prompt Markdown rendering (#41)', () => {
         const answer = document.createElement('div');
         answer.className = 'lai-chat-history';
         answer.innerHTML = '<div class="lai-input-text">First answer</div>';
-        document.getElementById('laiChatMessageList').append(answer);
+        const transient = answer.cloneNode(true);
+        transient.dataset.laiTransient = '';
+        transient.querySelector('.lai-input-text').textContent = 'Aborted reply preview';
+        document.getElementById('laiChatMessageList').append(transient, answer);
         await renderUserPromptCard('Second prompt');
         const editButton = userCard().querySelector('[data-type="edit"]');
         await renderUserPromptCard('Third prompt');
@@ -2428,7 +2431,8 @@ describe('user prompt Markdown rendering (#41)', () => {
         if (hidden) {
             remaining.splice(1, 0,
                 { role: 'assistant', content: 'Calling a tool', tool_calls: [{}] },
-                { role: 'tool', content: 'Tool result' }
+                { role: 'tool', content: 'Tool result' },
+                { role: 'assistant', content: '' }
             );
         }
         const references = hidden ? [
@@ -2450,11 +2454,23 @@ describe('user prompt Markdown rendering (#41)', () => {
 
         expect(global.setActiveSession).toHaveBeenCalledWith({ id: 'session-41', messages: remaining });
         expect(sendMessage).toHaveBeenCalledWith({
-            action: 'truncateSessionMemory', sessionId: 'session-41', turnNumber: 2
+            action: 'truncateSessionMemory', sessionId: 'session-41', turnNumber: hidden ? 3 : 2
         });
         expect(sendMessage).toHaveBeenLastCalledWith({ action: 'updateTabState', sessionId: 'session-41' });
-        expect(document.querySelectorAll('.lai-chat-history')).toHaveLength(2);
+        expect(document.querySelectorAll('.lai-chat-history')).toHaveLength(3);
+        expect(transient.isConnected).toBe(true);
         expect(document.getElementById('laiUserInput').value).toBe('Second prompt');
+    });
+
+    it('asks the user to wait before editing during a reply', async () => {
+        await submit('Pending prompt');
+
+        await editUserInput({ target: userCard().querySelector('[data-type="edit"]') }, 'user');
+
+        expect(global.getSession).not.toHaveBeenCalled();
+        expect(global.showMessage).toHaveBeenCalledWith(
+            'Wait for the reply to finish before editing a prompt.', 'warning'
+        );
     });
 
     it('leaves storage and the panel alone when the prompt card cannot be found', async () => {

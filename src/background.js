@@ -1273,8 +1273,8 @@ async function fetchDataAction(request, sender) {
         };
         await streamRequestState?.checkpoint(streamState, true);
         liveStreamStates.set(requestId, streamState);
-        const userAssistantMessages = (activeSession?.messages || []).filter(m => m.role === 'user' || m.role === 'assistant');
-        const turnNumber = Math.floor(userAssistantMessages.length / 2) + 1;
+        const previousSessionMessages = activeSession?.messages;
+        const turnNumber = getSessionTurnNumber(previousSessionMessages);
         let attachments = [...(activeSession?.attachments || [])];
         const attachmentNames = attachments.map(attachment => attachment?.filename)
             .filter(name => typeof name === 'string' && name.trim()
@@ -1368,6 +1368,7 @@ async function fetchDataAction(request, sender) {
         const rankingStarted = performance.now();
         try {
             if (canUseTools && skills.length > 0) {
+                const userAssistantMessages = (previousSessionMessages || []).filter(m => m.role === 'user' || m.role === 'assistant');
                 ranking = await rankSkills(skills, cleanedUserInput, userAssistantMessages, controller.signal, {
                     enabled: laiOptions.decisionModelEnabled === true,
                     selectedNames
