@@ -1090,10 +1090,7 @@ async function restoreHistorySessionClicked(e = null, sessionIdx = null, { silen
 }
 
 function isRenderableSessionMessage(msg) {
-    if (!msg || (msg.role !== 'user' && msg.role !== 'assistant')) { return false; }
-    if (!msg.content || msg.content.trim() === '') { return false; }
-    if (msg?.tool_calls) { return false; }
-    return true;
+    return isVisibleSessionMessage(msg);
 }
 
 async function renderSessionHistoryMessage(msg, index = -1) {

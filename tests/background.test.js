@@ -14,6 +14,8 @@ const utilsCode = fs.readFileSync(
     path.join(__dirname, '../src/jslib/utils.js'),
     'utf-8'
 );
+const sessionVisibilityCode = ['isSessionContextMessage', 'isVisibleSessionMessage', 'getVisibleSessionMessages', 'getSessionTurnNumber']
+    .map(name => utilsCode.match(new RegExp(`function ${name}\\([\\s\\S]*?\\n}\\n`))[0]).join('\n');
 
 // Extract only the pure functions we want to test
 const processTextChunkCode = backgroundCode.match(/function processTextChunk\([\s\S]*?\n}\n/)[0];
@@ -33,7 +35,7 @@ const getAutomaticContextWindowCode = backgroundCode.match(/async function getAu
 const applyAutomaticModelOptionsCode = backgroundCode.match(/async function applyAutomaticModelOptions\([\s\S]*?\n}\n/)[0];
 const handleResponseCode = backgroundCode.match(/async function handleResponse\([\s\S]*?\n}\n/)[0];
 const handleStreamEndCode = backgroundCode.match(/async function handleStreamEnd\([\s\S]*?\n}\n/)[0];
-const getVisibleSessionMessagesCode = backgroundCode.match(/function getVisibleSessionMessages\([\s\S]*?\n}\n/)[0];
+
 const generateAndUpdateSessionTitleCode = backgroundCode.match(/async function generateAndUpdateSessionTitle\([\s\S]*?\n}\n/)[0];
 const normaliseGeneratedTitleCode = backgroundCode.match(/function normaliseGeneratedTitle\([\s\S]*?\n}\n/)[0];
 const stripReasoningFromContentCode = backgroundCode.match(/function stripReasoningFromContent\([\s\S]*?\n}\n/)[0];
@@ -72,7 +74,7 @@ ${getAutomaticContextWindowCode}
 ${applyAutomaticModelOptionsCode}
 ${handleResponseCode}
 ${handleStreamEndCode}
-${getVisibleSessionMessagesCode}
+${sessionVisibilityCode}
 ${generateAndUpdateSessionTitleCode}
 ${normaliseGeneratedTitleCode}
 ${stripReasoningFromContentCode}
@@ -1191,7 +1193,7 @@ describe('prompt last-page data (#63)', () => {
         };
         const sessions = new Function('deps', `with (deps) { ${sessionsCode}; return { saveSession }; }`)(deps);
         deps.saveSession = vi.fn(sessions.saveSession);
-        const run = new Function('deps', `with (deps) { ${toolGateCode}\n${roleBoundaryCode}\n${getVisibleSessionMessagesCode}\n${fetchDataActionCode}; return fetchDataAction; }`)(deps);
+        const run = new Function('deps', `with (deps) { ${toolGateCode}\n${roleBoundaryCode}\n${sessionVisibilityCode}\n${fetchDataActionCode}; return fetchDataAction; }`)(deps);
         const prompt = (tab, extra = {}) => run({
             action: 'fetchData', sessionId: 'shared', url: 'http://localhost/api/chat',
             data: { userInput: 'Prompt' }, ...extra

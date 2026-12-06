@@ -19,6 +19,8 @@ const utilsCode = fs.readFileSync(
     path.join(__dirname, '../src/jslib/utils.js'),
     'utf-8'
 );
+const sessionVisibilityCode = ['isSessionContextMessage', 'isVisibleSessionMessage', 'getVisibleSessionMessages', 'getSessionTurnNumber']
+    .map(name => utilsCode.match(new RegExp(`function ${name}\\([\\s\\S]*?\\n}\\n`))[0]).join('\n');
 
 const ribbonCode = fs.readFileSync(
     path.join(__dirname, '../src/jslib/ribbon.js'),
@@ -58,7 +60,7 @@ const laiMainExports = '; return { laiExtractDataFromResponse, composeStreamingP
 const frameCode = fs.readFileSync('src/sidebar-frame.js', 'utf8');
 const viewCode = frameCode.slice(frameCode.indexOf('async function applySidebarState'), frameCode.indexOf('function showSidebarConnectionFailure'));
 const executeLaiMainCode = new Function('document', 'window', 'manifest', 'chrome', 'getLineNumber', 'isMessagePersistable',
-    tabStateCode + '\nlet userScrolled = false;\nconst stopSidebarSpeech = () => {};\n' + isMessagePersistableCode + '\nconst checkExtensionState = () => true;\n' + contentCleanerCode + '\n' + fs.readFileSync('src/jslib/session-transcript.js', 'utf8') + '\n' + laiMainCode + '\nlet sidebarVisibility; let sidebarDraft;\n' + viewCode + laiMainExports
+    tabStateCode + '\nlet userScrolled = false;\nconst stopSidebarSpeech = () => {};\n' + sessionVisibilityCode + '\n' + isMessagePersistableCode + '\nconst checkExtensionState = () => true;\n' + contentCleanerCode + '\n' + fs.readFileSync('src/jslib/session-transcript.js', 'utf8') + '\n' + laiMainCode + '\nlet sidebarVisibility; let sidebarDraft;\n' + viewCode + laiMainExports
 );
 
 let laiExtractDataFromResponse, composeStreamingPreviewText, appendStreamChunkToRecipient, resetStreamTracking, clearStreamingRecipient, finaliseStreamRecipient, messageProcessor, setActiveStreamRequestId, getActiveStreamRequestId, isMessagePersistable;
@@ -1799,7 +1801,7 @@ describe('sidebar session catch-up on focus (#61)', () => {
 
     const executeCatchUp = new Function('document', 'window', 'manifest', 'chrome', 'getLineNumber', 'isMessagePersistable',
         tabStateCode + '\nlet userScrolled = false;\nconst stopSidebarSpeech = () => {};\n' + isMessagePersistableCode + '\nconst checkExtensionState = () => true;\n' +
-        isRenderableSessionMessageCode + '\n' + renderSessionHistoryMessageCode + '\n' + renderSessionHistoryMessagesCode + '\n' +
+        sessionVisibilityCode + '\n' + isRenderableSessionMessageCode + '\n' + renderSessionHistoryMessageCode + '\n' + renderSessionHistoryMessagesCode + '\n' +
         laiMainCode + '\nlet sidebarVisibility, sidebarDraft;\n' + viewCode + '; return { applySidebarState, getUserScrolled: () => userScrolled, restoreTabSessionFromBackground, setUserScrolled: value => userScrolled = value, catchUpActiveSessionFromStorage, renderSessionHistoryMessages, renderUserPromptCard, addInputCardToUIChatHistory, setMarkdownSource, getMarkdownSource, findElementHistoryIndex, setActiveStreamRequestId: value => activeStreamRequestId = value, getActiveStreamRequestId: () => activeStreamRequestId };'
     );
 
@@ -2265,11 +2267,11 @@ describe('user prompt Markdown rendering (#41)', () => {
     )(global.document, global.window.DocumentFragment, global.window.CustomEvent, global.window.Node, global.navigator);
 
     const executeUserPromptCode = new Function('document', 'window', 'manifest', 'chrome', 'getLineNumber', 'isMessagePersistable',
-        tabStateCode + '\n' + isMessagePersistableCode + '\nconst checkExtensionState = () => true;\nlet aiUserCommands = [];\n' + laiMainCode +
-        '; return { renderUserPromptCard, getUserPromptSource, onPromptTextAreaKeyDown, editUserInput };'
+        tabStateCode + '\n' + sessionVisibilityCode + '\n' + isMessagePersistableCode + '\nconst checkExtensionState = () => true;\nlet aiUserCommands = [];\n' + laiMainCode +
+        '; return { renderUserPromptCard, getUserPromptSource, onPromptTextAreaKeyDown, editUserInput, finishRequest: () => { activeStreamRequestId = null; } };'
     );
 
-    let renderUserPromptCard, getUserPromptSource, onPromptTextAreaKeyDown, editUserInput;
+    let renderUserPromptCard, getUserPromptSource, onPromptTextAreaKeyDown, editUserInput, finishRequest;
     let sendMessage;
     let writeText;
 
@@ -2300,8 +2302,9 @@ describe('user prompt Markdown rendering (#41)', () => {
         global.getModelModifiers = vi.fn(() => null);
         global.getOrCreateActiveSessionId = vi.fn(async () => 'session-41');
         global.getActiveSession = vi.fn(async () => null);
-        global.setActiveSession = vi.fn(async () => {});
-        global.deleteActiveSession = vi.fn(async () => {});
+        global.getSession = vi.fn(async () => null);
+        global.setActiveSession = vi.fn(async () => true);
+        global.deleteActiveSession = vi.fn(async () => true);
         global.reportTabBinding = vi.fn(async () => {});
         global.parseAndRender = loadParser();
         writeText = vi.fn(async () => undefined);
@@ -2332,7 +2335,7 @@ describe('user prompt Markdown rendering (#41)', () => {
             <div id="laiCopyHint" class="invisible"></div>
         `;
 
-        ({ renderUserPromptCard, getUserPromptSource, onPromptTextAreaKeyDown, editUserInput } =
+        ({ renderUserPromptCard, getUserPromptSource, onPromptTextAreaKeyDown, editUserInput, finishRequest } =
             executeUserPromptCode(global.document, global.window, global.manifest, global.chrome, global.getLineNumber, global.isMessagePersistable));
     });
 
@@ -2386,9 +2389,110 @@ describe('user prompt Markdown rendering (#41)', () => {
         const original = '## Task\n\nExplain this  \n- **item** with trailing space  \n\nend `code`';
         await submit(original);
 
-        await editUserInput({ target: userCard().querySelector('[data-type="edit"]') }, 'user');
+        await renderUserPromptCard('Later prompt');
+        finishRequest();
+        global.getSession.mockResolvedValue({
+            id: 'session-41',
+            messages: [
+                { role: 'user', content: original },
+                { role: 'assistant', content: 'First answer' },
+                { role: 'user', content: 'Later prompt' },
+                { role: 'assistant', content: 'Later answer' }
+            ]
+        });
+
+        const firstCard = document.querySelector('.lai-user-input');
+        await editUserInput({ target: firstCard.querySelector('[data-type="edit"]') }, 'user');
 
         expect(document.getElementById('laiUserInput').value).toBe(original);
+        expect(document.querySelectorAll('.lai-chat-history')).toHaveLength(0);
+        expect(global.setActiveSession).not.toHaveBeenCalled();
+        expect(global.deleteActiveSession).toHaveBeenCalledOnce();
+        expect(sendMessage).toHaveBeenLastCalledWith({ action: 'updateTabState', sessionId: null });
+    });
+
+    it.each([false, true])('cuts a later prompt and its reply from storage (hidden messages: %s)', async (hidden) => {
+        await renderUserPromptCard('First prompt');
+        const answer = document.createElement('div');
+        answer.className = 'lai-chat-history';
+        answer.innerHTML = '<div class="lai-input-text">First answer</div>';
+        const transient = answer.cloneNode(true);
+        transient.dataset.laiTransient = '';
+        transient.querySelector('.lai-input-text').textContent = 'Aborted reply preview';
+        document.getElementById('laiChatMessageList').append(transient, answer);
+        await renderUserPromptCard('Second prompt');
+        const editButton = userCard().querySelector('[data-type="edit"]');
+        await renderUserPromptCard('Third prompt');
+
+        const remaining = [
+            { role: 'user', content: 'First prompt' },
+            { role: 'assistant', content: 'First answer' }
+        ];
+        if (hidden) {
+            remaining.splice(1, 0,
+                { role: 'assistant', content: 'Calling a tool', tool_calls: [{}] },
+                { role: 'tool', content: 'Tool result' },
+                { role: 'assistant', content: '' }
+            );
+        }
+        const references = hidden ? [
+            { role: 'user', content: '[PAGE CONTENT]: legacy page' },
+            { role: 'user', content: '[ATTACHMENT TEXT]: legacy file' }
+        ] : [];
+        global.getSession.mockResolvedValue({
+            id: 'session-41',
+            messages: [
+                ...remaining,
+                ...references,
+                { role: 'user', content: 'Second prompt', attachmentNames: ['notes.txt'] },
+                { role: 'assistant', content: 'Second answer' },
+                { role: 'user', content: 'Third prompt' }
+            ]
+        });
+
+        await editUserInput({ target: editButton }, 'user');
+
+        expect(global.setActiveSession).toHaveBeenCalledWith({ id: 'session-41', messages: remaining });
+        expect(sendMessage).toHaveBeenCalledWith({
+            action: 'truncateSessionMemory', sessionId: 'session-41', turnNumber: hidden ? 3 : 2
+        });
+        expect(sendMessage).toHaveBeenLastCalledWith({ action: 'updateTabState', sessionId: 'session-41' });
+        expect(document.querySelectorAll('.lai-chat-history')).toHaveLength(3);
+        expect(transient.isConnected).toBe(true);
+        expect(document.getElementById('laiUserInput').value).toBe('Second prompt');
+    });
+
+    it('asks the user to wait before editing during a reply', async () => {
+        await submit('Pending prompt');
+
+        await editUserInput({ target: userCard().querySelector('[data-type="edit"]') }, 'user');
+
+        expect(global.getSession).not.toHaveBeenCalled();
+        expect(global.showMessage).toHaveBeenCalledWith(
+            'Wait for the reply to finish before editing a prompt.', 'warning'
+        );
+    });
+
+    it('leaves storage and the panel alone when the prompt card cannot be found', async () => {
+        await submit('Saved prompt');
+        const detached = userCard().cloneNode(true);
+        const textarea = document.getElementById('laiUserInput');
+        textarea.value = 'Draft';
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        try {
+            await editUserInput({ target: detached.querySelector('[data-type="edit"]') }, 'user');
+
+            expect(global.getSession).not.toHaveBeenCalled();
+            expect(global.setActiveSession).not.toHaveBeenCalled();
+            expect(global.deleteActiveSession).not.toHaveBeenCalled();
+            expect(textarea.value).toBe('Draft');
+            expect(userCard()).toBeTruthy();
+            expect(warn).toHaveBeenCalledWith(expect.stringContaining('Could not find the prompt card'));
+            expect(global.showMessage).toHaveBeenCalledWith(expect.stringContaining('Could not find the prompt card'), 'warning');
+        } finally {
+            warn.mockRestore();
+        }
     });
 
     it('puts the original Markdown source into Add as User Command', async () => {
