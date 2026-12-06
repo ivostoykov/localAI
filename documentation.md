@@ -272,7 +272,7 @@ To list all available commands type `/list` and press `Enter`.
 
 On the top of the list there are two buttons: `Close` (<img src="src/img/remove-all.svg" height="26" alt="Close"/>) on the right and `New` (<img src="src/img/new.svg" height="26" alt="New"/>) on the left. Custom commands could be imported (<img src="src/img/import.svg" height="26" alt="Close"/>) and exported (<img src="src/img/export.svg" height="26" alt="Close"/>) from here.
 
-Built-in commands include `/add`, `/list`, `/error`, `/session` (opens the [sessions dialog](#session)), `/new` (starts a new session and keeps the current one saved), `/delete` or `/del` (deletes the current session and starts a new one), and `/skills` or `/skill` (opens the [Skills panel](#skills)).
+Built-in commands include `/add`, `/list`, `/error`, `/session` (opens the [sessions dialog](#session)), `/new` (starts a new session and keeps the current one saved), `/delete` or `/del` (deletes the current session and starts a new one), `/skills` or `/skill` (opens the [Skills panel](#skills)), and `/options` (aliases `/option` and `/opt`) to open the [Options](#options) page.
 
 A custom command whose name matches a system command is shadowed by the system command. The hint box, `/list` and `/help` mark it as `(shadowed by system command)`.
 

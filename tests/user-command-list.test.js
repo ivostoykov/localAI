@@ -75,7 +75,7 @@ describe('user command list rendering (#101)', () => {
         const entries = setupCommandList({ predefined });
         const names = [...entries].map(entry => entry.querySelector('.user-cmd-item-command b').textContent);
 
-        expect(names).toEqual(expect.arrayContaining(['/skills', '/skill', '/delete', '/del']));
+        expect(names).toEqual(expect.arrayContaining(['/skills', '/skill', '/delete', '/del', '/options', '/option', '/opt']));
     });
 
     it('falls back to the default description', () => {

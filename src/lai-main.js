@@ -2265,11 +2265,11 @@ function getRegExpMatches(regex, userInput) {
 }
 
 function parseSessionSystemCommand(value) {
-    const match = (value ?? '').trim().match(/^\/(new|delete|del|skills|skill|copy|copy_md|export|export_md|exp|exp_md)(?:$|(\s))/i);
+    const match = (value ?? '').trim().match(/^\/(new|delete|del|skills|skill|copy|copy_md|export|export_md|exp|exp_md|options|option|opt)(?:$|(\s))/i);
     if (!match) { return null; }
     const typedName = match[1];
     const name = typedName.toLowerCase();
-    const aliases = { del: 'delete', skill: 'skills', exp: 'export', exp_md: 'export_md' };
+    const aliases = { del: 'delete', skill: 'skills', exp: 'export', exp_md: 'export_md', option: 'options', opt: 'options' };
     return { command: aliases[name] ?? name, typedName, hasArguments: Boolean(match[2]) };
 }
 
@@ -2349,6 +2349,16 @@ async function runSessionSystemCommand(command, userInput) {
     laiHideSuggestions();
     if (command === 'skills') {
         await openSkillsPanel(userInput);
+        return;
+    }
+    if (command === 'options') {
+        try {
+            await chrome.runtime.sendMessage({ action: 'openOptionsPage' });
+            if (chrome.runtime.lastError) { throw new Error(chrome.runtime.lastError.message); }
+        } catch (error) {
+            console.warn(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Could not open the Options page: ${error.message}`, error);
+            showMessage('Could not open the Options page.', 'warning');
+        }
         return;
     }
     if (command === 'copy' || command === 'copy_md' || command === 'export' || command === 'export_md') {
