@@ -59,6 +59,26 @@ describe('background-memory.js', () => {
         });
     });
 
+    it('removes the edited suffix from model history and embeddings for just that session', async () => {
+        const sessionId = 'truncated-session';
+        await backgroundMemory.storeTurn(sessionId, 1, 'Keep question', 'Keep answer');
+        await backgroundMemory.storeTurn(sessionId, 2, 'Edited question', 'Removed answer');
+        await backgroundMemory.storeTurn(sessionId, 3, 'Later question', 'Later answer');
+        await backgroundMemory.storeTurn('other-session', 2, 'Other question', 'Other answer');
+        await backgroundMemory.storeContext(sessionId, 'Removed page context', [], 'page-hash');
+        for (const turnNumber of [1, 2, 3]) {
+            await backgroundMemory.put(STORES.EMBEDDINGS, { sessionId, turnNumber });
+        }
+
+        await backgroundMemory.truncateSession(sessionId, 2);
+
+        const messages = await backgroundMemory.buildOptimisedContext(sessionId, 'Replacement question', 2, '', null, [], null);
+        expect(messages.map(message => message.content)).toEqual(['Keep question', 'Keep answer', 'Replacement question']);
+        expect((await backgroundMemory.query(STORES.EMBEDDINGS, 'sessionId', sessionId))
+            .map(embedding => embedding.turnNumber)).toEqual([1]);
+        expect(await backgroundMemory.getRecentTurns('other-session')).toHaveLength(1);
+    });
+
     describe('storeTurn', () => {
         it('stores conversation turn', async () => {
             await backgroundMemory.storeTurn('session-1', 1, 'Hello', 'Hi there');

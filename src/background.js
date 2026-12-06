@@ -306,6 +306,15 @@ async function handleRuntimeMessage(request, sender) {
         case "storeImage":
             return await storeImageHandler(request.base64, request.filename, request.mimeType, request.sessionId);
 
+        case "truncateSessionMemory":
+            if (!await sidebarFrameRegistry.isConfirmedSender(sender) ||
+                typeof request.sessionId !== 'string' || !request.sessionId ||
+                !Number.isSafeInteger(request.turnNumber) || request.turnNumber < 1) {
+                return { status: 'error' };
+            }
+            await backgroundMemory.truncateSession(request.sessionId, request.turnNumber);
+            return { status: 'success' };
+
         case "deleteSessionMemory":
             await backgroundMemory.deleteSession(request.sessionId);
             console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Deleted session ${request.sessionId} from memory`);
@@ -1655,20 +1664,6 @@ async function fetchDataAction(request, sender) {
         liveStreamStates.delete(requestId);
         unregisterRequestController(tabId, controller);
     }
-}
-
-function getVisibleSessionMessages(messages = []) {
-    if (!Array.isArray(messages)) { return []; }
-
-    return messages.filter(msg => {
-        if (!msg || (msg.role !== 'user' && msg.role !== 'assistant')) { return false; }
-        if (!msg.content || msg.content.trim() === '') { return false; }
-        if (msg.tool_calls) { return false; }
-        if (msg.content.startsWith('[PAGE CONTENT]:')) { return false; }
-        if (msg.content.startsWith('[ATTACHMENT ')) { return false; }
-        if (msg.content.startsWith('[ATTACHMENTS]:')) { return false; }
-        return true;
-    });
 }
 
 async function checkResponseTextAndBody(params){

@@ -1144,11 +1144,6 @@ async function findElementHistoryIndex(el) {
     const chatList = shadowRoot?.querySelector('#laiChatMessageList');
     const allInputText = Array.from(chatList?.querySelectorAll('.lai-input-text')) || [];
     const index = Array.from(allInputText).indexOf(el);
-    if (index < 0) {
-        console.error(`[${getLineNumber()}]: Element not found in the session!`);
-        return;
-    }
-
     return index;
 }
 
@@ -1241,29 +1236,62 @@ async function copyChatElementContentAsMarkdown(e, type) {
 
 async function editUserInput(e, type) {
     const element = e.target?.closest(`.lai-${type}-input`)?.querySelector('.lai-input-text');
-    const textContent = getUserPromptSource(element);
-    const container = element.closest("#laiChatMessageList");
-    const currentSession = await getActiveSession();
+    const container = element?.closest('#laiChatMessageList');
     const idx = await findElementHistoryIndex(element);
+    if (!container || idx == null || idx < 0) {
+        const message = 'Could not find the prompt card to edit.';
+        console.warn(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ${message}`);
+        showMessage(message, 'warning');
+        return;
+    }
+
+    const currentSession = await getSession(null, false, false);
+    const messages = currentSession?.messages ?? [];
+    const textContent = getUserPromptSource(element);
+    const prompt = getVisibleSessionMessages(messages)[idx];
+    const pos = messages.indexOf(prompt);
+    if (prompt?.role !== 'user' || prompt.content !== textContent || activeStreamRequestId) {
+        const message = 'Could not edit this prompt in the saved session.';
+        console.warn(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ${message}`);
+        showMessage(message, 'warning');
+        return;
+    }
+
+    let cut = pos;
+    while (cut > 0 && isSessionContextMessage(messages[cut - 1])) { cut--; }
+
+    try {
+        const remaining = messages.slice(0, cut);
+        if (getVisibleSessionMessages(remaining).length > 0) {
+            // Use the same turn numbering as the send which stored this prompt.
+            const precedingMessages = getVisibleSessionMessages(remaining);
+            const turnNumber = Math.floor(precedingMessages.length / 2) + 1;
+            const response = await chrome.runtime.sendMessage({
+                action: 'truncateSessionMemory',
+                sessionId: currentSession.id,
+                turnNumber
+            });
+            if (response?.status !== 'success' ||
+                !await setActiveSession({ ...currentSession, messages: remaining })) {
+                throw new Error('Could not truncate the saved session.');
+            }
+            await reportTabBinding({ sessionId: currentSession.id });
+        } else {
+            const deleted = await deleteActiveSession();
+            if (!deleted) { throw new Error('Could not delete the empty session.'); }
+            await reportTabBinding({ sessionId: null });
+        }
+    } catch (error) {
+        console.warn(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Could not save the prompt edit.`, error);
+        showMessage('Could not save the prompt edit.', 'warning');
+        return;
+    }
 
     const userInputField = container.parentElement.querySelector('#laiUserInput');
     clearSelectedSkills();
     userInputField.value = textContent;
-    let children = Array.from(container?.querySelectorAll('.lai-chat-history'));
-
-    if (idx > -1) { children.slice(idx).forEach(child => child.remove()); }
-
-    if ((currentSession?.messages || []).length > 0) {
-        currentSession.messages.splice(idx, 1);
-        if (currentSession.messages.length > 0) {
-            await setActiveSession(currentSession);
-            await reportTabBinding({ sessionId: currentSession.id });
-        } else {
-            const deleted = await deleteActiveSession();
-            if (deleted) { await reportTabBinding({ sessionId: null }); }
-        }
-    }
-
+    const children = Array.from(container.querySelectorAll('.lai-chat-history'));
+    children.slice(idx).forEach(child => child.remove());
     userInputField.focus();
 }
 

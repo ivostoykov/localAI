@@ -11,6 +11,9 @@ const ribbonCode = fs.readFileSync(
 );
 
 const closeAllDropDownRibbonMenusCode = ribbonCode.match(/async function closeAllDropDownRibbonMenus\([\s\S]*?\n}\n/)[0];
+const sessionUtilsCode = fs.readFileSync(path.join(__dirname, '../src/jslib/utils.js'), 'utf-8');
+const sessionVisibilityCode = ['isSessionContextMessage', 'isVisibleSessionMessage', 'getVisibleSessionMessages']
+    .map(name => sessionUtilsCode.match(new RegExp(`function ${name}\\([\\s\\S]*?\\n}\\n`))[0]).join('\n');
 const closeRibbonMenuElementCode = ribbonCode.match(/function closeRibbonMenuElement\([\s\S]*?\n}\n/)[0];
 const closeModelListMenuCode = ribbonCode.match(/function closeModelListMenu\([\s\S]*?\n}\n/)[0];
 const modelListTabClickedCode = ribbonCode.match(/function modelListTabClicked\([\s\S]*?\n}\n/)[0];
@@ -752,6 +755,8 @@ describe('ribbon.js session restore', () => {
             getActiveSessionById: vi.fn(async () => ({
                 title: 'Restored',
                 messages: [
+                    { role: 'user', content: '[PAGE CONTENT]:\nlegacy page' },
+                    { role: 'user', content: '[ATTACHMENT TEXT]: legacy notes' },
                     { role: 'user', content: 'question' },
                     { role: 'assistant', content: '', tool_calls: [{ function: { name: 'browse_url' } }] },
                     { role: 'tool', content: 'tool output' },
@@ -777,7 +782,7 @@ describe('ribbon.js session restore', () => {
         };
 
         const { restoreHistorySessionClicked, getMarkdownSource } = new Function('deps',
-            `with (deps) { ${markdownSourceCode}\n${renderUserPromptCardCode}\n${isRenderableSessionMessageCode}\n${renderSessionHistoryMessageCode}\nlet userScrolled = false, lastAutoScrollTop = null, chatStartScrollTop = null;\n${scrollChatHistoryContainerCode}\n${renderSessionHistoryMessagesCode}\n${restoreCode}\n return { restoreHistorySessionClicked, getMarkdownSource }; }`
+            `with (deps) { ${markdownSourceCode}\n${renderUserPromptCardCode}\n${sessionVisibilityCode}\n${isRenderableSessionMessageCode}\n${renderSessionHistoryMessageCode}\nlet userScrolled = false, lastAutoScrollTop = null, chatStartScrollTop = null;\n${scrollChatHistoryContainerCode}\n${renderSessionHistoryMessagesCode}\n${restoreCode}\n return { restoreHistorySessionClicked, getMarkdownSource }; }`
         )(deps);
 
         await restoreHistorySessionClicked(null, 's1');
@@ -811,7 +816,7 @@ describe('ribbon.js session restore', () => {
         };
 
         const { restoreHistorySessionClicked } = new Function('deps',
-            `with (deps) { ${renderUserPromptCardCode}\n${isRenderableSessionMessageCode}\n${renderSessionHistoryMessageCode}\nlet userScrolled = false, lastAutoScrollTop = null, chatStartScrollTop = null;\n${scrollChatHistoryContainerCode}\n${renderSessionHistoryMessagesCode}\n${restoreCode}\n return { restoreHistorySessionClicked }; }`
+            `with (deps) { ${renderUserPromptCardCode}\n${sessionVisibilityCode}\n${isRenderableSessionMessageCode}\n${renderSessionHistoryMessageCode}\nlet userScrolled = false, lastAutoScrollTop = null, chatStartScrollTop = null;\n${scrollChatHistoryContainerCode}\n${renderSessionHistoryMessagesCode}\n${restoreCode}\n return { restoreHistorySessionClicked }; }`
         )(deps);
 
         await restoreHistorySessionClicked(null, 's1', { silent: true });
@@ -1015,7 +1020,7 @@ describe('ribbon.js restored user prompts (#41)', () => {
     )(global.document, global.window.DocumentFragment, global.window.CustomEvent, global.window.Node, global.navigator);
     const executeRestore = new Function('document', 'window', 'manifest', 'chrome', 'getLineNumber', 'isMessagePersistable',
         tabStateCode + '\n' + isMessagePersistableCode + '\nconst checkExtensionState = () => true;\nlet aiUserCommands = [], userScrolled = false;\n' +
-        isRenderableSessionMessageCode + '\n' + renderSessionHistoryMessageCode + '\n' + renderSessionHistoryMessagesCode + '\n' +
+        sessionVisibilityCode + '\n' + isRenderableSessionMessageCode + '\n' + renderSessionHistoryMessageCode + '\n' + renderSessionHistoryMessagesCode + '\n' +
         laiMainCode +
         '; return { renderUserPromptCard, editUserInput, renderSessionHistoryMessages };'
     );
@@ -1029,9 +1034,9 @@ describe('ribbon.js restored user prompts (#41)', () => {
         global.getSideBar = vi.fn(() => document.body);
         document.body.classList.add('active');
         global.getOptions = vi.fn(async () => ({}));
-        global.getActiveSession = vi.fn(async () => null);
+        global.getSession = vi.fn(async () => null);
         global.setActiveSession = vi.fn(async () => {});
-        global.deleteActiveSession = vi.fn(async () => {});
+        global.deleteActiveSession = vi.fn(async () => true);
         global.reportTabBinding = vi.fn(async () => {});
         global.parseAndRender = loadParser();
         global.chrome = { runtime: { sendMessage: vi.fn(), onMessage: { addListener: vi.fn() }, getURL: path => `chrome-extension://test/${path}` } };
@@ -1061,12 +1066,15 @@ describe('ribbon.js restored user prompts (#41)', () => {
 
     it('keeps the assistant path and returns the original Markdown through Edit after restore', async () => {
         const original = 'Explain\n\nthis  \n- **item**  \n\nend `code`';
-        await renderSessionHistoryMessages({
+        const session = {
             messages: [
+                { role: 'user', content: '[PAGE CONTENT]: legacy page' },
                 { role: 'user', content: original },
                 { role: 'assistant', content: 'Answer **here**' }
             ]
-        });
+        };
+        global.getSession.mockResolvedValue(session);
+        await renderSessionHistoryMessages(session);
 
         const assistantText = document.querySelector('.lai-ai-input .lai-input-text');
         expect(assistantText.querySelector('p strong').textContent).toBe('here');

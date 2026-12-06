@@ -363,6 +363,30 @@ class BackgroundMemory {
     return context;
   }
 
+  async truncateSession(sessionId, turnNumber) {
+    const db = await this.init('truncateSession');
+    const stores = [STORES.CONVERSATIONS, STORES.EMBEDDINGS, STORES.CONTEXT];
+
+    await new Promise((resolve, reject) => {
+      const transaction = db.transaction(stores, 'readwrite');
+      transaction.oncomplete = resolve;
+      transaction.onabort = () => reject(transaction.error);
+
+      for (const store of [STORES.CONVERSATIONS, STORES.EMBEDDINGS]) {
+        const request = transaction.objectStore(store).index('sessionId').openCursor(sessionId);
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor) { return; }
+          if (cursor.value.turnNumber >= turnNumber) { cursor.delete(); }
+          cursor.continue();
+        };
+      }
+
+      // The session-wide cache has no turn provenance and can contain context from the removed turns.
+      transaction.objectStore(STORES.CONTEXT).delete(sessionId);
+    });
+  }
+
   async deleteSession(sessionId) {
     await this.init('deleteSession');
 

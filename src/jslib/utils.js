@@ -267,6 +267,24 @@ function waitForDOMToSettle(settleTime = 1000, maxWait = 10000) {
     });
 }
 
+function isSessionContextMessage(msg) {
+    return typeof msg?.content === 'string' && (
+        msg.content.startsWith('[PAGE CONTENT]:') ||
+        msg.content.startsWith('[ATTACHMENT ') ||
+        msg.content.startsWith('[ATTACHMENTS]:')
+    );
+}
+
+function isVisibleSessionMessage(msg) {
+    return (msg?.role === 'user' || msg?.role === 'assistant') &&
+        typeof msg.content === 'string' && msg.content.trim() !== '' &&
+        !msg.tool_calls && !isSessionContextMessage(msg);
+}
+
+function getVisibleSessionMessages(messages = []) {
+    return Array.isArray(messages) ? messages.filter(isVisibleSessionMessage) : [];
+}
+
 function isMessagePersistable(message = {}) {
     const hasContent = typeof message?.content === 'string' && message.content.trim().length > 0;
     const hasToolCalls = Array.isArray(message?.tool_calls) && message.tool_calls.length > 0;
