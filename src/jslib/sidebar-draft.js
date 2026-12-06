@@ -12,6 +12,7 @@ function createSidebarDraftController({
     getInput = () => document.getElementById('laiUserInput'),
     storage = chrome?.storage?.session,
     createStore = createDraftStore,
+    onLoad = () => {},
     debounceMs = 300
 } = {}) {
     let store = null;
@@ -38,6 +39,7 @@ function createSidebarDraftController({
         const input = getInput();
         if (draft != null && input && input.value === '') {
             input.value = draft;
+            onLoad(input);
         }
     }
 

@@ -700,6 +700,7 @@ function userCmdItemBtnClicked(e) {
             e.target.closest('#commandListContainer').querySelector('div.help-close-btn').click();
             let exVal = index < 0 ? `/${userPredefinedCmd.slice(index)[0]?.commandName}` : aiUserCommands[index]?.commandBody
             userInput.value += exVal === '/' ? '' : exVal;
+            adjustHeight(userInput);
             const enterEvent = new KeyboardEvent('keydown', {
                 bubbles: true,
                 cancelable: true,
@@ -710,6 +711,7 @@ function userCmdItemBtnClicked(e) {
         case 'paste':
             let val = index < 0 ? `/${userPredefinedCmd.slice(index)[0]?.commandName}` : aiUserCommands[index]?.commandBody
             userInput.value += val === '/' ? '' : val;
+            adjustHeight(userInput);
             break;
         case 'delete':
             aiUserCommands.splice(index, 1);

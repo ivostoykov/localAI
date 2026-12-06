@@ -97,6 +97,7 @@ async function insertClickedPrompt(e, promptDiv) {
 
     clearSelectedSkills();
     userInput.value = prompt;
+    adjustHeight(userInput);
     userInput.focus();
 }
 
@@ -589,6 +590,7 @@ function eraseUserInputArea(e) {
 
     clearSelectedSkills();
     userInput.value = '';
+    adjustHeight(userInput);
     updateStatusBar("User input area updated.");
     setTimeout(resetStatusbar, 2000);
     userInput.focus();

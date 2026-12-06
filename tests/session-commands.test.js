@@ -16,6 +16,7 @@ const extractFunction = (source, name) => {
 };
 
 const sessionCommandCode = [
+    extractFunction(laiMainCode, 'adjustHeight'),
     extractFunction(laiMainCode, 'parseSessionSystemCommand'),
     extractFunction(laiMainCode, 'abortStreamingForSessionCommand'),
     extractFunction(laiMainCode, 'runSessionSystemCommand'),
@@ -109,6 +110,7 @@ describe('session command handling (#142)', () => {
     const loadHandler = (runSessionSystemCommand = vi.fn(async () => undefined), { userCommands = [] } = {}) => {
         const code = [
             extractFunction(laiMainCode, 'parseSessionSystemCommand'),
+            extractFunction(laiMainCode, 'adjustHeight'),
             extractFunction(laiMainCode, 'checkCommandHandler')
         ].join('\n');
         const showMessage = vi.fn();

@@ -78,7 +78,11 @@ async function initSidebar(deadline) {
     const userInput = shadowRoot.getElementById('laiUserInput');
     if (!userInput) { console.warn(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Main ribbon not found!`, userInput); }
     userInput?.addEventListener('keydown', async e => await onPromptTextAreaKeyDown(e), false);
-    userInput?.addEventListener('input', e => laiUpdateSuggestions(e.target));
+    userInput?.addEventListener('input', e => {
+        adjustHeight(e.target);
+        laiUpdateSuggestions(e.target);
+    });
+    document.defaultView?.addEventListener('resize', () => adjustHeight(userInput));
     userInput?.addEventListener('click', userInputClicked);
     userInput?.addEventListener('click', e => laiUpdateSuggestions(e.target));
     userInput?.addEventListener('focus', async e => await userInputFocused(e));
@@ -202,6 +206,7 @@ async function createNewSessionClicked(e, shadowRoot) {
     clearSelectedSkills();
     if (userInput) {
         userInput.value = '';
+        adjustHeight(userInput);
         userInput.focus();
     } else {
         console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ['laiUserInput'] element not found!`, userInput);
@@ -357,6 +362,7 @@ function laiInsertSuggestionSuffix(suffix, replaceLength = 0) {
     const textarea = shadowRoot.getElementById('laiUserInput');
     const cursor = textarea.selectionStart;
     textarea.setRangeText(suffix, cursor - replaceLength, cursor, 'end');
+    adjustHeight(textarea);
     textarea.focus();
     laiHideSuggestions();
 }
@@ -612,34 +618,27 @@ function clearAttachments() {
 }
 
 function adjustHeight(userInput) {
-    if (!userInput) { return; }
-    var initialRows = parseInt(userInput?.getAttribute('rows'), 10);
-    var lineHeight = parseFloat(window.getComputedStyle(userInput).lineHeight);
-    if (isNaN(lineHeight)) { lineHeight = 1.2; }
-    var maxAllowedHeight = lineHeight * initialRows * 2;
-
-    userInput.style.height = 'auto'; // Reset the height to auto
-    var newHeight = userInput?.scrollHeight + 'px';
-
-    if (userInput.scrollHeight <= maxAllowedHeight) {
-        userInput.style.height = newHeight;
-        userInput.style.transform = 'translateY(0)';
-    } else {
-        userInput.style.height = maxAllowedHeight + 'px';
-        var heightDiff = maxAllowedHeight - (lineHeight * initialRows);
-        userInput.style.transform = `translateY(-${heightDiff}px)`;
+    if (!userInput?.style) {
+        console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Prompt unavailable for resizing.`);
+    } else if (!document.defaultView?.CSS?.supports('field-sizing', 'content')) {
+        userInput.style.height = '';
+        if (userInput.value && userInput.getClientRects().length > 0) {
+            userInput.style.flexGrow = '0';
+            const style = document.defaultView.getComputedStyle(userInput);
+            const borders = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+            const maxHeight = style.maxHeight.endsWith('px') ? parseFloat(style.maxHeight) : Infinity;
+            userInput.style.height = `${Math.min(userInput.scrollHeight + (borders || 0), maxHeight)}px`;
+            userInput.style.flexGrow = '';
+        }
     }
 }
 
 function userInputClicked(e) {
-    e.target.closest('div.lai-user-area')?.classList.add('focused');
     hidePopups(e);
 }
 
 async function userInputFocused(e) {
     try {
-        const area = e.composedPath().find(el => el.classList?.contains('lai-user-area'));
-        area?.classList.add('focused');
         showUserInputRibbon();
 
         let attachments = await getAttachments();
@@ -659,7 +658,6 @@ function showUserInputRibbon() {
 function userInputBlurred(e) {
     const path = e.composedPath();
     const area = path.find(el => el.classList?.contains('lai-user-area'));
-    area?.classList.remove('focused');
     area?.querySelector('.statusbar')?.classList.remove('invisible');
     area?.querySelector('.user-input-ribbon')?.classList.add('invisible');
 }
@@ -746,6 +744,7 @@ async function onPromptTextAreaKeyDown(e) {
         clearSelectedSkills();
         if(!userInput) {
             elTarget.value = '';
+            adjustHeight(elTarget);
             elTarget?.blur();
             return;
         }
@@ -759,9 +758,11 @@ async function onPromptTextAreaKeyDown(e) {
             shadowRoot?.querySelector('#attachContainer')?.classList.remove('active');
             elTarget?.classList.add('invisible');
             elTarget.value = '';
+            adjustHeight(elTarget);
             hideUserInputRibbon(e);
             await queryAI(userInput, selectedSkills);
         } catch (e) {
+            laiHandleStreamActions('Request failed');
             showMessage(`ERROR: ${e.message}`, e);
         } finally {
             attachedRecipeResultId = null;
@@ -1295,6 +1296,7 @@ async function editUserInput(e, type) {
     const userInputField = container.parentElement.querySelector('#laiUserInput');
     clearSelectedSkills();
     userInputField.value = textContent;
+    adjustHeight(userInputField);
     const card = element.closest('.lai-chat-history');
     const children = Array.from(container.querySelectorAll('.lai-chat-history'));
     children.slice(children.indexOf(card)).forEach(child => child.remove());
@@ -1350,10 +1352,7 @@ async function laiAbortRequest(e) {
         }
     }
 
-    const shadowRoot = getShadowRoot();
-    if (!shadowRoot) { return; }
-    shadowRoot?.getElementById('laiAbort')?.classList.add('invisible');
-    shadowRoot?.getElementById('laiUserInput')?.classList.remove('invisible');
+    laiHandleStreamActions('Request aborted');
 }
 
 async function queryAI(userInput, selectedSkills = []) {
@@ -1365,6 +1364,7 @@ async function queryAI(userInput, selectedSkills = []) {
 
     if (laiOptions.aiUrl.trim() === '') {
         showMessage('Please choose API endpoint');
+        laiHandleStreamActions('API endpoint missing');
         return;
     }
 
@@ -1385,8 +1385,7 @@ async function queryAI(userInput, selectedSkills = []) {
     if (!sessionId) {
         console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - No session available for this sidebar; request not sent.`);
         showMessage('Failed to start a chat session. Please reload the page and try again.', 'error');
-        shadowRoot?.getElementById('laiAbort')?.classList.add('invisible');
-        shadowRoot?.getElementById('laiUserInput')?.classList.remove('invisible');
+        laiHandleStreamActions('Session unavailable');
         return;
     }
     const requestData = {
@@ -1423,10 +1422,8 @@ async function queryAI(userInput, selectedSkills = []) {
             showMessage(`${e.message}. Please reload the page.`, 'warning');
         }
         console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ${e.message}`, e);
-        shadowRoot?.getElementById('laiAbort')?.classList.add('invisible');
-        shadowRoot?.getElementById('laiUserInput')?.classList.remove('invisible');
+        laiHandleStreamActions('Request failed');
         resetStatusbar();
-        shadowRoot.getElementById('laiUserInput')?.focus();
     }
 }
 
@@ -2103,6 +2100,9 @@ async function messageProcessor(response) {
                 showMessage(`Failed to render the response as markdown - ${error.message}`, 'warning');
             }
             activeStreamRequestId = null;
+            if (shadowRoot.getElementById('laiUserInput')?.classList.contains('invisible')) {
+                laiHandleStreamActions('Reply finished', recipient);
+            }
             break;
         case "streamError":
             laiHandleStreamActions("Stream Error", recipient);
@@ -2141,6 +2141,7 @@ async function messageProcessor(response) {
             const promptVal = insertPromptInput.value;
             if (promptVal.length > 0 && !promptVal.endsWith('\n')) { insertPromptInput.value += '\n'; }
             insertPromptInput.value += wrapInTextFence(insertedSelection);
+            adjustHeight(insertPromptInput);
             insertPromptInput.selectionStart = insertPromptInput.selectionEnd = insertPromptInput.value.length;
             insertPromptInput.focus();
             break;
@@ -2184,6 +2185,22 @@ async function messageProcessor(response) {
     return { result: true };
 }
 
+function restorePromptFocus(prompt, abortButton) {
+    const active = document.activeElement;
+    const sidebar = prompt?.closest('#laiSidebar');
+    const popup = sidebar?.querySelector(
+        '#sessionListContainer:not(.invisible):not([hidden]), #commandListContainer:not(.invisible):not([hidden]), ' +
+        '#skillLibrary, #helpPopup, #userCommandEditor, .prompt-menu, #laiSysIntructContainer.active, dialog[open]'
+    );
+
+    if (prompt && !prompt.closest('[hidden], .invisible') && document.hasFocus() && !popup &&
+        (!active || active === document.body || (active === abortButton && abortButton.classList.contains('invisible')))) {
+        prompt.focus({ preventScroll: true });
+    } else {
+        console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Prompt focus left unchanged.`);
+    }
+}
+
 function laiHandleStreamActions(logMessage, recipient, abortText = '') {
     const shadowRoot = getShadowRoot();
     if (!shadowRoot) { return; }
@@ -2193,7 +2210,7 @@ function laiHandleStreamActions(logMessage, recipient, abortText = '') {
     if (laiAbortElem) { laiAbortElem.classList.add('invisible'); }
     if (textAres) {
         textAres.classList.remove('invisible');
-        // textAres.focus();
+        adjustHeight(textAres);
     } else {
         console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - User input area not found!`);
     }
@@ -2210,6 +2227,7 @@ function laiHandleStreamActions(logMessage, recipient, abortText = '') {
     if (recipient) {
         resetStreamTracking(recipient);
     }
+    restorePromptFocus(textAres, laiAbortElem);
 }
 
 function laiGetRecipient() {
@@ -2286,6 +2304,7 @@ async function ask2ExplainSelection(response) {
     const contextNote = cleanPageText ? ' Use the attached page context only as context for its meaning.' : '';
     clearSelectedSkills();
     userInput.value = `Explain the meaning of the selected text below.${contextNote}\n\n${wrapInTextFence(selection)}`;
+    adjustHeight(userInput);
     userInput?.dispatchEvent(enterEvent);
 }
 
@@ -2386,6 +2405,7 @@ async function runSessionSystemCommand(command, userInput) {
         return;
     }
     userInput.value = '';
+    adjustHeight(userInput);
     laiHideSuggestions();
     if (command === 'skills') {
         await openSkillsPanel(userInput);
@@ -2554,6 +2574,7 @@ async function checkCommandHandler(userInput) {
         if (res) {
             userInput.value = userInput?.value?.replace(matches[i][0], '');
             if (userInput.value === '\n') { userInput.value = ''; }
+            adjustHeight(userInput);
             laiHideSuggestions();
         }
         if (!continueLoop) { break; }
@@ -2662,6 +2683,7 @@ function showHelp() {
             const userInput = shadowRoot.getElementById('laiUserInput');
             if (userInput) {
                 userInput.value = (`${userInput?.value.trim()} ${command}`).trim();
+                adjustHeight(userInput);
             }
         });
     }
@@ -2676,7 +2698,10 @@ function showHelp() {
         systemList.appendChild(li);
         li.addEventListener('click', () => {
             const userInput = shadowRoot.getElementById('laiUserInput');
-            if (userInput) { userInput.value = (`${userInput.value.trim()} ${label}`).trim(); }
+            if (userInput) {
+                userInput.value = (`${userInput.value.trim()} ${label}`).trim();
+                adjustHeight(userInput);
+            }
         });
     }
     for (const cmd of aiUserCommands ?? []) {
@@ -2702,6 +2727,7 @@ function isAskingForHelp(e) {
     if (regex.test(userInput?.value.trim().toLowerCase())) {
         const usrVal = userInput?.value.replace(regex, '').trim();
         userInput.value = usrVal;
+        adjustHeight(userInput);
         showHelp();
         return true;
     }

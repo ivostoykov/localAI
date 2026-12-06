@@ -38,7 +38,11 @@ async function applySidebarState(state) {
             await restoreTabSessionFromBackground();
             await sidebarDraft?.load();
         }
-        if (revision === panelViewRevision) { sidebar.querySelector('#laiUserInput')?.focus(); }
+        if (revision === panelViewRevision) {
+            const prompt = sidebar.querySelector('#laiUserInput');
+            adjustHeight(prompt);
+            prompt?.focus();
+        }
     }
 }
 
@@ -164,7 +168,7 @@ async function startSidebarFrame() {
     }
 
     sidebarTabId = confirmation.tabId;
-    sidebarDraft = createSidebarDraftController({ tabId: sidebarTabId });
+    sidebarDraft = createSidebarDraftController({ tabId: sidebarTabId, onLoad: adjustHeight });
     sidebarVisibility = createSidebarVisibilityController({
         getRoot: () => document.getElementById('laiSidebar'),
         showMessage: (message, type) => showMessage(message, type),

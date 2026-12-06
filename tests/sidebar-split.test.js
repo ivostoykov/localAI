@@ -107,7 +107,7 @@ describe('sidebar frame', () => {
         const start = new Function(
             'chrome', 'createSidebarDraftController', 'createSidebarVisibilityController',
             'createSidebarReconnector', 'connectAndSynchronise', 'installSidebarListeners', 'request',
-            'showSidebarConnectionFailure',
+            'showSidebarConnectionFailure', 'adjustHeight',
             `let sidebarTabId, sidebarDraft, sidebarVisibility, sidebarReconnector, sidebarChannel = { request };
             ${startCode}
             return startSidebarFrame;`
@@ -119,6 +119,7 @@ describe('sidebar frame', () => {
             async () => { },
             () => { },
             request,
+            () => { },
             () => { }
         );
 
