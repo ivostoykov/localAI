@@ -53,7 +53,7 @@ async function quickPromptClicked(e) {
     menu.querySelector('.clear-btn')?.addEventListener('click', clearBtnClicked);
     menu.querySelector('.bottom-cmd')?.addEventListener('click', quickPromptBtnClicked);
 
-    menu.style.zIndex = getHighestZIndex();
+    menu.style.zIndex = LAI_MAX_Z_INDEX;
 
     menu.classList.remove('invisible');
     const maxLeft = document.documentElement.clientWidth - menu.offsetWidth - 8;

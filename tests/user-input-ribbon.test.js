@@ -13,7 +13,7 @@ const setupPicker = new Function(
     'closeSessionListOnOutsideClick',
     'closeAllDropDownRibbonMenus',
     'getAiUserCommands',
-    'getHighestZIndex',
+    'LAI_MAX_Z_INDEX',
     'popUserCommandList',
     'clearSelectedSkills',
     `
@@ -49,7 +49,7 @@ describe('Insert Prompt picker in the sidebar iframe', () => {
                 { commandName: 'Alpha', commandBody: 'First body' },
                 { commandName: 'Beta', commandBody: 'Second body' }
             ],
-            () => 100,
+            2147483647,
             popUserCommandList,
             clearSelectedSkills
         ));

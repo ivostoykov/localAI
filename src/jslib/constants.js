@@ -1,5 +1,6 @@
 var debugEnabled = false;
 var manifest = chrome.runtime.getManifest();
+var LAI_MAX_Z_INDEX = 2147483647;
 
 var storageOptionKey = 'laiOptions';
 var storageUserCommandsKey = 'aiUserCommands';

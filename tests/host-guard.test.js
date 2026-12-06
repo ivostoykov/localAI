@@ -268,6 +268,15 @@ describe('createHostGuard', () => {
         });
     });
 
+    it('notifies the caller after a remount', () => {
+        const onRestored = vi.fn();
+        const { guard } = createGuard({ onRestored });
+
+        guard.onRemounted();
+
+        expect(onRestored).toHaveBeenCalledTimes(1);
+    });
+
     it('does nothing without a MutationObserver implementation', () => {
         const { guard, observers } = createGuard({ MutationObserverImpl: null });
 

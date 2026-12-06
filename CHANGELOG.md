@@ -1,5 +1,11 @@
 # Local AI - Changelog
 
+## [1.34.1] - 2026-12-06
+
+### Fixes
+
+- Send is no longer blocked with "The sidebar is not fully visible" when another extension, such as KeePassXC-Browser, puts an invisible layer over the page. The open panel now sits in the browser's top layer and moves back to the top when you click or focus it. It also sits above the page's own dialogs while open (#186).
+
 ## [1.34.0] - 2026-12-05
 
 ### Changes
