@@ -1,5 +1,12 @@
 # Local AI - Changelog
 
+## [1.34.3] - 2026-12-06
+
+### Fixes
+
+- Editing a prompt now removes that prompt, its reply and every later turn from the saved session and the session memory, as it already did on screen. Before, only the prompt was removed, and the old reply came back on the next send and went to the model as history (#188).
+- Edit is refused with a warning, and nothing is changed, while a reply is still streaming or when the prompt cannot be matched to the saved session (#188).
+
 ## [1.34.2] - 2026-12-06
 
 ### Changes
