@@ -63,7 +63,7 @@ Hover over an AI reply or focus it with Tab to show its actions. `Copy` copies t
 
 # User prompts in chat history
 
-User prompts are rendered as Markdown in the chat history, both when submitted and when a session is restored. `Edit` puts the original prompt text back into the prompt area and removes that prompt, its reply and every later turn from the session. It is not available while a reply is streaming. and `Add this prompt as User Command` keeps the original Markdown notation.
+User prompts are rendered as Markdown in the chat history, both when submitted and when a session is restored. `Edit` puts the original prompt text back into the prompt area and removes that prompt, its reply and every later turn from the session. `Add this prompt as User Command` keeps the original Markdown notation. Edit is not available while a reply is streaming.
 
 # AI response parser
 
