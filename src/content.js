@@ -14,6 +14,46 @@ function getRootElement() { return sidebarRoot?.host.isConnected ? sidebarRoot.h
 function getShadowRoot() { return getRootElement() ? sidebarRoot : null; }
 function getSideBar() { return getShadowRoot()?.getElementById('laiSidebar'); }
 function getMainButton() { return getShadowRoot()?.getElementById('laiMainButton'); }
+
+function supportsPopover(element) {
+  return typeof element?.showPopover === 'function' && typeof element?.hidePopover === 'function';
+}
+
+function isPanelPopoverOpen(container) {
+  try { return container.matches(':popover-open'); }
+  catch { return false; }
+}
+
+let topLayerUpdateInProgress = false;
+
+function showPanelInTopLayer(container) {
+  if (!supportsPopover(container) || topLayerUpdateInProgress) { return; }
+  topLayerUpdateInProgress = true;
+  try {
+    if (isPanelPopoverOpen(container)) { container.hidePopover(); }
+    container.showPopover();
+  } catch (error) {
+    console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Could not show the panel in the top layer: ${error.message}`, error);
+  } finally {
+    topLayerUpdateInProgress = false;
+  }
+}
+
+function hidePanelFromTopLayer(container) {
+  if (!supportsPopover(container)) { return; }
+  try {
+    if (isPanelPopoverOpen(container)) { container.hidePopover(); }
+  } catch (error) {
+    console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Could not hide the panel from the top layer: ${error.message}`, error);
+  }
+}
+
+function keepPanelOnTop(event) {
+  const container = event.currentTarget;
+  if (!container?.classList.contains('active')) { return; }
+  showPanelInTopLayer(container);
+}
+
 chrome.runtime.onMessage.addListener(onRuntimeMessage);
 
 let startRetry = null;
@@ -654,7 +694,7 @@ async function createMainButtonElement() {
     title: `Click to open the panel. ${manifest?.version}`,
   });
 
-  theMainButton.style.zIndex = getHighestZIndex();
+  theMainButton.style.zIndex = LAI_MAX_Z_INDEX;
   const img = new DOMParser().parseFromString(sidebarLauncherIcon, 'image/svg+xml').documentElement;
   img.setAttribute('aria-hidden', 'true');
   img.classList.add('img-btn');
@@ -765,6 +805,8 @@ const sidebarHostCss = `
 
 #laiSidebar { position: fixed; inset: 0 0 0 auto; width: min(800px, 30vw); height: 100vh;
   box-sizing: border-box; border: 5px double #c3c3c3; background: white; }
+#laiSidebar[popover] { margin: 0; padding: 0; overflow: visible; color: inherit; }
+#laiSidebar::backdrop { background: transparent; }
 /* .lai-semi-sphere-button { background: white; } */
 .img-btn { vertical-align: middle; }
 .invisible { display: none !important; }
@@ -830,6 +872,10 @@ function startHostGuard() {
       void chrome.runtime.sendMessage({ action: 'sidebarBlocked' }).catch(error => console.debug('Failed to report the blocked sidebar.', error));
     },
     isHostTampered: isHostTamperedNow,
+    onRestored: () => {
+      const container = getSideBar();
+      if (container?.classList.contains('active')) { showPanelInTopLayer(container); }
+    },
     debug: (...args) => console.debug(...args)
   });
   hostGuard.start();
@@ -945,7 +991,10 @@ async function setSidebarOpen(open, restoreHistory = true, notify = true, userIn
     if (!container) {
       container = document.createElement('div');
       container.id = 'laiSidebar';
-      container.style.zIndex = getHighestZIndex();
+      if (supportsPopover(container)) { container.setAttribute('popover', 'manual'); }
+      container.style.zIndex = LAI_MAX_Z_INDEX;
+      container.addEventListener('pointerdown', keepPanelOnTop);
+      container.addEventListener('focusin', keepPanelOnTop);
       installResizeHandle(container);
       root.append(container);
     }
@@ -955,6 +1004,8 @@ async function setSidebarOpen(open, restoreHistory = true, notify = true, userIn
     }
   }
   container?.classList.toggle('active', open);
+  if (open) { showPanelInTopLayer(container); }
+  else { hidePanelFromTopLayer(container); }
   sidebarOpen = open;
   if (open) { void clearSidebarBlockedBadge(); }
   const options = await getOptions();

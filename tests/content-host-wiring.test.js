@@ -16,6 +16,49 @@ const functionCode = name => code.match(new RegExp(`(?:async )?function ${name}\
 
 const load = (source, exports) => new Function('deps', `with (deps) { ${source}; return { ${exports.join(', ')} }; }`);
 
+const topLayerSource = 'let topLayerUpdateInProgress = false;\n'
+    + ['supportsPopover', 'isPanelPopoverOpen', 'showPanelInTopLayer', 'hidePanelFromTopLayer', 'keepPanelOnTop']
+        .map(name => functionCode(name)).join('\n');
+
+const loadWithTopLayer = deps => load(
+    topLayerSource + functionCode('setSidebarOpen'),
+    ['setSidebarOpen', 'keepPanelOnTop'])(deps);
+
+function panelDeps(container, overrides = {}) {
+    return {
+        LAI_MAX_Z_INDEX: 2147483647,
+        manifest: { name: 'x' },
+        getLineNumber: () => 1,
+        sidebarOpen: false,
+        getShadowRoot: () => ({}),
+        start: vi.fn(),
+        getSideBar: () => container,
+        installResizeHandle: vi.fn(),
+        sidebarFrame: { isConnected: true, src: 'chrome-extension://ext/sidebar.html' },
+        isSidebarFrameUrl: () => true,
+        getOptions: async () => ({}),
+        getMainButton: () => null,
+        sidebarPinned: false,
+        getHostState: () => ({ open: true }),
+        sidebarReady: false,
+        sendToSidebar: vi.fn(async () => { }),
+        clearSidebarBlockedBadge: vi.fn(),
+        ...overrides
+    };
+}
+
+function popoverContainer(overrides = {}) {
+    return {
+        classList: { toggle: vi.fn(), contains: () => true },
+        style: {},
+        matches: () => false,
+        showPopover: vi.fn(),
+        hidePopover: vi.fn(),
+        addEventListener: vi.fn(),
+        ...overrides
+    };
+}
+
 describe('content host guard wiring', () => {
     it('recreates the host and reopens the panel after a removal', async () => {
         const deps = {
@@ -261,7 +304,10 @@ describe('content host guard wiring', () => {
             getShadowRoot: () => ({}),
             start: vi.fn(),
             getSideBar: () => container,
-            getHighestZIndex: () => 1,
+            LAI_MAX_Z_INDEX: 2147483647,
+            supportsPopover: () => false,
+            showPanelInTopLayer: vi.fn(),
+            hidePanelFromTopLayer: vi.fn(),
             installResizeHandle: vi.fn(),
             sidebarFrame: { isConnected: true, src: 'chrome-extension://ext/sidebar.html' },
             isSidebarFrameUrl: () => true,
@@ -317,7 +363,10 @@ describe('content host guard wiring', () => {
             hostGuard: { isBlocked: () => true },
             start: vi.fn(async () => { rootAvailable = true; }),
             getSideBar: () => container,
-            getHighestZIndex: () => 1,
+            LAI_MAX_Z_INDEX: 2147483647,
+            supportsPopover: () => false,
+            showPanelInTopLayer: vi.fn(),
+            hidePanelFromTopLayer: vi.fn(),
             installResizeHandle: vi.fn(),
             sidebarFrame: { isConnected: true, src: 'chrome-extension://ext/sidebar.html' },
             isSidebarFrameUrl: () => true,
@@ -391,6 +440,10 @@ describe('content host guard wiring', () => {
             getShadowRoot: () => ({}),
             start: vi.fn(),
             getSideBar: () => container,
+            LAI_MAX_Z_INDEX: 2147483647,
+            supportsPopover: () => false,
+            showPanelInTopLayer: vi.fn(),
+            hidePanelFromTopLayer: vi.fn(),
             getOptions: async () => ({}),
             getMainButton: () => null,
             sidebarPinned: false,
@@ -405,6 +458,101 @@ describe('content host guard wiring', () => {
 
         expect(deps.sidebarOpen).toBe(false);
         expect(deps.clearSidebarBlockedBadge).not.toHaveBeenCalled();
+    });
+});
+
+describe('sidebar top-layer panel', () => {
+    it('shows the panel in the top layer when opening', async () => {
+        const container = popoverContainer();
+        const deps = panelDeps(container);
+        const { setSidebarOpen } = loadWithTopLayer(deps);
+
+        await setSidebarOpen(true);
+
+        expect(container.showPopover).toHaveBeenCalledTimes(1);
+    });
+
+    it('re-raises an already open panel when opened again', async () => {
+        const calls = [];
+        const container = popoverContainer({
+            matches: () => true,
+            hidePopover: vi.fn(() => calls.push('hide')),
+            showPopover: vi.fn(() => calls.push('show'))
+        });
+        const deps = panelDeps(container);
+        const { setSidebarOpen } = loadWithTopLayer(deps);
+
+        await setSidebarOpen(true);
+
+        expect(calls).toEqual(['hide', 'show']);
+    });
+
+    it('hides the panel from the top layer when closing', async () => {
+        const container = popoverContainer({ matches: () => true });
+        const deps = panelDeps(container, { sidebarOpen: true });
+        const { setSidebarOpen } = loadWithTopLayer(deps);
+
+        await setSidebarOpen(false);
+
+        expect(container.hidePopover).toHaveBeenCalledTimes(1);
+    });
+
+    it('opens without the popover API', async () => {
+        const container = {
+            classList: { toggle: vi.fn(), contains: () => true },
+            style: {},
+            matches: () => false,
+            addEventListener: vi.fn()
+        };
+        const deps = panelDeps(container);
+        const { setSidebarOpen } = loadWithTopLayer(deps);
+
+        await expect(setSidebarOpen(true)).resolves.toBeDefined();
+    });
+
+    it('re-raises the panel on a pointer press inside it', () => {
+        const calls = [];
+        const container = popoverContainer({
+            matches: () => true,
+            hidePopover: vi.fn(() => calls.push('hide')),
+            showPopover: vi.fn(() => calls.push('show'))
+        });
+        const { keepPanelOnTop } = loadWithTopLayer(panelDeps(container));
+
+        keepPanelOnTop({ currentTarget: container });
+
+        expect(calls).toEqual(['hide', 'show']);
+    });
+
+    it('does not raise a closed panel on a pointer press', () => {
+        const container = popoverContainer({ classList: { toggle: vi.fn(), contains: () => false } });
+        const { keepPanelOnTop } = loadWithTopLayer(panelDeps(container));
+
+        keepPanelOnTop({ currentTarget: container });
+
+        expect(container.showPopover).not.toHaveBeenCalled();
+    });
+
+    it('shows the open panel again after the guard restores the host', () => {
+        const container = popoverContainer();
+        const deps = {
+            hostGuard: null,
+            createHostGuard: vi.fn(() => ({ start: vi.fn() })),
+            chrome: { runtime: { sendMessage: vi.fn() } },
+            manifest: { name: 'x' },
+            getLineNumber: () => 1,
+            getRootElement: () => ({}),
+            getSideBar: () => container,
+            remountSidebarHost: vi.fn(),
+            isHostTamperedNow: () => false,
+            showPanelInTopLayer: vi.fn()
+        };
+        const { startHostGuard } = load(functionCode('startHostGuard'), ['startHostGuard'])(deps);
+        startHostGuard();
+
+        deps.createHostGuard.mock.calls[0][0].onRestored();
+
+        expect(deps.showPanelInTopLayer).toHaveBeenCalledWith(container);
     });
 });
 

@@ -51,20 +51,6 @@ async function exportAsFile(e) {
     setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-function getHighestZIndex() {
-    let elements = document.body.getElementsByTagName('*')
-    let highestZIndex = 0;
-
-    for (let i = 0; i < elements.length; i++) {
-        let zIndex = parseInt(elements[i]?.style?.zIndex, 10);
-        if (isNaN(zIndex)) zIndex = parseInt(window.getComputedStyle(elements[i])?.zIndex, 10);
-        if (isNaN(zIndex)) { continue; }
-        if (zIndex > highestZIndex) { highestZIndex = zIndex; }
-    }
-
-    return highestZIndex + 1000;
-}
-
 function getLineNumber() {
     const e = new Error();
     const stackLines = e.stack.split("\n").map(line => line.trim());

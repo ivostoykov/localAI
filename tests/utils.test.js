@@ -21,15 +21,14 @@ global.manifest = {
     version: '1.28.29'
 };
 
-const executeUtilsCode = new Function('chrome', 'manifest', 'document', 'window', 'getLineNumber', utilsCode + '; return { getLineNumber, getHighestZIndex, checkExtensionState, validateAndGetTabId, isValidContentScriptTab, modelCanThinkHelper, modelCanUseToolsHelper, isMessagePersistable };');
+const executeUtilsCode = new Function('chrome', 'manifest', 'document', 'window', 'getLineNumber', utilsCode + '; return { getLineNumber, checkExtensionState, validateAndGetTabId, isValidContentScriptTab, modelCanThinkHelper, modelCanUseToolsHelper, isMessagePersistable };');
 
-let getLineNumber, getHighestZIndex, checkExtensionState, validateAndGetTabId, isValidContentScriptTab, modelCanThinkHelper, modelCanUseToolsHelper, isMessagePersistable;
+let getLineNumber, checkExtensionState, validateAndGetTabId, isValidContentScriptTab, modelCanThinkHelper, modelCanUseToolsHelper, isMessagePersistable;
 
 describe('utils.js', () => {
     beforeEach(() => {
         const exports = executeUtilsCode(global.chrome, global.manifest, global.document, global.window, () => 'test');
         getLineNumber = exports.getLineNumber;
-        getHighestZIndex = exports.getHighestZIndex;
         checkExtensionState = exports.checkExtensionState;
         validateAndGetTabId = exports.validateAndGetTabId;
         isValidContentScriptTab = exports.isValidContentScriptTab;
@@ -62,48 +61,6 @@ describe('utils.js', () => {
             expect(lineNumber).toBe('Unknown');
 
             global.Error = originalError;
-        });
-    });
-
-    describe('getHighestZIndex', () => {
-        it('returns base value when no elements', () => {
-            const zIndex = getHighestZIndex();
-
-            expect(zIndex).toBe(1000);
-        });
-
-        it('finds highest z-index from inline styles', () => {
-            const div1 = document.createElement('div');
-            div1.style.zIndex = '100';
-            document.body.appendChild(div1);
-
-            const div2 = document.createElement('div');
-            div2.style.zIndex = '500';
-            document.body.appendChild(div2);
-
-            const zIndex = getHighestZIndex();
-
-            expect(zIndex).toBe(1500);
-        });
-
-        it('ignores invalid z-index values', () => {
-            const div = document.createElement('div');
-            div.style.zIndex = 'auto';
-            document.body.appendChild(div);
-
-            const zIndex = getHighestZIndex();
-
-            expect(zIndex).toBe(1000);
-        });
-
-        it('adds 1000 to highest z-index', () => {
-            const div = document.createElement('div');
-            div.style.zIndex = '2000';
-            document.body.appendChild(div);
-
-            const zIndex = getHighestZIndex();
-
-            expect(zIndex).toBe(3000);
         });
     });
 

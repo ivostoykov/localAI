@@ -41,6 +41,7 @@ function createHostGuard({
     setTimeoutImpl = globalThis.setTimeout,
     clearTimeoutImpl = globalThis.clearTimeout,
     isHostTampered = () => isHostTamperedByDefault(getHost()),
+    onRestored = () => { },
     debug = (...args) => console.debug(...args)
 } = {}) {
     let observer = null;
@@ -134,6 +135,7 @@ function createHostGuard({
         onRemounted() {
             attempt = 0;
             observeHostAttributes();
+            onRestored();
         },
 
         isBlocked() {
