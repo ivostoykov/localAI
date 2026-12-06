@@ -1187,7 +1187,7 @@ function setSessionRowAccessibleNames(row, title) {
 async function deleteAllHistorySessionsClicked(e) {
     e.stopPropagation();
     e.stopImmediatePropagation();
-    if (typeof sidebarActionAllowed === 'function' && !sidebarActionAllowed()) { return; }
+    if (typeof sidebarActionAllowed === 'function' && !sidebarActionAllowed('delete all')) { return; }
     const dialog = getShadowRoot()?.querySelector('#sessionListContainer');
     try {
         await recycleAllSessions();

@@ -80,18 +80,18 @@ function processSidebarRequest(action, payload) {
     }
 }
 
-function guardSidebarAction(action) {
+function guardSidebarAction(action, label) {
     if (!sidebarVisibility) {
         action();
         return true;
     }
-    return sidebarVisibility.guard(action);
+    return sidebarVisibility.guard(action, label);
 }
 
 // Precondition form for handlers that keep their body: shows the blocked message
 // and returns false when the sidebar is not fully visible.
-function sidebarActionAllowed() {
-    return guardSidebarAction(() => true);
+function sidebarActionAllowed(label) {
+    return guardSidebarAction(() => true, label);
 }
 
 async function clearSidebarDraft() {
@@ -167,7 +167,8 @@ async function startSidebarFrame() {
     sidebarDraft = createSidebarDraftController({ tabId: sidebarTabId });
     sidebarVisibility = createSidebarVisibilityController({
         getRoot: () => document.getElementById('laiSidebar'),
-        showMessage: (message, type) => showMessage(message, type)
+        showMessage: (message, type) => showMessage(message, type),
+        requestReport: payload => sidebarChannel?.request('reportVisibilityBlock', payload)
     });
     sidebarReconnector = createSidebarReconnector({
         isConfirmed: async () => {

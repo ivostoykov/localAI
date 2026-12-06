@@ -59,6 +59,19 @@ describe('createVisibilityGate', () => {
         expect(onChange).toHaveBeenLastCalledWith(true, { supported: true });
     });
 
+    it('keeps the last observer entry for diagnostics', () => {
+        const { FakeIntersectionObserver, instances } = createObserverImpl();
+        const gate = createVisibilityGate({ target: {}, IntersectionObserverImpl: FakeIntersectionObserver });
+
+        expect(gate.getLastEntry()).toBeNull();
+
+        instances[0].callback([{ isVisible: false, intersectionRatio: 0.4 }]);
+        expect(gate.getLastEntry()).toEqual({ isVisible: false, intersectionRatio: 0.4 });
+
+        instances[0].callback([{ isVisible: true, intersectionRatio: 1 }]);
+        expect(gate.getLastEntry()).toEqual({ isVisible: true, intersectionRatio: 1 });
+    });
+
     it('falls back to visible when IntersectionObserver is unavailable', () => {
         const onChange = vi.fn();
 

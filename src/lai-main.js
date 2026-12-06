@@ -738,7 +738,7 @@ async function onPromptTextAreaKeyDown(e) {
             showMessage('It looks like there is no propt yet.', 'warning');
             return;
         }
-        if (typeof sidebarActionAllowed === 'function' && !sidebarActionAllowed()) { return; }
+        if (typeof sidebarActionAllowed === 'function' && !sidebarActionAllowed('send')) { return; }
 
         const userInput = await stripDebugCommands(elTarget.value.trim()) ?? "";
         retainSelectedSkills(userInput);
@@ -2771,7 +2771,7 @@ function resetStatusbar() {
 }
 
 function micClicked(e) {
-    if (!stt && !sidebarActionAllowed()) {
+    if (!stt && !sidebarActionAllowed('dictation')) {
         logSpeechError('Speech input requires a fully visible sidebar.');
         return;
     }

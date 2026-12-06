@@ -67,10 +67,11 @@ describe('waitForOpenTransition', () => {
 });
 
 describe('createSidebarVisibilityController', () => {
-    function createGate({ visible = true } = {}) {
+    function createGate({ visible = true, lastEntry = null } = {}) {
         const gate = {
             disconnected: false,
             isVisible: () => visible,
+            getLastEntry: () => lastEntry,
             disconnect() { this.disconnected = true; }
         };
         return gate;
@@ -153,26 +154,104 @@ describe('createSidebarVisibilityController', () => {
         expect(controller.isVisible()).toBe(true);
     });
 
-    it('runs allowed actions and blocks hidden ones with a message', async () => {
+    it('runs allowed actions and reports a blocked one', async () => {
         const showMessage = vi.fn();
+        const requestReport = vi.fn(async () => ({
+            raised: true,
+            found: true,
+            report: { topLayer: ['div#cover'], points: [] }
+        }));
+        const warn = vi.fn();
+        const gate = createGate({ visible: true, lastEntry: { isVisible: false, intersectionRatio: 0.4 } });
+        const controller = createSidebarVisibilityController({
+            getRoot: () => ({}),
+            createGate: () => gate,
+            waitForTransition: async () => { },
+            showMessage,
+            requestReport,
+            warn,
+            now: () => 5000
+        });
+        await controller.enable();
+
+        const allowedAction = vi.fn();
+        expect(controller.guard(allowedAction, 'send')).toBe(true);
+        expect(allowedAction).toHaveBeenCalledTimes(1);
+
+        gate.isVisible = () => false;
+        const blockedAction = vi.fn();
+        expect(controller.guard(blockedAction, 'send')).toBe(false);
+        expect(blockedAction).not.toHaveBeenCalled();
+
+        await vi.waitFor(() => expect(showMessage).toHaveBeenCalled());
+        expect(requestReport).toHaveBeenCalledExactlyOnceWith({ action: 'send' });
+        expect(warn).toHaveBeenNthCalledWith(
+            1,
+            expect.stringContaining('Sidebar action blocked: send'),
+            expect.objectContaining({
+                action: 'send',
+                lastEntry: { isVisible: false, intersectionRatio: 0.4 },
+                visibilityState: expect.any(String),
+                hasFocus: expect.any(Boolean)
+            })
+        );
+        expect(warn).toHaveBeenNthCalledWith(2, expect.stringContaining('Possible covering elements:'), expect.any(Object));
+        expect(showMessage).toHaveBeenCalledWith(expect.stringContaining('brought to the front'), 'warning');
+    });
+
+    it('throttles repeated block reports but still shows the message', async () => {
+        let clock = 1000;
+        const showMessage = vi.fn();
+        const requestReport = vi.fn(async () => ({ raised: false, found: false, report: null }));
+        const warn = vi.fn();
         const gate = createGate({ visible: true });
         const controller = createSidebarVisibilityController({
             getRoot: () => ({}),
             createGate: () => gate,
             waitForTransition: async () => { },
-            showMessage
+            showMessage,
+            requestReport,
+            warn,
+            now: () => clock,
+            throttleMs: 2000
         });
         await controller.enable();
-
-        const allowedAction = vi.fn();
-        expect(controller.guard(allowedAction)).toBe(true);
-        expect(allowedAction).toHaveBeenCalledTimes(1);
-
         gate.isVisible = () => false;
-        const blockedAction = vi.fn();
-        expect(controller.guard(blockedAction)).toBe(false);
-        expect(blockedAction).not.toHaveBeenCalled();
-        expect(showMessage).toHaveBeenCalledWith(expect.stringContaining('not fully visible'), 'warning');
+
+        controller.guard(vi.fn(), 'send');
+        await vi.waitFor(() => expect(showMessage).toHaveBeenCalledTimes(1));
+        controller.guard(vi.fn(), 'send');
+        await vi.waitFor(() => expect(showMessage).toHaveBeenCalledTimes(2));
+
+        expect(requestReport).toHaveBeenCalledTimes(1);
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(showMessage).toHaveBeenLastCalledWith(expect.not.stringContaining('brought to the front'), 'warning');
+
+        clock += 2000;
+        controller.guard(vi.fn(), 'send');
+        await vi.waitFor(() => expect(requestReport).toHaveBeenCalledTimes(2));
+    });
+
+    it('warns when the covering-element report cannot be collected', async () => {
+        const showMessage = vi.fn();
+        const warn = vi.fn();
+        const gate = createGate({ visible: true });
+        const controller = createSidebarVisibilityController({
+            getRoot: () => ({}),
+            createGate: () => gate,
+            waitForTransition: async () => { },
+            showMessage,
+            warn,
+            requestReport: async () => { throw new Error('channel closed'); }
+        });
+        await controller.enable();
+        gate.isVisible = () => false;
+
+        controller.guard(vi.fn(), 'send');
+
+        await vi.waitFor(() => expect(showMessage).toHaveBeenCalled());
+        expect(warn).toHaveBeenLastCalledWith(expect.stringContaining('Could not collect the covering-element report.'), expect.any(Error));
+        expect(showMessage).toHaveBeenCalledWith(expect.not.stringContaining('brought to the front'), 'warning');
     });
 
     it('allows actions before the gate exists', () => {
