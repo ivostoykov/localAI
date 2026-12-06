@@ -7,6 +7,7 @@ const sidebarSource = readFileSync('src/sidebar.html', 'utf8');
 const ribbonSource = readFileSync('src/jslib/user_input_ribbon.js', 'utf8');
 const bindings = mainSource.match(/^(?:const selectedSkillNames|let composerSkills|let attachedRecipeResultId).*$/gm).join('\n');
 const functions = [
+    'adjustHeight',
     'loadComposerSkills', 'onComposerSkillsChanged', 'clearSelectedSkills', 'retainSelectedSkills',
     'laiGetActiveTrigger', 'laiInsertSuggestionSuffix', 'laiShowSuggestions', 'laiHideSuggestions',
     'laiMoveSuggestionSelection', 'laiConfirmSuggestion', 'laiUpdateSuggestions', 'onSuggestionBoxKeyDown',

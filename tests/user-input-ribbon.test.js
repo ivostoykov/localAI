@@ -17,6 +17,7 @@ const setupPicker = new Function(
     'popUserCommandList',
     'clearSelectedSkills',
     `
+    ${mainSource.slice(mainSource.indexOf('function adjustHeight'), mainSource.indexOf('function userInputClicked'))}
     ${pickerSource}
     const userAreaContainer = document.querySelector('.lai-user-area');
     ${mainSource.match(/    const quickPromptBtn = .*\n(?:    quickPromptBtn\?\.addEventListener.*\n)+/)[0]}

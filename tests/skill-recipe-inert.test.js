@@ -96,7 +96,7 @@ describe('recipe execution stays unreachable from model and data paths (#165)', 
         const input = document.getElementById('laiUserInput');
         const bindings = mainSource.match(/^(?:const selectedSkillNames|let composerSkills|let attachedRecipeResultId).*$/gm).join('\n');
         const names = [
-            'laiGetActiveTrigger', 'laiInsertSuggestionSuffix', 'laiShowSuggestions', 'laiHideSuggestions',
+            'adjustHeight', 'laiGetActiveTrigger', 'laiInsertSuggestionSuffix', 'laiShowSuggestions', 'laiHideSuggestions',
             'laiMoveSuggestionSelection', 'laiConfirmSuggestion', 'laiUpdateSuggestions',
             'retainSelectedSkills', 'clearSelectedSkills'
         ];

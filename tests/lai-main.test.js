@@ -56,7 +56,7 @@ global.chrome = {
 const isMessagePersistableCode = utilsCode.match(/function isMessagePersistable\([\s\S]*?\n}\n/)[0];
 
 // Extract the functions we want to test
-const laiMainExports = '; return { laiExtractDataFromResponse, composeStreamingPreviewText, appendStreamChunkToRecipient, resetStreamTracking, clearStreamingRecipient, finaliseStreamRecipient, messageProcessor, setActiveStreamRequestId: value => activeStreamRequestId = value, getActiveStreamRequestId: () => activeStreamRequestId, setActiveStreamSeq: value => activeStreamSeq = value, getActiveStreamSeq: () => activeStreamSeq, isMessagePersistable, setMarkdownSource, getMarkdownSource, copyChatElementContent, copyChatElementContentAsMarkdown, laiSourceTextClicked, addInputCardToUIChatHistory, laiShowCopyHint, restoreTabSessionFromBackground, laiAbortRequest, laiSwapSidebarWithButton, openSidebarPanelIfClosed, reportTabBinding, fetchTabStartupState, acknowledgeTabRequestSnapshot, getStreamResyncInFlight: () => streamResyncInFlight, checkCommandHandler, getSelectionText, showAttachment, userInputFocused, userInputBlurred };';
+const laiMainExports = '; return { laiExtractDataFromResponse, composeStreamingPreviewText, appendStreamChunkToRecipient, resetStreamTracking, clearStreamingRecipient, finaliseStreamRecipient, messageProcessor, setActiveStreamRequestId: value => activeStreamRequestId = value, getActiveStreamRequestId: () => activeStreamRequestId, setActiveStreamSeq: value => activeStreamSeq = value, getActiveStreamSeq: () => activeStreamSeq, isMessagePersistable, setMarkdownSource, getMarkdownSource, copyChatElementContent, copyChatElementContentAsMarkdown, laiSourceTextClicked, addInputCardToUIChatHistory, laiShowCopyHint, restoreTabSessionFromBackground, laiAbortRequest, laiSwapSidebarWithButton, openSidebarPanelIfClosed, reportTabBinding, fetchTabStartupState, acknowledgeTabRequestSnapshot, getStreamResyncInFlight: () => streamResyncInFlight, checkCommandHandler, getSelectionText, showAttachment, userInputClicked, userInputFocused, userInputBlurred, adjustHeight };';
 const frameCode = fs.readFileSync('src/sidebar-frame.js', 'utf8');
 const viewCode = frameCode.slice(frameCode.indexOf('async function applySidebarState'), frameCode.indexOf('function showSidebarConnectionFailure'));
 const executeLaiMainCode = new Function('document', 'window', 'manifest', 'chrome', 'getLineNumber', 'isMessagePersistable',
@@ -1167,6 +1167,95 @@ Third line of thinking`;
     });
 });
 
+describe('prompt layout and focus after a reply (#195)', () => {
+    let prompt;
+    let abort;
+    let popup;
+    let adjustHeight;
+    let processMessage;
+    let setRequest;
+    let hasFocus;
+
+    beforeEach(() => {
+        document.body.innerHTML = `
+            <main id="laiSidebar" class="active">
+                <textarea id="laiUserInput" class="invisible"></textarea>
+                <button id="laiAbort">Abort</button>
+                <div id="sessionListContainer" class="invisible"><button>Close sessions</button></div>
+                <div class="lai-ai-input"><span id="laiActiveAiInput" class="lai-input-text"></span></div>
+            </main>
+        `;
+        prompt = document.getElementById('laiUserInput');
+        abort = document.getElementById('laiAbort');
+        popup = document.getElementById('sessionListContainer');
+        global.getShadowRoot = () => document;
+        global.getSideBar = () => document.getElementById('laiSidebar');
+        const api = executeLaiMainCode(document, window, global.manifest, global.chrome, () => 'test:1', global.isMessagePersistable);
+        adjustHeight = api.adjustHeight;
+        processMessage = api.messageProcessor;
+        setRequest = api.setActiveStreamRequestId;
+        hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+        setRequest('request-195');
+    });
+
+    afterEach(() => {
+        hasFocus.mockRestore();
+        document.body.replaceChildren();
+    });
+
+    it.each(['streamEnd', 'streamAbort', 'streamError'])('restores focus without scrolling on %s', async action => {
+        const focus = vi.spyOn(prompt, 'focus');
+        abort.focus();
+
+        await processMessage({ action, requestId: 'request-195' });
+
+        expect(abort.classList.contains('invisible')).toBe(true);
+        expect(prompt.classList.contains('invisible')).toBe(false);
+        expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+        expect(document.activeElement).toBe(prompt);
+    });
+
+    it('leaves focus on the page when the sidebar document is unfocused', async () => {
+        hasFocus.mockReturnValue(false);
+        const focus = vi.spyOn(prompt, 'focus');
+
+        await processMessage({ action: 'streamEnd', requestId: 'request-195' });
+
+        expect(focus).not.toHaveBeenCalled();
+    });
+
+    it('leaves focus inside the sessions dialog', async () => {
+        popup.classList.remove('invisible');
+        const control = popup.querySelector('button');
+        control.focus();
+
+        await processMessage({ action: 'streamEnd', requestId: 'request-195' });
+
+        expect(document.activeElement).toBe(control);
+    });
+
+    it('sizes the Firefox fallback to the content and respects the CSS maximum', () => {
+        prompt.classList.remove('invisible');
+        prompt.style.maxHeight = '200px';
+        prompt.style.borderWidth = '1px';
+        prompt.value = 'Several lines';
+        vi.spyOn(prompt, 'getClientRects').mockReturnValue([{}]);
+        let contentHeight = 120;
+        Object.defineProperty(prompt, 'scrollHeight', { get: () => contentHeight });
+
+        adjustHeight(prompt);
+        expect(prompt.style.height).toBe('122px');
+
+        contentHeight = 500;
+        adjustHeight(prompt);
+        expect(prompt.style.height).toBe('200px');
+
+        prompt.value = '';
+        adjustHeight(prompt);
+        expect(prompt.style.height).toBe('');
+    });
+});
+
 describe('queryAI session identity (#29)', () => {
     const executeQueryAI = new Function('document', 'window', 'manifest', 'chrome', 'getLineNumber', 'isMessagePersistable',
         tabStateCode + '\n' + isMessagePersistableCode + '\n' + laiMainCode + '; return { queryAI };'
@@ -1207,6 +1296,28 @@ describe('queryAI session identity (#29)', () => {
         expect(sendMessage).not.toHaveBeenCalled();
         expect(global.showMessage).toHaveBeenCalledWith(expect.stringContaining('reload the page'), 'error');
     });
+    it('restores focus after a request error when the sidebar still has focus', async () => {
+        document.body.innerHTML = '<textarea id="laiUserInput" class="invisible"></textarea><button id="laiAbort">Abort</button>';
+        const prompt = document.getElementById('laiUserInput');
+        const abort = document.getElementById('laiAbort');
+        global.getOrCreateActiveSessionId = vi.fn(async () => 'sidebar-session');
+        sendMessage.mockImplementation(async ({ action }) => action === 'fetchData'
+            ? { status: 'error', message: 'Test failure' }
+            : {});
+        const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+        abort.focus();
+
+        try {
+            await queryAI('Hello');
+
+            expect(prompt.classList.contains('invisible')).toBe(false);
+            expect(document.activeElement).toBe(prompt);
+        } finally {
+            hasFocus.mockRestore();
+            document.body.replaceChildren();
+        }
+    });
+
 });
 
 describe('reconcileActiveSessionWithStorage (#29)', () => {
@@ -2402,6 +2513,10 @@ describe('user prompt Markdown rendering (#41)', () => {
         });
 
         const firstCard = document.querySelector('.lai-user-input');
+        const prompt = document.getElementById('laiUserInput');
+        vi.spyOn(prompt, 'getClientRects').mockReturnValue([{}]);
+        Object.defineProperty(prompt, 'scrollHeight', { value: 160 });
+
         await editUserInput({ target: firstCard.querySelector('[data-type="edit"]') }, 'user');
 
         expect(document.getElementById('laiUserInput').value).toBe(original);
@@ -2409,6 +2524,7 @@ describe('user prompt Markdown rendering (#41)', () => {
         expect(global.setActiveSession).not.toHaveBeenCalled();
         expect(global.deleteActiveSession).toHaveBeenCalledOnce();
         expect(sendMessage).toHaveBeenLastCalledWith({ action: 'updateTabState', sessionId: null });
+        expect(parseFloat(prompt.style.height)).toBeGreaterThanOrEqual(160);
     });
 
     it.each([false, true])('cuts a later prompt and its reply from storage (hidden messages: %s)', async (hidden) => {
@@ -2842,7 +2958,7 @@ describe('attachment deletion UI (#76)', () => {
 });
 
 describe('attachment icon interaction (#77)', () => {
-    let showAttachment, userInputFocused, userInputBlurred;
+    let showAttachment, userInputClicked, userInputFocused, userInputBlurred;
     let container, prompt, area;
 
     const addAttachmentIcon = (id = 'attach-1', content = 'job description text file') => {
@@ -2870,7 +2986,7 @@ describe('attachment icon interaction (#77)', () => {
         prompt = document.getElementById('laiUserInput');
         container = document.getElementById('attachContainer');
 
-        ({ showAttachment, userInputFocused, userInputBlurred } = executeLaiMainCode(global.document, global.window, global.manifest, chromeWithUrls, global.getLineNumber, global.isMessagePersistable));
+        ({ showAttachment, userInputClicked, userInputFocused, userInputBlurred } = executeLaiMainCode(global.document, global.window, global.manifest, chromeWithUrls, global.getLineNumber, global.isMessagePersistable));
     });
 
     afterEach(() => {
@@ -2919,12 +3035,20 @@ describe('attachment icon interaction (#77)', () => {
         expect(icon.isConnected).toBe(false);
     });
 
-    it('keeps toggling the focused class on ordinary input focus and blur', async () => {
-        await userInputFocused({ composedPath: () => [prompt, area] });
-        expect(area.classList.contains('focused')).toBe(true);
-
-        userInputBlurred({ composedPath: () => [prompt, area] });
+    it('shows and hides the ribbon without expanding the prompt on click or focus', async () => {
+        const ribbon = document.createElement('div');
+        ribbon.className = 'user-input-ribbon invisible';
+        area.append(ribbon);
+        const event = { target: prompt, composedPath: () => [prompt, area] };
+        userInputClicked(event);
         expect(area.classList.contains('focused')).toBe(false);
+
+        await userInputFocused(event);
+        expect(area.classList.contains('focused')).toBe(false);
+        expect(ribbon.classList.contains('invisible')).toBe(false);
+
+        userInputBlurred(event);
+        expect(ribbon.classList.contains('invisible')).toBe(true);
     });
 });
 

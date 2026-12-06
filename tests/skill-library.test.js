@@ -8,7 +8,7 @@ const constantsSource = read('src/jslib/constants.js');
 const ribbonSource = read('src/jslib/user_input_ribbon.js');
 const sidebarSource = read('src/sidebar.html');
 const mainSource = read('src/lai-main.js');
-const commandSource = ['parseSessionSystemCommand', 'runSessionSystemCommand', 'checkCommandHandler']
+const commandSource = ['adjustHeight', 'parseSessionSystemCommand', 'runSessionSystemCommand', 'checkCommandHandler']
     .map(name => mainSource.match(new RegExp(`^(?:async )?function ${name}\\([\\s\\S]*?^\\}`, 'm'))[0])
     .join('\n');
 const createLibrary = new Function(

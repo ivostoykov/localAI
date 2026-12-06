@@ -213,6 +213,7 @@ local-ai *,
     gap: 10px;
     overflow-y: auto;
     flex: 8;
+    min-height: 0;
     overscroll-behavior: contain;
 }
 
@@ -498,14 +499,8 @@ local-ai *,
     flex-direction: column;
     box-sizing: border-box;
     min-height: 175px;
-/*    padding-bottom: 5px;
-    bottom: 2px;*/
+    flex: none;
     position: relative;
-    transition: all .65s ease-out;
-}
-
-.lai-user-area.focused {
-    height: 500px;
 }
 
 /* div.lai-user-area:has(textarea.invisible) .statusbar {
@@ -579,12 +574,22 @@ local-ai *,
 
 #laiUserInput {
     width: 100%;
+    box-sizing: border-box;
     z-index: 0;
     position: relative;
     overflow: auto;
     height: 0;
     min-height: calc(3lh + 6px);
-    flex: 1 1 auto;
+    max-height: 40vh;
+    flex: 1 0 auto;
+    resize: none;
+}
+
+@supports (field-sizing: content) {
+    #laiUserInput:not(:placeholder-shown) {
+        field-sizing: content;
+        height: auto;
+    }
 }
 
 /* status bar user input ribbon*/
