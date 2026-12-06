@@ -32,13 +32,14 @@ function loadSessionCommands({
     sessionId = 'session-7',
     getActiveSessionId = vi.fn(async () => sessionId),
     getSession = vi.fn(async () => ({ messages: [] })),
-    copyWithFeedback = vi.fn()
+    copyWithFeedback = vi.fn(),
+    sendMessage = vi.fn(async () => ({}))
 } = {}) {
     const transcriptCode = fs.readFileSync(path.join(__dirname, '../src/jslib/session-transcript.js'), 'utf-8');
     const api = new Function(
         'getActiveSessionId', 'getSession', 'copyWithFeedback', 'renderModelTranscriptText',
         'laiActiveSessionId', 'laiAbortRequest', 'recycleActiveSession', 'createNewSessionClicked',
-        'getShadowRoot', 'showMessage', 'laiHideSuggestions', 'manifest', 'getLineNumber',
+        'getShadowRoot', 'showMessage', 'laiHideSuggestions', 'manifest', 'getLineNumber', 'chrome',
         `let activeStreamRequestId = ${JSON.stringify(streamRequestId)};
 ${sessionCommandCode}
 ${transcriptCode}
@@ -51,9 +52,10 @@ return {
     )(
         getActiveSessionId, getSession, copyWithFeedback, vi.fn(),
         sessionId, laiAbortRequest, recycleActiveSession, createNewSessionClicked,
-        () => shadowRoot, showMessage, vi.fn(), { name: 'Local AI helper' }, () => 'test:1'
+        () => shadowRoot, showMessage, vi.fn(), { name: 'Local AI helper' }, () => 'test:1',
+        { runtime: { sendMessage } }
     );
-    return { api, recycleActiveSession, createNewSessionClicked, laiAbortRequest, showMessage, shadowRoot, getSession, copyWithFeedback };
+    return { api, recycleActiveSession, createNewSessionClicked, laiAbortRequest, showMessage, shadowRoot, getSession, copyWithFeedback, sendMessage };
 }
 
 describe('/new and /delete parsing (#142)', () => {
@@ -75,6 +77,12 @@ describe('/new and /delete parsing (#142)', () => {
         ['/export_md', 'export_md', false],
         ['/exp', 'export', false],
         [' /EXP_MD ', 'export_md', false],
+        ['/options', 'options', false],
+        ['/option', 'options', false],
+        ['/opt', 'options', false],
+        ['  /OPTIONS ', 'options', false],
+        ['/options foo', 'options', true],
+        ['/opt x', 'options', true],
         ['  /DELETE \n', 'delete', false],
         ['/New', 'new', false],
         ['/delete now', 'delete', true],
@@ -85,12 +93,16 @@ describe('/new and /delete parsing (#142)', () => {
         expect(api.parseSessionSystemCommand(value)).toEqual({ command, typedName, hasArguments });
     });
 
-    it.each(['/news', '/delete-x', '/deleted', '/new_x', '/ delete', 'delete', '/'])(
+    it.each(['/news', '/delete-x', '/deleted', '/new_x', '/optionsx', '/optionx', '/optx', '/ delete', 'delete', '/'])(
         'does not treat %j as a session command',
         value => {
             expect(api.parseSessionSystemCommand(value)).toBeNull();
         }
     );
+
+    it.each(['options', 'option', 'opt', 'OPTIONS'])('treats %s as a system command name', name => {
+        expect(isSystemCommandName(name)).toBe(true);
+    });
 });
 
 describe('session command handling (#142)', () => {
@@ -144,6 +156,16 @@ return checkCommandHandler;`
         expect(runSessionSystemCommand).toHaveBeenCalledWith('new', userInput);
     });
 
+    it.each(['/options', '/option', '/opt', '  /OPT  '])('dispatches %s as options', async value => {
+        const runSessionSystemCommand = vi.fn(async () => undefined);
+        const { handler } = loadHandler(runSessionSystemCommand);
+        const userInput = { value };
+
+        expect(await handler(userInput)).toBe(true);
+
+        expect(runSessionSystemCommand).toHaveBeenCalledWith('options', userInput);
+    });
+
     it.each([
         ['/delete now', 'delete'],
         ['/del x', 'del'],
@@ -155,7 +177,9 @@ return checkCommandHandler;`
         ['/export text', 'export'],
         ['/export_md text', 'export_md'],
         ['/exp text', 'exp'],
-        ['/EXP_MD\ntext', 'EXP_MD']
+        ['/EXP_MD\ntext', 'EXP_MD'],
+        ['/options foo', 'options'],
+        ['/opt x', 'opt']
     ])('leaves %s unsent and quotes the typed command in the message', async (value, typedName) => {
         const runSessionSystemCommand = vi.fn(async () => undefined);
         const { handler, showMessage } = loadHandler(runSessionSystemCommand);
@@ -256,6 +280,40 @@ describe('session command execution (#142)', () => {
 
         expect(built.laiAbortRequest).not.toHaveBeenCalled();
         expect(built.createNewSessionClicked).toHaveBeenCalledWith(null, built.shadowRoot);
+    });
+
+    it('opens the Options page without touching the session or an active reply', async () => {
+        const built = loadSessionCommands({ streamRequestId: 'live-request' });
+        const input = { value: '/opt' };
+
+        await built.api.runSessionSystemCommand('options', input);
+
+        expect(input.value).toBe('');
+        expect(built.sendMessage).toHaveBeenCalledExactlyOnceWith({ action: 'openOptionsPage' });
+        expect(built.laiAbortRequest).not.toHaveBeenCalled();
+        expect(built.createNewSessionClicked).not.toHaveBeenCalled();
+        expect(built.recycleActiveSession).not.toHaveBeenCalled();
+    });
+
+    it('warns and shows a message when the Options page cannot be opened', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => { });
+        try {
+            const built = loadSessionCommands({
+                sendMessage: vi.fn(async () => { throw new Error('no receiver'); })
+            });
+            const input = { value: '/options' };
+
+            await built.api.runSessionSystemCommand('options', input);
+
+            expect(input.value).toBe('');
+            expect(warn).toHaveBeenCalledWith(
+                expect.stringContaining('Could not open the Options page: no receiver'),
+                expect.any(Error)
+            );
+            expect(built.showMessage).toHaveBeenCalledWith('Could not open the Options page.', 'warning');
+        } finally {
+            warn.mockRestore();
+        }
     });
 
     it('logs the deleted session id only when /delete succeeded', async () => {

@@ -113,6 +113,9 @@ describe('showHelp rendering (#101)', () => {
         expect(entries).toContain('/del: Alias for /delete');
         expect(entries).toContain('/skills: Open the Skills panel (alias /skill)');
         expect(entries).toContain('/skill: Alias for /skills');
+        expect(entries).toContain('/options: Open the Options page');
+        expect(entries).toContain('/option: Alias for /options');
+        expect(entries).toContain('/opt: Alias for /options');
         expect(entries).toContain('/new: User new (shadowed by system command)');
         expect(entries.some(entry => entry.startsWith('/summary'))).toBe(false);
     });

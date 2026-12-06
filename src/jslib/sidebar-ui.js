@@ -41,6 +41,9 @@ var userPredefinedCmd = [
   { "commandName": "exp", "commandDescription": "Alias for /export" },
   { "commandName": "export_md", "commandDescription": "Download the active session as Markdown" },
   { "commandName": "exp_md", "commandDescription": "Alias for /export_md" },
+  { "commandName": "options", "commandDescription": "Open the Options page" },
+  { "commandName": "option", "commandDescription": "Alias for /options" },
+  { "commandName": "opt", "commandDescription": "Alias for /options" },
   { "commandName": "help", "commandDescription": "Show the help and stop" }
 ];
 
