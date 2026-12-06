@@ -1,5 +1,12 @@
 # Local AI - Changelog
 
+## [1.34.5] - 2026-12-06
+
+### Fixes
+
+- After a reply finishes, is aborted or fails, the prompt has focus again, so you can type straight away. Focus stays put if you have moved to the page or opened a dialog in the sidebar (#195).
+- The prompt no longer jumps to a fixed tall size when it gets focus, which covered the end of long replies. It now grows with its text up to 40% of the panel height and then scrolls (#195).
+
 ## [1.34.4] - 2026-12-06
 
 ### Changes
