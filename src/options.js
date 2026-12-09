@@ -32,21 +32,12 @@ document.addEventListener('DOMContentLoaded', async (e) => {
     watchExternalToolsDeprecationDialog();
 });
 
-// Settings can change while this page is open, for example when /debug is sent from the sidebar.
 chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'sync' || !changes[storageOptionKey]) { return; }
-    const settings = changes[storageOptionKey].newValue;
-    if (!settings) { return; }
-    Object.entries(settings).forEach(([key, value]) => {
-        const element = document.getElementById(key);
-        if (!element) { return; }
-        if (element.type === 'checkbox') {
-            element.checked = !!value;
-            return;
-        }
-        if (element === document.activeElement) { return; }
-        element.value = value;
-    });
+    const { oldValue, newValue } = changes[storageOptionKey];
+    if (newValue?.debug === undefined || newValue.debug === oldValue?.debug) { return; }
+    const debug = document.getElementById('debug');
+    if (debug) { debug.checked = !!newValue.debug; }
 });
 
 document.addEventListener('keydown', (e) => {

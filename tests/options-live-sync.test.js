@@ -27,34 +27,46 @@ ${read('src/options.js')}`);
     return { document: window.document, listeners };
 }
 
+function changeDebug({ document, listeners }, oldValue, newValue) {
+    listeners.forEach(listener => listener({ laiOptions: { oldValue, newValue } }, 'sync'));
+}
+
 describe('Options page follows settings changed elsewhere', () => {
     it('checks the Debug box when /debug enables it in the sidebar', () => {
-        const { document, listeners } = loadOptionsPage();
-        const debug = document.getElementById('debug');
-        debug.checked = false;
+        const page = loadOptionsPage();
+        page.document.getElementById('debug').checked = false;
 
-        listeners.forEach(listener => listener({ laiOptions: { oldValue: { debug: false }, newValue: { debug: true } } }, 'sync'));
+        changeDebug(page, { debug: false }, { debug: true });
 
-        expect(debug.checked).toBe(true);
+        expect(page.document.getElementById('debug').checked).toBe(true);
     });
 
     it('unchecks the Debug box when /nodebug disables it in the sidebar', () => {
-        const { document, listeners } = loadOptionsPage();
-        const debug = document.getElementById('debug');
-        debug.checked = true;
+        const page = loadOptionsPage();
+        page.document.getElementById('debug').checked = true;
 
-        listeners.forEach(listener => listener({ laiOptions: { oldValue: { debug: true }, newValue: { debug: false } } }, 'sync'));
+        changeDebug(page, { debug: true }, { debug: false });
 
-        expect(debug.checked).toBe(false);
+        expect(page.document.getElementById('debug').checked).toBe(false);
     });
 
-    it('ignores changes outside the sync options', () => {
-        const { document, listeners } = loadOptionsPage();
-        const debug = document.getElementById('debug');
-        debug.checked = false;
+    it('leaves unsaved edits to other fields alone when debug flips', () => {
+        const page = loadOptionsPage();
+        const instructions = page.document.getElementById('systemInstructions');
+        instructions.value = 'Unsaved instructions';
 
-        listeners.forEach(listener => listener({ laiOptions: { newValue: { debug: true } } }, 'local'));
+        changeDebug(page, { debug: false, systemInstructions: 'Stored instructions' }, { debug: true, systemInstructions: 'Stored instructions' });
 
-        expect(debug.checked).toBe(false);
+        expect(instructions.value).toBe('Unsaved instructions');
+    });
+
+    it('does not touch the Debug box when debug is unchanged', () => {
+        const page = loadOptionsPage();
+        const debug = page.document.getElementById('debug');
+        debug.checked = true;
+
+        changeDebug(page, { debug: false, systemInstructions: 'Old' }, { debug: false, systemInstructions: 'New' });
+
+        expect(debug.checked).toBe(true);
     });
 });
