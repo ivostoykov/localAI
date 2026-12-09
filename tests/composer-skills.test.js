@@ -59,7 +59,6 @@ describe('explicit Skills selection in the composer (#150)', () => {
             isAskingForHelp: () => false,
             checkCommandHandler: async () => false,
             sidebarActionAllowed: () => true,
-            stripDebugCommands: async text => text,
             renderUserPromptCard: vi.fn(),
             addInputCardToUIChatHistory: vi.fn(),
             hideUserInputRibbon: vi.fn(),
@@ -113,13 +112,23 @@ describe('explicit Skills selection in the composer (#150)', () => {
         ['a$b', null],
         ['${PATH}', null],
         ['$5', '5'],
-        ['$HOME', 'HOME']
+        ['$HOME', 'HOME'],
+        ['@', null],
+        ['@{', null],
+        ['@{{page}}', null]
     ])('detects the trigger and initial matches for %j', (text, filter) => {
         type(text);
         expect(api.laiGetActiveTrigger(input)).toEqual(filter === null ? null : { type: '$', filter });
         if (filter === null || filter === '5' || filter === 'HOME') {
             expect(box.classList.contains('invisible')).toBe(true);
         }
+    });
+
+    it('sends a typed placeholder to the request unchanged', async () => {
+        type('Summarise @{{page}}');
+        await key('Enter');
+
+        expect(sent()).toMatchObject({ action: 'fetchData', data: { userInput: 'Summarise @{{page}}' } });
     });
 
     it('re-filters synchronously by prefix, name and description without rereading storage', () => {

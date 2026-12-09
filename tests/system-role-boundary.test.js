@@ -32,7 +32,7 @@ const systemMessages = messages => messages.filter(message => message.role === '
 const referenceMessages = (messages, label) => messages.filter(message => message.content?.includes(`[${label}]:`));
 
 async function seedLaterTurnSession(memory, sessionId, tabId) {
-    await memory.buildOptimisedContext(sessionId, 'Read @{{page}}', 1, null, PAGE, [ATTACHMENT], 'hash-1', false, tabId);
+    await memory.buildOptimisedContext(sessionId, 'Read the page', 1, null, PAGE, [ATTACHMENT], 'hash-1', false, tabId);
     for (let turn = 1; turn <= 4; turn++) {
         await memory.storeTurn(sessionId, turn, `Question ${turn}`, `Answer ${turn}`);
     }
@@ -162,8 +162,6 @@ describe('system role boundary (#105)', () => {
                 resolveModelNameForRequest: vi.fn(async model => model),
                 applyAutomaticModelOptions: vi.fn(async data => data),
                 getSessionForRequest: vi.fn(async id => ({ id, messages: structuredClone(priorMessages), titleGenerated: true })),
-                processCommandArguments: vi.fn(async () => ({ pageContent: null, pageHash: null })),
-                replaceCommandPlaceholders: text => text,
                 backgroundMemory: memory,
                 getVisibleSessionMessages: messages => messages,
                 saveSession: vi.fn(async () => true),
@@ -268,7 +266,7 @@ describe('system role boundary (#105)', () => {
                     { role: 'user', content: `Question ${index + 1}` }, { role: 'assistant', content: `Answer ${index + 1}` }
                 ]).flat()
             }));
-            await memory.buildOptimisedContext(env.sessionId, 'Read @{{page}}', 1, null, PAGE, [ATTACHMENT], 'hash-1', false, 7);
+            await memory.buildOptimisedContext(env.sessionId, 'Read the page', 1, null, PAGE, [ATTACHMENT], 'hash-1', false, 7);
             for (let index = 1; index <= priorTurns; index++) {
                 await memory.storeTurn(env.sessionId, index, `Question ${index}`, `Answer ${index}`);
             }

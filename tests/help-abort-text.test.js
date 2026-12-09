@@ -16,7 +16,6 @@ const executeLaiMainCode = new Function(
     'getLineNumber',
     'chrome',
     'getShadowRoot',
-    'commandPlaceholders',
     'userPredefinedCmd',
     'aiUserCommands',
     'getShadowedCommandSuffix',
@@ -27,7 +26,7 @@ const sidebarUiCode = fs.readFileSync(path.join(__dirname, '../src/jslib/sidebar
 const { userPredefinedCmd: systemCommands, getShadowedCommandSuffix: shadowSuffix } =
     new Function(sidebarUiCode + '\nreturn { userPredefinedCmd, getShadowedCommandSuffix };')();
 
-function setup({ placeholders = {}, userCommands = [], predefined = systemCommands } = {}) {
+function setup({ userCommands = [], predefined = systemCommands } = {}) {
     const dom = new JSDOM(`<!DOCTYPE html><html><body>
         <div id="laiSidebar">
             <textarea id="laiUserInput"></textarea>
@@ -36,7 +35,6 @@ function setup({ placeholders = {}, userCommands = [], predefined = systemComman
         <template id="helpTemplate">
             <div id="helpPopup">
                 <button class="help-close-btn"></button>
-                <ul id="placeholderCommandList"></ul>
                 <ul id="systemCommandList"></ul>
             </div>
         </template>
@@ -49,7 +47,6 @@ function setup({ placeholders = {}, userCommands = [], predefined = systemComman
         () => 'test:1',
         chrome,
         () => document,
-        placeholders,
         predefined,
         userCommands,
         shadowSuffix
@@ -60,27 +57,27 @@ function setup({ placeholders = {}, userCommands = [], predefined = systemComman
 
 describe('showHelp rendering (#101)', () => {
     it('renders help entries with a bold command name and plain description', () => {
-        const { document, showHelp } = setup({ placeholders: { '/help': 'Show this help' } });
+        const { document, showHelp } = setup({ predefined: [{ commandName: 'demo', commandDescription: 'Show this help' }] });
 
         showHelp();
 
-        const item = document.querySelector('#placeholderCommandList li');
+        const item = document.querySelector('#systemCommandList li');
         expect(item.firstElementChild.tagName).toBe('STRONG');
-        expect(item.querySelector('strong').textContent).toBe('/help');
-        expect(item.textContent).toBe('/help: Show this help');
+        expect(item.querySelector('strong').textContent).toBe('/demo');
+        expect(item.textContent).toBe('/demo: Show this help');
     });
 
     it('keeps markup in a help entry as literal text', () => {
-        const name = '/he<img src="missing.png" onerror="globalThis.__helpMarkupRan = true">lp';
+        const commandName = 'he<img src="missing.png" onerror="globalThis.__helpMarkupRan = true">lp';
         const description = 'Text <b>bold</b> <script>globalThis.__helpMarkupRan = true</script>';
         globalThis.__helpMarkupRan = false;
-        const { document, showHelp } = setup({ placeholders: { [name]: description } });
+        const { document, showHelp } = setup({ predefined: [{ commandName, commandDescription: description }] });
 
         showHelp();
 
         const item = document.querySelector('#helpPopup li');
-        expect(item.textContent).toBe(`${name}: ${description}`);
-        expect(item.querySelector('strong').textContent).toBe(name);
+        expect(item.textContent).toBe(`/${commandName}: ${description}`);
+        expect(item.querySelector('strong').textContent).toBe(`/${commandName}`);
         expect(item.querySelectorAll('img, script')).toHaveLength(0);
         expect(item.querySelectorAll('b')).toHaveLength(0);
         expect(globalThis.__helpMarkupRan).toBe(false);
@@ -88,13 +85,21 @@ describe('showHelp rendering (#101)', () => {
     });
 
     it('keeps the click interaction that inserts the command into the prompt', () => {
-        const { document, showHelp } = setup({ placeholders: { '/help': 'Show this help' } });
+        const { document, showHelp } = setup({ predefined: [{ commandName: 'demo', commandDescription: 'Show this help' }] });
         document.getElementById('laiUserInput').value = 'prefix';
 
         showHelp();
         document.querySelector('#helpPopup li').click();
 
-        expect(document.getElementById('laiUserInput').value).toBe('prefix /help');
+        expect(document.getElementById('laiUserInput').value).toBe('prefix /demo');
+    });
+
+    it('lists no removed placeholder entries', () => {
+        const { document, showHelp } = setup();
+
+        showHelp();
+
+        expect(document.querySelector('#helpPopup').textContent).not.toContain('@{{');
     });
 
     it('lists the session slash commands and marks shadowed custom commands', () => {
@@ -116,6 +121,9 @@ describe('showHelp rendering (#101)', () => {
         expect(entries).toContain('/options: Open the Options page');
         expect(entries).toContain('/option: Alias for /options');
         expect(entries).toContain('/opt: Alias for /options');
+        expect(entries).toContain('/dump: Write the last raw model response to the console');
+        expect(entries).toContain('/debug: Enable debug logging');
+        expect(entries).toContain('/nodebug: Disable debug logging');
         expect(entries).toContain('/new: User new (shadowed by system command)');
         expect(entries.some(entry => entry.startsWith('/summary'))).toBe(false);
     });

@@ -665,3 +665,9 @@ async function debugBtnInit(btn){
         noDebugImg.classList.add('invisible');
     }
 }
+
+chrome.storage.onChanged?.addListener((changes, areaName) => {
+    if (areaName !== 'sync' || changes[storageOptionKey]?.newValue?.debug === undefined) { return; }
+    const btn = getShadowRoot()?.querySelector('#debugBtn');
+    if (btn) { void debugBtnInit(btn); }
+});

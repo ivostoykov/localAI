@@ -339,7 +339,7 @@ describe('session tab tools (#62)', () => {
         expect(env.deps.backgroundMemory.addPageToSession).not.toHaveBeenCalled();
         expect(env.chrome.storage.local.set).not.toHaveBeenCalled();
         expect(env.storage.set).not.toHaveBeenCalled();
-        const nextContext = await memory.buildOptimisedContext('s1', '@{{page}}', 2, '', null, [], null, true, 1);
+        const nextContext = await memory.buildOptimisedContext('s1', 'the page', 1, '', null, [], null, true, 1);
         expect(nextContext).toContainEqual({ role: 'user', content: '[PAGE CONTENT]:\nOrigin page' });
         expect(JSON.stringify(nextContext)).not.toContain('Other page content');
         expect(storedContext.pageUrl).toBe('https://example.com/1');

@@ -32,6 +32,14 @@ document.addEventListener('DOMContentLoaded', async (e) => {
     watchExternalToolsDeprecationDialog();
 });
 
+chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== 'sync' || !changes[storageOptionKey]) { return; }
+    const { oldValue, newValue } = changes[storageOptionKey];
+    if (newValue?.debug === undefined || newValue.debug === oldValue?.debug) { return; }
+    const debug = document.getElementById('debug');
+    if (debug) { debug.checked = !!newValue.debug; }
+});
+
 document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();

@@ -961,122 +961,6 @@ async function resolveToolCalls(toolCall, tab, sessionId = null, navigationSessi
     }
 }
 
-async function processCommandPlaceholders(userInputValue, existingAttachments = [], tabId) {
-    if (!tabId) {
-        const hasPageCommand = /@\{\{page\}\}/.test(userInputValue);
-        if (hasPageCommand) {
-            console.warn(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Page command requires valid tabId, attempting to get active tab`);
-            tabId = await validateAndGetTabId(null);
-        }
-    }
-
-    const userCommands = [...userInputValue.matchAll(/@\{\{([\s\S]+?)\}\}/gm)];
-    const newAttachments = [];
-
-    const existingCmds = new Set((existingAttachments ?? []).map(att => att.cmd).filter(Boolean));
-
-    for (const cmd of userCommands) {
-        let cmdText = '';
-        if (Array.isArray(cmd)) { cmdText = cmd[1]?.trim(); }
-        if (!cmdText) { continue; }
-
-        if (existingCmds.has(cmdText)) { continue; }
-
-        let attachment;
-        switch (cmdText) {
-            case 'page': {
-                const freshContent = await callContentScriptExtractor(tabId, 'getEnhancedPageContent', null);
-                if (!freshContent || freshContent.startsWith('Error')) {
-                    console.warn(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Failed to extract page content for @{{page}}`);
-                    logDiagnostic('warn', `>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Failed to extract page content detail`, freshContent);
-                } else {
-                    const tab = await chrome.tabs.get(tabId).catch(() => null);
-                    const freshHash = await generatePageHash(tab?.url || '', freshContent);
-                    attachment = {
-                        cmd: 'page',
-                        type: "snippet",
-                        content: freshContent,
-                        sourceUrl: tab?.url || 'unknown',
-                        pageHash: freshHash
-                    };
-                }
-                console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Command @{{${cmdText}}} received. Attachment created`, attachment);
-                break;
-            }
-            case 'now':
-                attachment = {
-                    cmd: 'now',
-                    type: "snippet",
-                    content: `current date and time or timestamp is: ${(new Date()).toISOString()}`,
-                    sourceUrl: 'system'
-                };
-                console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Command @{{${cmdText}}} received. Attachment created`, attachment);
-                break;
-            case "today":
-                attachment = {
-                    cmd: 'today',
-                    type: "snippet",
-                    content: `current date is: ${(new Date()).toISOString().split('T')[0]}`,
-                    sourceUrl: 'system'
-                };
-                console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Command @{{${cmdText}}} received. Attachment created`, attachment);
-                break;
-            case "time":
-                attachment = {
-                    cmd: 'time',
-                    type: "snippet",
-                    content: `current time is: ${(new Date()).toISOString().split('T')[1]}`,
-                    sourceUrl: 'system'
-                };
-                console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Command @{{${cmdText}}} received. Attachment created`, attachment);
-                break;
-        }
-
-        if (attachment) {
-            attachment.id = crypto.randomUUID();
-            newAttachments.push(attachment);
-            existingCmds.add(cmdText);
-        }
-    }
-
-    return newAttachments;
-}
-
-function replaceCommandPlaceholders(userInput) {
-    const CMD_LABELS = {
-        'page': 'page content',
-        'now': 'timestamp',
-        'today': 'current date',
-        'time': 'current time'
-    };
-
-    let cleaned = userInput;
-    Object.entries(CMD_LABELS).forEach(([cmd, label]) => {
-        const regex = new RegExp(`@\\{\\{${cmd}\\}\\}`, 'g');
-        cleaned = cleaned.replace(regex, `[see ${label} attachment]`);
-    });
-
-    return cleaned;
-}
-
-async function processCommandArguments(userInput, attachments, tabId) {
-    let pageContent = null;
-    let pageHash = null;
-    const commandAttachments = await processCommandPlaceholders(userInput, attachments, tabId);
-    if (commandAttachments.length > 0) {
-        console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Processed ${commandAttachments.length} command placeholder(s)`);
-        attachments.push(...commandAttachments);
-
-        const pageAttachment = commandAttachments.find(att => att.cmd === 'page');
-        if (pageAttachment) {
-            pageContent = pageAttachment.content;
-            pageHash = pageAttachment.pageHash;
-            console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Page content added: ${pageContent.length} chars, hash: ${pageHash}`);
-        }
-    }
-    return { pageContent, pageHash };
-}
-
 function registerRequestController(tabId, controller) {
     if (tabId == null) { return; }
     controllers.set(tabId, controller);
@@ -1279,19 +1163,17 @@ async function fetchDataAction(request, sender) {
         const attachmentNames = attachments.map(attachment => attachment?.filename)
             .filter(name => typeof name === 'string' && name.trim()
                 && name !== 'Page Content' && !name.startsWith('Page context:'));
-        const { pageContent, pageHash } = await processCommandArguments(userInput, attachments, tabId);
-        const cleanedUserInput = replaceCommandPlaceholders(userInput);
         const systemInstructions = selectSystemInstructions(request.systemInstructions, laiOptions?.systemInstructions);
         console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - About to call buildOptimisedContext, backgroundMemory is:`, typeof backgroundMemory);
 
         const optimisedMessages = await backgroundMemory.buildOptimisedContext(
             activeSession?.id,
-            cleanedUserInput,
+            userInput,
             turnNumber,
             systemInstructions,
-            pageContent,
+            null,
             attachments,
-            pageHash,
+            null,
             toolsEnabled,
             tabId
         );
@@ -1369,7 +1251,7 @@ async function fetchDataAction(request, sender) {
         try {
             if (canUseTools && skills.length > 0) {
                 const userAssistantMessages = (previousSessionMessages || []).filter(m => m.role === 'user' || m.role === 'assistant');
-                ranking = await rankSkills(skills, cleanedUserInput, userAssistantMessages, controller.signal, {
+                ranking = await rankSkills(skills, userInput, userAssistantMessages, controller.signal, {
                     enabled: laiOptions.decisionModelEnabled === true,
                     selectedNames
                 });
@@ -1604,7 +1486,7 @@ async function fetchDataAction(request, sender) {
             // The answer has already been delivered here, so cancellation only skips the title instead of aborting the stream.
             const cancelledAfterAnswer = await throwIfRequestCancelled(controller, tabId).then(() => false, () => true);
             if (!cancelledAfterAnswer && turnNumber === 1 && !activeSession?.titleGenerated && !activeSession?.titleManual) {
-                await generateAndUpdateSessionTitle(cleanedUserInput, activeSession.id, sender.tab);
+                await generateAndUpdateSessionTitle(userInput, activeSession.id, sender.tab);
             }
         }
         catch (e) {

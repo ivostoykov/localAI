@@ -117,7 +117,7 @@ The same two actions are available from the keyboard: send `/new` to start a new
 
 <img src="media/temperature.svg" height="30" alt="Modifiers"/> - Show some of the model's [modifiers](#modifiers).
 
-Each tab's panel has its own session. A prompt sent from one tab does not include another tab's conversation or attachments unless you have explicitly restored the same session in both tabs, and it does not automatically reuse page content captured in another tab. A tool-capable model can explicitly read another tab sharing the session through the [session tab tools](#session-tab-tools). Navigating within a tab keeps its panel state and conversation; an in-progress reply reconnects when the next page is ready. A restored session is bound to the tab where it was restored only. If the same session is restored in two tabs, they share its history and attachments, but page content captured in one tab is not reused in the other. Such a session keeps only the most recently captured page, so capturing a page in one tab drops the page remembered for the other tab; use `@{{page}}` to include it again. If a session open in a panel is deleted, from another tab or the Options page, that panel is cleared and the next prompt starts a new session.
+Each tab's panel has its own session. A prompt sent from one tab does not include another tab's conversation or attachments unless you have explicitly restored the same session in both tabs, and it does not automatically reuse page content captured in another tab. A tool-capable model can explicitly read another tab sharing the session through the [session tab tools](#session-tab-tools). Navigating within a tab keeps its panel state and conversation; an in-progress reply reconnects when the next page is ready. A restored session is bound to the tab where it was restored only. If the same session is restored in two tabs, they share its history and attachments, but page content captured in one tab is not reused in the other. Such a session keeps only the most recently captured page, so capturing a page in one tab drops the page remembered for the other tab; ask the model to read the page again with the page tools. If a session open in a panel is deleted, from another tab or the Options page, that panel is cleared and the next prompt starts a new session.
 
 Sessions can be managed also from the [Options](#options) page.
 
@@ -231,10 +231,7 @@ Click on the file icon to delete it.
 
 While typing in the prompt area, a hint box appears automatically above the input field when a command trigger is detected, helping to discover and complete available commands without having to memorise them.
 
-There are two triggers:
-
-- **`/`** — lists slash commands (system and custom). Type `/` preceded by a space or at the start of a line to open the list.
-- **`@`** — lists context placeholders. Type `@` preceded by a space or at the start of a line to open the list. The trigger remains active while the input matches `@`, `@{`, or `@{{...`; any other character after `@` closes the box.
+Type `/` preceded by a space or at the start of a line to open the list of slash commands (system and custom).
 
 As you continue typing after the trigger, the list filters to matching entries. The box closes automatically when no matches remain or a non-matching character is typed.
 
@@ -251,14 +248,12 @@ As you continue typing after the trigger, the list filters to matching entries. 
 | Input | Result |
 |-------|--------|
 | `/list` | Shows slash commands matching `list` |
-| `summarise @{{page}}` | `@` preceded by a space — valid trigger |
-| `@{{now}}: do something` | `@` at line start — valid trigger |
-| `test@mail.com` | No preceding space — not triggered |
+| `test@mail.com` | No slash at the start of a line or after a space — not triggered |
 | `tell me 2/3` | No preceding space — not triggered |
 
 #### System Commands
 
-There are two types of commands: system and custom. System commands start with `@` and are enclosed within double brackets `{{}}`. Those are predefined commands and cannot be modified. To view the list of the available system commands type `/help`.
+There are two types of commands: system and custom. System commands start with `/`, are predefined and cannot be modified. To view the list of the available system commands type `/help`.
 
 ![System commands](media/help.png)
 
@@ -272,7 +267,7 @@ To list all available commands type `/list` and press `Enter`.
 
 On the top of the list there are two buttons: `Close` (<img src="src/img/remove-all.svg" height="26" alt="Close"/>) on the right and `New` (<img src="src/img/new.svg" height="26" alt="New"/>) on the left. Custom commands could be imported (<img src="src/img/import.svg" height="26" alt="Close"/>) and exported (<img src="src/img/export.svg" height="26" alt="Close"/>) from here.
 
-Built-in commands include `/add`, `/list`, `/error`, `/session` (opens the [sessions dialog](#session)), `/new` (starts a new session and keeps the current one saved), `/delete` or `/del` (deletes the current session and starts a new one), `/skills` or `/skill` (opens the [Skills panel](#skills)), and `/options` (aliases `/option` and `/opt`) to open the [Options](#options) page.
+Built-in commands include `/add`, `/list`, `/error`, `/dump` (writes the last reply's raw model response to the browser console for the page where the sidebar is open; a reply keeps its raw response only while Debug was on), `/debug` and `/nodebug` (switch Debug logging, the same setting as the Options checkbox), `/session` (opens the [sessions dialog](#session)), `/new` (starts a new session and keeps the current one saved), `/delete` or `/del` (deletes the current session and starts a new one), `/skills` or `/skill` (opens the [Skills panel](#skills)), and `/options` (aliases `/option` and `/opt`) to open the [Options](#options) page.
 
 Send `/close` on its own to hide the panel, just as the ribbon close button does. Capitalisation and surrounding whitespace are ignored. A reply already in progress continues in the background. Prompts such as `/close foo` and `please /close` are sent as ordinary text.
 
@@ -302,13 +297,7 @@ Pressing `Enter` will execute it as if it has been typed as a prompt text follow
 
 To view available custom commands, type `/list` in the prompt.
 
-Custom command can include system commands. Example:
-
-```
-summarise @{{page}}
-```
-
-This will send the content of the page from current active tab to the AI with a requiest to generate a summary.
+A custom command is a saved prompt. For example, name it `summarise` and give it the body `Summarise the current page.`; typing `/summarise` sends that prompt.
 
 `New` (<img src="src/img/new.svg" height="26" alt="New"/>) and `edit` (<img src="src/img/edit.svg" height="26" alt="Edit"/>) will open a simple editor:
 

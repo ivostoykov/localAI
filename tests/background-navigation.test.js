@@ -73,8 +73,6 @@ function createDeps(bodies) {
         applyAutomaticModelOptions: vi.fn(async (data) => data),
         getSessionForRequest: vi.fn(async (sessionId) => sessionId ? ({ id: sessionId, messages: [], titleGenerated: true }) : null),
         missingSessionMessage: 'No chat session was identified for this request. Please reload the page and try again.',
-        processCommandArguments: vi.fn(async () => ({ pageContent: null, pageHash: null })),
-        replaceCommandPlaceholders: (text) => text,
         backgroundMemory: {
             buildOptimisedContext: vi.fn(async () => [{ role: 'user', content: 'hi' }]),
             getContext: vi.fn(async () => ({})),
@@ -564,7 +562,6 @@ describe('background.js navigation lifecycle', () => {
 
         it.each([
             ['getSessionForRequest'],
-            ['processCommandArguments'],
             ['buildOptimisedContext'],
             ['getContext']
         ])('does not write the session when the origin closes while %s is pending', async (step) => {

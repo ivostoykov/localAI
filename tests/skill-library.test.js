@@ -531,6 +531,7 @@ describe('Skills Library sidebar', () => {
     });
 
     it('updates the open panel when Options changes skills and removes the listener on close', async () => {
+        const listenersAtLoad = storageListeners.size;
         await open();
         await library.create(skill);
         for (const listener of storageListeners) {
@@ -538,7 +539,7 @@ describe('Skills Library sidebar', () => {
         }
         await vi.waitFor(() => expect(query('.skill-name')?.textContent).toBe(skill.name));
         query('.skill-close').click();
-        expect(storageListeners.size).toBe(0);
+        expect(storageListeners.size).toBe(listenersAtLoad);
     });
 
     it('puts the name, actions and confirmation on the same line above the description', async () => {
