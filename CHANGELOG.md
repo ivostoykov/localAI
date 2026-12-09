@@ -1,5 +1,16 @@
 # Local AI - Changelog
 
+## [1.34.7] - 2026-12-09
+
+### Removed
+
+- The `@{{…}}` prompt placeholders (`@{{page}}`, `@{{now}}`, `@{{today}}`, `@{{time}}`, `@{{dump}}`, `@{{debug}}`, `@{{nodebug}}`, `@{{tools}}`, `@{{notools}}`, `@{{help}}` and `@{{?}}`) and the `@` hint list. A typed `@{{page}}` is now sent to the model as plain text. Ask the model to read the page instead (page tools); every request already carries the current date and time (#198).
+
+### Changes
+
+- New `/dump` command. It writes the last reply's raw model response to the console. A reply keeps its raw response only when Debug was on; otherwise `/dump` says so (#198).
+- `/debug` and `/nodebug` now work. They switch the Debug option, the same setting as the Options checkbox, without a reload. An open Options page and the sidebar Debug button follow the change (#198).
+
 ## [1.34.6] - 2026-12-09
 
 ### Changes
