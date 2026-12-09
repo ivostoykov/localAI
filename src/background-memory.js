@@ -282,7 +282,7 @@ class BackgroundMemory {
             }
           }
 
-          if (turnNumber === 1 || newMessage.includes('@{{page}}')) {
+          if (turnNumber === 1) {
             context.push({ role: 'user', content: `[PAGE CONTENT]:\n${sessionContext.pageContent}` });
             used += this.estimateTokens(sessionContext.pageContent);
           } else if (sessionContext.pageSummary) {

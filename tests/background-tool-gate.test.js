@@ -94,8 +94,6 @@ function createEnv({
         resolveModelNameForRequest: vi.fn(async model => model),
         applyAutomaticModelOptions: vi.fn(async data => data),
         getSessionForRequest: vi.fn(async id => ({ id, messages: structuredClone(recentMessages), titleGenerated: true })),
-        processCommandArguments: vi.fn(async () => ({ pageContent: null, pageHash: null })),
-        replaceCommandPlaceholders: text => text,
         backgroundMemory: {
             buildOptimisedContext: vi.fn(async () => [{ role: 'user', content: 'hi' }]),
             getContext: vi.fn(async () => ({})),
@@ -660,10 +658,6 @@ it('stores only the names of attachments sent with a user turn', async () => {
             { filename: 'Selected Element', type: 'snippet' },
             { content: 'Unnamed attachment' }
         ]
-    });
-    env.deps.processCommandArguments.mockImplementation(async (prompt, attachments) => {
-        attachments.push({ filename: 'Synthetic page context', content: 'Page body' });
-        return { pageContent: 'Page body', pageHash: 'page-hash' };
     });
     const saved = [];
     env.deps.saveSession.mockImplementation(async session => {

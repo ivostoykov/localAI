@@ -335,14 +335,6 @@ function laiGetActiveTrigger(textarea) {
     const lineStart = textBeforeCursor.lastIndexOf('\n') + 1;
     const lineBeforeCursor = textBeforeCursor.substring(lineStart);
 
-    const atMatch = lineBeforeCursor.match(/(^|(?<=\s))@(\{*)$/);
-    if (atMatch) {
-        const braces = atMatch[2];
-        if (braces.length > 2) { return null; }
-        const typed = braces.length === 2 ? lineBeforeCursor.match(/@\{\{(\w*)$/)?.[1] ?? '' : null;
-        return { type: '@', braces: braces.length, filter: typed };
-    }
-
     const slashMatch = lineBeforeCursor.match(/(^|(?<=\s))\/(\w*)$/);
     if (slashMatch) {
         return { type: '/', filter: slashMatch[2] };
@@ -375,24 +367,7 @@ function laiShowSuggestions(trigger) {
 
     let items = [];
 
-    if (trigger.type === '@') {
-        if (trigger.braces < 2) {
-            items = Object.keys(commandPlaceholders).map(cmd => ({
-                label: cmd,
-                description: commandPlaceholders[cmd],
-                suffix: cmd.substring(1 + trigger.braces)
-            }));
-        } else {
-            const filter = trigger.filter ?? '';
-            items = Object.keys(commandPlaceholders)
-                .filter(cmd => cmd.substring(3).startsWith(filter))
-                .map(cmd => ({
-                    label: cmd,
-                    description: commandPlaceholders[cmd],
-                    suffix: cmd.substring(3 + filter.length)
-                }));
-        }
-    } else if (trigger.type === '$') {
+    if (trigger.type === '$') {
         const filter = trigger.filter.toLowerCase();
         const matches = [];
         for (const { name, description } of composerSkills) {
@@ -677,13 +652,6 @@ function hidePopups(e) {
     shadowRoot?.querySelector('#commandListContainer')?.classList.add('invisible');
 }
 
-async function stripDebugCommands(str){
-    const re = /(@\{\{(?:debug|nodebug)\}\})/gi;
-    const result = str.match(re)?.pop() ?? "";
-    if(result){  toggleDebug(result.toLowerCase() === '@{{debug}}');   }
-    return result ? str.replace(result, '') : str;
-}
-
 function onSuggestionBoxKeyDown(e) {
     const shadowRoot = getShadowRoot();
     if (!shadowRoot) { return false; }
@@ -738,7 +706,7 @@ async function onPromptTextAreaKeyDown(e) {
         }
         if (typeof sidebarActionAllowed === 'function' && !sidebarActionAllowed('send')) { return; }
 
-        const userInput = await stripDebugCommands(elTarget.value.trim()) ?? "";
+        const userInput = elTarget.value.trim();
         retainSelectedSkills(userInput);
         const selectedSkills = [...selectedSkillNames];
         clearSelectedSkills();
@@ -2565,6 +2533,23 @@ async function checkCommandHandler(userInput) {
                 shadowRoot?.querySelector('#toolFunctions')?.classList.add('disabled');
                 res = true;
                 break;
+            case 'debug':
+            case 'nodebug':
+                continueLoop = false;
+                await toggleDebug(cmd === 'debug');
+                showMessage(cmd === 'debug' ? 'Debug is on.' : 'Debug is off.', 'info');
+                res = true;
+                break;
+            case 'dump':
+                continueLoop = false;
+                if (dumpLastRawResponse()) {
+                    showMessage('Raw response written to the console.', 'info');
+                } else {
+                    console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - /dump found no stored raw response; Debug must be on when the reply arrives.`);
+                    showMessage('No raw response available. Turn on /debug and send the prompt again.', 'info');
+                }
+                res = true;
+                break;
             case 'rawpage':
             case 'pagetext':
                 await handlePageFilterCommand(cmd);
@@ -2685,22 +2670,6 @@ function showHelp() {
     const theSidebar = shadowRoot.querySelector('#laiSidebar');
     const template = shadowRoot.getElementById('helpTemplate').content.cloneNode(true);
     const helpPopup = template.getElementById('helpPopup');
-    const ul = template.querySelector('#placeholderCommandList');
-
-    for (const command in commandPlaceholders) {
-        const li = document.createElement('li');
-        const cmdName = document.createElement('strong');
-        cmdName.textContent = command;
-        li.append(cmdName, document.createTextNode(`: ${commandPlaceholders[command]}`));
-        ul.appendChild(li);
-        li.addEventListener('click', e => {
-            const userInput = shadowRoot.getElementById('laiUserInput');
-            if (userInput) {
-                userInput.value = (`${userInput?.value.trim()} ${command}`).trim();
-                adjustHeight(userInput);
-            }
-        });
-    }
 
     const systemList = template.querySelector('#systemCommandList');
     for (const cmd of userPredefinedCmd ?? []) {
@@ -2737,7 +2706,7 @@ function isAskingForHelp(e) {
     const userInput = e.target;
     if (!userInput) { return false; }
 
-    const regex = /(@\{\{help\}\}|\/help|\/\?)[\t\n]?/gi;
+    const regex = /(\/help|\/\?)[\t\n]?/gi;
     if (regex.test(userInput?.value.trim().toLowerCase())) {
         const usrVal = userInput?.value.replace(regex, '').trim();
         userInput.value = usrVal;

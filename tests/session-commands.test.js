@@ -107,7 +107,12 @@ describe('/new and /delete parsing (#142)', () => {
 });
 
 describe('session command handling (#142)', () => {
-    const loadHandler = (runSessionSystemCommand = vi.fn(async () => undefined), { userCommands = [], shadowRoot = {} } = {}) => {
+    const loadHandler = (runSessionSystemCommand = vi.fn(async () => undefined), {
+        userCommands = [],
+        shadowRoot = {},
+        toggleDebug = vi.fn(async () => undefined),
+        dumpLastRawResponse = vi.fn(() => '')
+    } = {}) => {
         const code = [
             extractFunction(laiMainCode, 'parseSessionSystemCommand'),
             extractFunction(laiMainCode, 'adjustHeight'),
@@ -120,10 +125,12 @@ describe('session command handling (#142)', () => {
         return {
             showMessage,
             onCloseSidebarClick,
+            toggleDebug,
+            dumpLastRawResponse,
             handler: new Function(
                 'runSessionSystemCommand', 'showMessage', 'laiHideSuggestions',
                 'manifest', 'getLineNumber', 'getShadowRoot', 'aiUserCommands', 'getRegExpMatches',
-                'isSystemCommandName', 'onCloseSidebarClick',
+                'isSystemCommandName', 'onCloseSidebarClick', 'toggleDebug', 'dumpLastRawResponse',
                 `${code}
 return checkCommandHandler;`
             )(
@@ -136,7 +143,9 @@ return checkCommandHandler;`
                 userCommands,
                 getRegExpMatches,
                 isSystemCommandName,
-                onCloseSidebarClick
+                onCloseSidebarClick,
+                toggleDebug,
+                dumpLastRawResponse
             )
         };
     };
@@ -279,6 +288,41 @@ return checkCommandHandler;`
 
         expect(runSessionSystemCommand).not.toHaveBeenCalled();
         expect(showMessage).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['/debug', true],
+        ['/DEBUG', true],
+        ['/nodebug', false],
+        ['/NodeBug', false]
+    ])('switches the Debug option with %s', async (value, expected) => {
+        const { handler, toggleDebug, showMessage } = loadHandler();
+
+        expect(await handler({ value })).toBe(true);
+
+        expect(toggleDebug).toHaveBeenCalledWith(expected);
+        expect(showMessage).toHaveBeenCalledWith(expected ? 'Debug is on.' : 'Debug is off.', 'info');
+    });
+
+    it('writes the last raw response to the console with /dump', async () => {
+        const dumpLastRawResponse = vi.fn(() => '{"message":{"content":"Answer"}}');
+        const { handler, showMessage } = loadHandler(undefined, { dumpLastRawResponse });
+
+        expect(await handler({ value: '/dump' })).toBe(true);
+
+        expect(dumpLastRawResponse).toHaveBeenCalledOnce();
+        expect(showMessage).toHaveBeenCalledWith('Raw response written to the console.', 'info');
+    });
+
+    it('reports a missing raw response with /dump', async () => {
+        const dumpLastRawResponse = vi.fn(() => '');
+        const { handler, showMessage } = loadHandler(undefined, { dumpLastRawResponse });
+        const userInput = { value: '/dump' };
+
+        expect(await handler(userInput)).toBe(true);
+
+        expect(showMessage).toHaveBeenCalledWith('No raw response available. Turn on /debug and send the prompt again.', 'info');
+        expect(userInput.value).toBe('');
     });
 });
 

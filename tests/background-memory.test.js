@@ -204,14 +204,14 @@ describe('background-memory.js', () => {
 
             it('records the capturing document URL with the stored context', async () => {
                 showTabAt('https://example.com/a?x=1#top');
-                await backgroundMemory.buildOptimisedContext('url-session', 'Summarise @{{page}}', 1, null, pageA, [], 'hash-a', false, 11);
+                await backgroundMemory.buildOptimisedContext('url-session', 'Summarise the page', 1, null, pageA, [], 'hash-a', false, 11);
 
                 expect((await backgroundMemory.getContext('url-session')).pageUrl).toBe('https://example.com/a?x=1#top');
             });
 
             it('does not reuse stored page content after the tab loaded a different document', async () => {
                 showTabAt('https://example.com/a');
-                await backgroundMemory.buildOptimisedContext('nav-session', 'Summarise @{{page}}', 1, null, pageA, [], 'hash-a', false, 11);
+                await backgroundMemory.buildOptimisedContext('nav-session', 'Summarise the page', 1, null, pageA, [], 'hash-a', false, 11);
 
                 showTabAt('https://example.com/b');
                 const retry = await backgroundMemory.buildOptimisedContext('nav-session', 'Hello', 1, null, null, [], null, false, 11);
@@ -225,7 +225,7 @@ describe('background-memory.js', () => {
 
             it('treats a different query string as a different document', async () => {
                 showTabAt('https://example.com/a?id=1');
-                await backgroundMemory.buildOptimisedContext('query-session', 'Summarise @{{page}}', 1, null, pageA, [], 'hash-a', false, 11);
+                await backgroundMemory.buildOptimisedContext('query-session', 'Summarise the page', 1, null, pageA, [], 'hash-a', false, 11);
 
                 showTabAt('https://example.com/a?id=2');
                 const retry = await backgroundMemory.buildOptimisedContext('query-session', 'Hello', 1, null, null, [], null, false, 11);
@@ -235,7 +235,7 @@ describe('background-memory.js', () => {
 
             it('keeps reusing stored page content after a fragment-only change', async () => {
                 showTabAt('https://example.com/a#intro');
-                await backgroundMemory.buildOptimisedContext('hash-session', 'Summarise @{{page}}', 1, null, pageA, [], 'hash-a', false, 11);
+                await backgroundMemory.buildOptimisedContext('hash-session', 'Summarise the page', 1, null, pageA, [], 'hash-a', false, 11);
 
                 showTabAt('https://example.com/a#details');
                 const retry = await backgroundMemory.buildOptimisedContext('hash-session', 'Hello', 1, null, null, [], null, false, 11);
@@ -259,11 +259,11 @@ describe('background-memory.js', () => {
             const pageMessages = (context) => context.filter(msg => /\[PAGE (CONTENT|SUMMARY)\]/.test(msg.content));
 
             it('does not reuse page content or summary stored by another tab in the same restored session', async () => {
-                await backgroundMemory.buildOptimisedContext('restored-session', 'Summarise @{{page}}', 1, null, linkedInPage, [], 'hash-a', false, 11);
-                await backgroundMemory.storeTurn('restored-session', 1, 'Summarise @{{page}}', 'Answer about the job');
+                await backgroundMemory.buildOptimisedContext('restored-session', 'Summarise the page', 1, null, linkedInPage, [], 'hash-a', false, 11);
+                await backgroundMemory.storeTurn('restored-session', 1, 'Summarise the page', 'Answer about the job');
 
                 const laterTurn = await backgroundMemory.buildOptimisedContext('restored-session', 'And this thread?', 2, null, null, [], null, false, 22);
-                const pageRequest = await backgroundMemory.buildOptimisedContext('restored-session', 'Explain @{{page}}', 2, null, null, [], null, false, 22);
+                const pageRequest = await backgroundMemory.buildOptimisedContext('restored-session', 'Explain the page', 2, null, null, [], null, false, 22);
                 const firstTurn = await backgroundMemory.buildOptimisedContext('restored-session', 'Hello', 1, null, null, [], null, false, 22);
 
                 for (const context of [laterTurn, pageRequest, firstTurn]) {
@@ -273,7 +273,7 @@ describe('background-memory.js', () => {
             });
 
             it('still reuses page context stored by the same tab', async () => {
-                await backgroundMemory.buildOptimisedContext('same-tab-session', 'Summarise @{{page}}', 1, null, linkedInPage, [], 'hash-a', false, 11);
+                await backgroundMemory.buildOptimisedContext('same-tab-session', 'Summarise the page', 1, null, linkedInPage, [], 'hash-a', false, 11);
 
                 const laterTurn = await backgroundMemory.buildOptimisedContext('same-tab-session', 'What is the salary?', 2, null, null, [], null, false, 11);
 
@@ -283,10 +283,10 @@ describe('background-memory.js', () => {
 
             it('keeps two tabs with distinct sessions and pages apart', async () => {
                 const hackerNewsPage = 'HN THREAD: Show HN discussion about compilers. ' + 'Comment '.repeat(20);
-                await backgroundMemory.buildOptimisedContext('session-a', 'Summarise @{{page}}', 1, null, linkedInPage, [], 'hash-a', false, 11);
-                await backgroundMemory.storeTurn('session-a', 1, 'Summarise @{{page}}', 'SecretCo pays 120k');
-                await backgroundMemory.buildOptimisedContext('session-b', 'Summarise @{{page}}', 1, null, hackerNewsPage, [], 'hash-b', false, 22);
-                await backgroundMemory.storeTurn('session-b', 1, 'Summarise @{{page}}', 'A compiler thread');
+                await backgroundMemory.buildOptimisedContext('session-a', 'Summarise the page', 1, null, linkedInPage, [], 'hash-a', false, 11);
+                await backgroundMemory.storeTurn('session-a', 1, 'Summarise the page', 'SecretCo pays 120k');
+                await backgroundMemory.buildOptimisedContext('session-b', 'Summarise the page', 1, null, hackerNewsPage, [], 'hash-b', false, 22);
+                await backgroundMemory.storeTurn('session-b', 1, 'Summarise the page', 'A compiler thread');
 
                 const tabB = await backgroundMemory.buildOptimisedContext('session-b', 'Which comment is best?', 2, null, null, [], null, false, 22);
                 const textB = tabB.map(msg => msg.content).join('\n');
@@ -300,8 +300,8 @@ describe('background-memory.js', () => {
             it('keeps the last page stored for a session restored in two tabs without leaking it either way', async () => {
                 const hackerNewsPage = 'HN THREAD: Show HN discussion about compilers. ' + 'Comment '.repeat(20);
                 const textOf = (context) => context.map(msg => msg.content).join('\n');
-                await backgroundMemory.buildOptimisedContext('shared-session', 'Summarise @{{page}}', 1, null, linkedInPage, [], 'hash-a', false, 11);
-                await backgroundMemory.buildOptimisedContext('shared-session', 'Summarise @{{page}}', 2, null, hackerNewsPage, [], 'hash-b', false, 22);
+                await backgroundMemory.buildOptimisedContext('shared-session', 'Summarise the page', 1, null, linkedInPage, [], 'hash-a', false, 11);
+                await backgroundMemory.buildOptimisedContext('shared-session', 'Summarise the page', 2, null, hackerNewsPage, [], 'hash-b', false, 22);
 
                 const tabA = textOf(await backgroundMemory.buildOptimisedContext('shared-session', 'Anything else?', 3, null, null, [], null, false, 11));
                 const tabB = textOf(await backgroundMemory.buildOptimisedContext('shared-session', 'Anything else?', 3, null, null, [], null, false, 22));
@@ -311,8 +311,8 @@ describe('background-memory.js', () => {
                 expect(tabB).toContain('HN THREAD');
                 expect(tabB).not.toContain('SecretCo');
 
-                await backgroundMemory.buildOptimisedContext('shared-session', 'Summarise @{{page}}', 4, null, linkedInPage, [], 'hash-a', false, 11);
-                const tabBAfter = textOf(await backgroundMemory.buildOptimisedContext('shared-session', 'Explain @{{page}}', 5, null, null, [], null, false, 22));
+                await backgroundMemory.buildOptimisedContext('shared-session', 'Summarise the page', 4, null, linkedInPage, [], 'hash-a', false, 11);
+                const tabBAfter = textOf(await backgroundMemory.buildOptimisedContext('shared-session', 'Explain the page', 5, null, null, [], null, false, 22));
                 const tabAAfter = textOf(await backgroundMemory.buildOptimisedContext('shared-session', 'Anything else?', 5, null, null, [], null, false, 11));
 
                 expect(tabBAfter).not.toContain('SecretCo');

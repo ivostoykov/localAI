@@ -20,7 +20,6 @@ const sessionVisibilityCode = ['isSessionContextMessage', 'isVisibleSessionMessa
 // Extract only the pure functions we want to test
 const processTextChunkCode = backgroundCode.match(/function processTextChunk\([\s\S]*?\n}\n/)[0];
 const getLastConsecutiveUserRecordsCode = backgroundCode.match(/function getLastConsecutiveUserRecords\([\s\S]*?\n}\n/)[0];
-const replaceCommandPlaceholdersCode = backgroundCode.match(/function replaceCommandPlaceholders\([\s\S]*?\n}\n/)[0];
 const getLineNumberCode = 'function getLineNumber() { return "test:1"; }';
 const isMessagePersistableCode = utilsCode.match(/function isMessagePersistable\([\s\S]*?\n}\n/)[0];
 const sanitizeAssistantMessageForHistoryCode = backgroundCode.match(/function sanitizeAssistantMessageForHistory\([\s\S]*?\n}\n/)[0];
@@ -61,7 +60,6 @@ const toolGateCode = `${backgroundCode.match(/const MAX_REJECTED_TOOL_ROUNDS = \
 const testFunctionsCode = `
 ${processTextChunkCode}
 ${getLastConsecutiveUserRecordsCode}
-${replaceCommandPlaceholdersCode}
 ${getLineNumberCode}
 ${isMessagePersistableCode}
 ${sanitizeAssistantMessageForHistoryCode}
@@ -83,7 +81,7 @@ ${modelCanThinkCode}
 ${modelCanUseToolsCode}
 ${validateModelInfoCacheCode}
 
-return { processTextChunk, getLastConsecutiveUserRecords, replaceCommandPlaceholders, getLineNumber, isMessagePersistable, sanitizeAssistantMessageForHistory, normaliseStreamLine, mergeStreamChunkBody, getStreamChunkUiPayload, isUiReceiverUnavailableError, parsePositiveInteger, getAutomaticContextWindow, applyAutomaticModelOptions, handleResponse, handleStreamEnd, getVisibleSessionMessages, generateAndUpdateSessionTitle, normaliseGeneratedTitle, stripReasoningFromContent, resolveModelNameForRequest, modelCanThink, modelCanUseTools, validateModelInfoCache };
+return { processTextChunk, getLastConsecutiveUserRecords, getLineNumber, isMessagePersistable, sanitizeAssistantMessageForHistory, normaliseStreamLine, mergeStreamChunkBody, getStreamChunkUiPayload, isUiReceiverUnavailableError, parsePositiveInteger, getAutomaticContextWindow, applyAutomaticModelOptions, handleResponse, handleStreamEnd, getVisibleSessionMessages, generateAndUpdateSessionTitle, normaliseGeneratedTitle, stripReasoningFromContent, resolveModelNameForRequest, modelCanThink, modelCanUseTools, validateModelInfoCache };
 `;
 
 const executeTestFunctions = new Function(testFunctionsCode);
@@ -95,14 +93,13 @@ ${generateSessionTitleCode}
 return { generateSessionTitle };
 }`);
 
-let processTextChunk, getLastConsecutiveUserRecords, replaceCommandPlaceholders, getLineNumber, isMessagePersistable, sanitizeAssistantMessageForHistory, normaliseStreamLine, mergeStreamChunkBody, getStreamChunkUiPayload, isUiReceiverUnavailableError, parsePositiveInteger, getAutomaticContextWindow, applyAutomaticModelOptions, handleResponse, handleStreamEnd, getVisibleSessionMessages, generateAndUpdateSessionTitle, normaliseGeneratedTitle, stripReasoningFromContent, resolveModelNameForRequest, modelCanThink, modelCanUseTools, validateModelInfoCache;
+let processTextChunk, getLastConsecutiveUserRecords, getLineNumber, isMessagePersistable, sanitizeAssistantMessageForHistory, normaliseStreamLine, mergeStreamChunkBody, getStreamChunkUiPayload, isUiReceiverUnavailableError, parsePositiveInteger, getAutomaticContextWindow, applyAutomaticModelOptions, handleResponse, handleStreamEnd, getVisibleSessionMessages, generateAndUpdateSessionTitle, normaliseGeneratedTitle, stripReasoningFromContent, resolveModelNameForRequest, modelCanThink, modelCanUseTools, validateModelInfoCache;
 
 describe('background.js', () => {
     beforeEach(() => {
         const exports = executeTestFunctions();
         processTextChunk = exports.processTextChunk;
         getLastConsecutiveUserRecords = exports.getLastConsecutiveUserRecords;
-        replaceCommandPlaceholders = exports.replaceCommandPlaceholders;
         getLineNumber = exports.getLineNumber;
         isMessagePersistable = exports.isMessagePersistable;
         sanitizeAssistantMessageForHistory = exports.sanitizeAssistantMessageForHistory;
@@ -326,57 +323,6 @@ describe('background.js', () => {
             const result = getLastConsecutiveUserRecords(messages);
 
             expect(result).toBe('\nText');
-        });
-    });
-
-    describe('replaceCommandPlaceholders', () => {
-        it('replaces @{{page}} placeholder', () => {
-            const input = 'Tell me about @{{page}} content';
-            const result = replaceCommandPlaceholders(input);
-
-            expect(result).toBe('Tell me about [see page content attachment] content');
-        });
-
-        it('replaces @{{now}} placeholder', () => {
-            const input = 'What is @{{now}}?';
-            const result = replaceCommandPlaceholders(input);
-
-            expect(result).toBe('What is [see timestamp attachment]?');
-        });
-
-        it('replaces @{{today}} placeholder', () => {
-            const input = 'Date: @{{today}}';
-            const result = replaceCommandPlaceholders(input);
-
-            expect(result).toBe('Date: [see current date attachment]');
-        });
-
-        it('replaces @{{time}} placeholder', () => {
-            const input = 'Time: @{{time}}';
-            const result = replaceCommandPlaceholders(input);
-
-            expect(result).toBe('Time: [see current time attachment]');
-        });
-
-        it('replaces multiple placeholders', () => {
-            const input = '@{{page}} @{{now}} @{{today}} @{{time}}';
-            const result = replaceCommandPlaceholders(input);
-
-            expect(result).toBe('[see page content attachment] [see timestamp attachment] [see current date attachment] [see current time attachment]');
-        });
-
-        it('handles text without placeholders', () => {
-            const input = 'Normal text without placeholders';
-            const result = replaceCommandPlaceholders(input);
-
-            expect(result).toBe('Normal text without placeholders');
-        });
-
-        it('replaces multiple occurrences of same placeholder', () => {
-            const input = '@{{page}} and @{{page}} again';
-            const result = replaceCommandPlaceholders(input);
-
-            expect(result).toBe('[see page content attachment] and [see page content attachment] again');
         });
     });
 
@@ -1173,10 +1119,8 @@ describe('prompt last-page data (#63)', () => {
             getLaiOptions: async () => ({}), getAiModel: async () => 'model',
             resolveModelNameForRequest: async value => value, applyAutomaticModelOptions: async () => {},
             getSessionForRequest: async id => structuredClone(records.aiSessions.find(session => session.id === id)),
-            processCommandArguments: async () => ({ pageContent: null, pageHash: null }),
-            replaceCommandPlaceholders: value => value,
             backgroundMemory: {
-                buildOptimisedContext: async () => [{ role: 'user', content: 'Prompt' }],
+                buildOptimisedContext: vi.fn(async () => [{ role: 'user', content: 'Prompt' }]),
                 getContext: async () => null, storeTurnWithEmbeddings: vi.fn()
             },
             showUIMessage: vi.fn(), dumpInFrontConsole: vi.fn(), updateUIStatusBar: vi.fn(),
@@ -1246,5 +1190,17 @@ describe('prompt last-page data (#63)', () => {
         const env = setup();
         await env.prompt({ id: 1, url: 'https://example.com/' });
         expect(env.records.aiSessions[0].lastPage).toEqual({ domain: 'example.com', title: '' });
+    });
+
+    it('sends a typed placeholder to the model unchanged and without a page attachment', async () => {
+        const env = setup();
+        await env.prompt({ id: 1, url: 'https://example.com/' }, { data: { userInput: 'Summarise @{{page}}' } });
+
+        const [, message, , , pageContent, attachments, pageHash] = env.deps.backgroundMemory.buildOptimisedContext.mock.calls[0];
+        expect(message).toBe('Summarise @{{page}}');
+        expect(pageContent).toBeNull();
+        expect(pageHash).toBeNull();
+        expect(attachments.some(attachment => attachment?.cmd === 'page')).toBe(false);
+        expect(env.snapshots[0][0].messages[0]).toEqual({ role: 'user', content: 'Summarise @{{page}}' });
     });
 });
