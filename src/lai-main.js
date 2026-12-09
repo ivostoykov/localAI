@@ -2442,6 +2442,20 @@ async function checkCommandHandler(userInput) {
     // const userInput = e.target;
     if (!userInput || (userInput?.value?.trim() || '') === '') { return res; }
 
+    if (userInput.value.trim().toLowerCase() === '/close') {
+        const shadowRoot = getShadowRoot();
+        if (!shadowRoot) {
+            console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - /close: extension DOM not found.`);
+            showMessage('The panel controls are not available.', 'error');
+            return true;
+        }
+        userInput.value = '';
+        adjustHeight(userInput);
+        laiHideSuggestions();
+        await onCloseSidebarClick(null, shadowRoot);
+        return true;
+    }
+
     const sessionCommand = parseSessionSystemCommand(userInput.value);
     if (sessionCommand) {
         if (sessionCommand.hasArguments) {

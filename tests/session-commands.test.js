@@ -107,7 +107,7 @@ describe('/new and /delete parsing (#142)', () => {
 });
 
 describe('session command handling (#142)', () => {
-    const loadHandler = (runSessionSystemCommand = vi.fn(async () => undefined), { userCommands = [] } = {}) => {
+    const loadHandler = (runSessionSystemCommand = vi.fn(async () => undefined), { userCommands = [], shadowRoot = {} } = {}) => {
         const code = [
             extractFunction(laiMainCode, 'parseSessionSystemCommand'),
             extractFunction(laiMainCode, 'adjustHeight'),
@@ -115,13 +115,15 @@ describe('session command handling (#142)', () => {
         ].join('\n');
         const showMessage = vi.fn();
         const laiHideSuggestions = vi.fn();
+        const onCloseSidebarClick = vi.fn(async () => undefined);
         const getRegExpMatches = (regex, input) => [...String(input?.value ?? '').matchAll(regex)];
         return {
             showMessage,
+            onCloseSidebarClick,
             handler: new Function(
                 'runSessionSystemCommand', 'showMessage', 'laiHideSuggestions',
                 'manifest', 'getLineNumber', 'getShadowRoot', 'aiUserCommands', 'getRegExpMatches',
-                'isSystemCommandName',
+                'isSystemCommandName', 'onCloseSidebarClick',
                 `${code}
 return checkCommandHandler;`
             )(
@@ -130,13 +132,61 @@ return checkCommandHandler;`
                 laiHideSuggestions,
                 { name: 'Local AI helper' },
                 () => 'test:1',
-                () => ({}),
+                () => shadowRoot,
                 userCommands,
                 getRegExpMatches,
-                isSystemCommandName
+                isSystemCommandName,
+                onCloseSidebarClick
             )
         };
     };
+
+    it.each(['/close', ' /CLOSE '])('handles %s through the ribbon close path', async value => {
+        const shadowRoot = {};
+        const { handler, onCloseSidebarClick } = loadHandler(vi.fn(), { shadowRoot });
+        const userInput = { value };
+
+        expect(await handler(userInput)).toBe(true);
+        expect(userInput.value).toBe('');
+        expect(onCloseSidebarClick).toHaveBeenCalledExactlyOnceWith(null, shadowRoot);
+    });
+
+    it.each(['/close foo', 'text /close', '/closeit'])('leaves %s for the model', async value => {
+        const { handler, onCloseSidebarClick } = loadHandler();
+        const userInput = { value };
+
+        expect(await handler(userInput)).toBe(false);
+        expect(userInput.value).toBe(value);
+        expect(onCloseSidebarClick).not.toHaveBeenCalled();
+    });
+
+    it('shadows a custom command named close', async () => {
+        const { handler, onCloseSidebarClick } = loadHandler(vi.fn(), {
+            userCommands: [{ commandName: 'close', commandBody: 'EXPANDED' }]
+        });
+        const userInput = { value: 'text /close' };
+
+        expect(isSystemCommandName('close')).toBe(true);
+        expect(await handler(userInput)).toBe(false);
+        expect(userInput.value).toBe('text /close');
+        expect(await handler({ value: '/close' })).toBe(true);
+        expect(onCloseSidebarClick).toHaveBeenCalledOnce();
+    });
+
+    it('reports a missing panel without sending the close command', async () => {
+        const { handler, onCloseSidebarClick, showMessage } = loadHandler(vi.fn(), { shadowRoot: null });
+        const userInput = { value: '/close' };
+        const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+        try {
+            expect(await handler(userInput)).toBe(true);
+            expect(userInput.value).toBe('/close');
+            expect(onCloseSidebarClick).not.toHaveBeenCalled();
+            expect(showMessage).toHaveBeenCalledWith('The panel controls are not available.', 'error');
+            expect(debug).toHaveBeenCalledWith(expect.stringContaining('/close: extension DOM not found'));
+        } finally {
+            debug.mockRestore();
+        }
+    });
 
     it.each(['/DELETE', '/del'])('dispatches %s as delete', async command => {
         const runSessionSystemCommand = vi.fn(async () => undefined);
