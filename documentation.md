@@ -274,6 +274,8 @@ On the top of the list there are two buttons: `Close` (<img src="src/img/remove-
 
 Built-in commands include `/add`, `/list`, `/error`, `/session` (opens the [sessions dialog](#session)), `/new` (starts a new session and keeps the current one saved), `/delete` or `/del` (deletes the current session and starts a new one), `/skills` or `/skill` (opens the [Skills panel](#skills)), and `/options` (aliases `/option` and `/opt`) to open the [Options](#options) page.
 
+Send `/close` on its own to hide the panel, just as the ribbon close button does. Capitalisation and surrounding whitespace are ignored. A reply already in progress continues in the background. Prompts such as `/close foo` and `please /close` are sent as ordinary text.
+
 A custom command whose name matches a system command is shadowed by the system command. The hint box, `/list` and `/help` mark it as `(shadowed by system command)`.
 
 The rest in the list are the commands created by the User. Above each command there are a few buttons:
