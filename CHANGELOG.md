@@ -1,5 +1,11 @@
 # Local AI - Changelog
 
+## [1.34.6] - 2026-12-09
+
+### Changes
+
+- New `/close` command. Sent on its own, it hides the panel, as the close button in the ribbon does. A reply in progress continues in the background. Any other text with it, for example `/close foo`, is sent to the model as ordinary text (#197).
+
 ## [1.34.5] - 2026-12-06
 
 ### Fixes
