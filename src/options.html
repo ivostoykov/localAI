@@ -7,6 +7,7 @@
   <title></title>
   <link rel="stylesheet" href="css/options.css" />
   <link rel="stylesheet" href="css/options_dlg.css" />
+  <link rel="stylesheet" href="css/scripts.css">
 </head>
 
 <body>
@@ -19,6 +20,7 @@
         <li class="menu-item" data-section="filtering">Filtering</li>
         <li class="menu-item" data-section="prompts">User Prompts</li>
         <li class="menu-item" data-section="skills">Skills</li>
+        <li class="menu-item" data-section="scripts">Scripts</li>
       </ul>
       <div class="keyboard-hints">
         <p><strong>Keyboard Shortcuts:</strong></p>
@@ -348,6 +350,29 @@
           </div>
         </section>
 
+        <section id="scripts" class="content-section invisible">
+          <div class="container">
+            <h1>Scripts</h1>
+            <label><input id="scriptsEnabled" type="checkbox"> Enable scripts</label>
+            <label hidden><input id="rememberScripts" type="checkbox"> Allow remembered grants</label>
+            <p>Scripts can read and change the current page. Review all source before use. Turning off remembered grants clears them.</p>
+            <p id="scriptStatus" role="status"></p>
+            <button type="button" id="exportScripts">Export JSON</button>
+            <button type="button" id="importScriptsBtn">Import JSON</button>
+            <input id="scriptsFile" type="file" accept=".json" hidden>
+            <label>Library<select id="scriptList"></select></label>
+            <label>Name<input type="text" id="scriptName"></label>
+            <label>Description<input type="text" id="scriptDescription"></label>
+            <label>Parameters schema (optional JSON)<textarea id="scriptSchema" rows="3" spellcheck="false"></textarea></label>
+            <label>JavaScript body<textarea id="scriptSource" rows="10" spellcheck="false" placeholder="return { title: document.title };"></textarea></label>
+            <button type="button" id="saveScript">Save script</button>
+            <button type="button" id="deleteScript">Delete script</button>
+            <h2>Run log</h2>
+            <button type="button" id="exportScriptLog">Export log as JSON</button>
+            <button type="button" id="clearScriptLog">Clear log</button>
+            <pre id="scriptLog"></pre>
+          </div>
+        </section>
       </form>
     </main>
   </div>
@@ -439,6 +464,8 @@
   <script src="jslib/skill-recipe.js"></script>
   <script src="jslib/skill-library.js"></script>
   <script src="options-skills.js"></script>
+  <script src="jslib/user-scripts.js"></script>
+  <script src="options-scripts.js"></script>
   <script src="options.js"></script>
 </body>
 

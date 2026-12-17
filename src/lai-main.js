@@ -8,6 +8,11 @@ const pendingScrollArrowUpdates = new WeakMap();
 const ignoredForeignRequestIds = new Set();
 const selectedSkillNames = new Set();
 let composerSkills = [];
+let composerScripts = [];
+
+async function loadComposerScripts() {
+    composerScripts = await userScriptLibrary.list();
+}
 let attachedRecipeResultId = null;
 const rateLinkFirefoxUrl = 'https://addons.mozilla.org/en-GB/firefox/addon/local-ai-helper/';
 const rateLinkChromiumUrl = 'https://chromewebstore.google.com/detail/local-ai-helper/mplpnjanhjddepeecpmjbglbiccdhnfp';
@@ -307,6 +312,7 @@ async function loadComposerSkills() {
 }
 
 function onComposerSkillsChanged(changes, areaName) {
+    if (areaName === 'local' && (changes?.scripts || changes?.scriptsEnabled)) void loadComposerScripts();
     if (areaName !== 'local' || !changes?.[storageSkillsKey]) { return; }
     const input = getShadowRoot()?.activeElement;
     composerSkills = changes[storageSkillsKey].newValue ?? [];
@@ -340,6 +346,9 @@ function laiGetActiveTrigger(textarea) {
         return { type: '/', filter: slashMatch[2] };
     }
 
+    const scriptMatch = lineBeforeCursor.match(/(?:^|\s)!([A-Za-z0-9_-]*)$/);
+    if (scriptMatch) return { type: '!', filter: scriptMatch[1] };
+
     const skillMatch = lineBeforeCursor.match(/(?:^|(?<=\s))\$([a-z0-9-]*)$/i);
     if (skillMatch) {
         return { type: '$', filter: skillMatch[1] };
@@ -367,7 +376,10 @@ function laiShowSuggestions(trigger) {
 
     let items = [];
 
-    if (trigger.type === '$') {
+    if (trigger.type === '!') {
+        items = composerScripts.filter(s => s.name.startsWith(trigger.filter))
+            .map(s => ({ label: '!' + s.name, description: s.description, suffix: s.name.slice(trigger.filter.length) + ' ' }));
+    } else if (trigger.type === '$') {
         const filter = trigger.filter.toLowerCase();
         const matches = [];
         for (const { name, description } of composerSkills) {
@@ -551,6 +563,15 @@ async function attachmentImgClicked(e) {
 
 function createAttachmentImage(theAttachment) {
     if (!checkExtensionState()) { return; }
+    if (theAttachment?.type === 'script') {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'script-chip';
+        chip.dataset.index = theAttachment.id;
+        chip.textContent = theAttachment.title + ' ×';
+        chip.title = 'Remove ' + theAttachment.title + '\n' + theAttachment.content;
+        return chip;
+    }
     const img = document.createElement('img');
     img.src = chrome.runtime.getURL('img/attachment.svg');
     img.style.cursor = `url('${chrome.runtime.getURL('img/del.svg')}'), auto`;
@@ -576,7 +597,7 @@ async function attachmentDeleted() {
         console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Cannot update attachment ribbon: container missing`);
         return;
     }
-    if (container.querySelector('img.attached')) {
+    if (container.querySelector('img.attached, .script-chip')) {
         console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Attachment icons remain`);
         return;
     }
@@ -2409,6 +2430,26 @@ async function checkCommandHandler(userInput) {
     let res = false;
     // const userInput = e.target;
     if (!userInput || (userInput?.value?.trim() || '') === '') { return res; }
+
+    if (/(?:^|\s)\/script(?:\s|$)/.test(userInput.value)) {
+        try {
+            const { name, params } = userScriptLibrary.command(userInput.value);
+            const sessionId = await getOrCreateActiveSessionId();
+            const result = await chrome.runtime.sendMessage({ action: 'testUserScript', name, params, sessionId });
+            if (!result?.content || result.error) throw Error(result?.error || result?.message || 'Script failed.');
+            if (sessionId !== await getActiveSessionId()) throw Error('Session changed. Result discarded.');
+            const attachment = { id: crypto.randomUUID(), type: 'script', filename: result.title,
+                title: result.title, content: result.content };
+            await addAttachment(attachment);
+            showAttachment(attachment);
+            userInput.value = '';
+            userInput.dispatchEvent(new Event('input', { bubbles: true }));
+            adjustHeight(userInput);
+        } catch (error) {
+            showMessage(error.message, 'error');
+        }
+        return true;
+    }
 
     if (userInput.value.trim().toLowerCase() === '/close') {
         const shadowRoot = getShadowRoot();

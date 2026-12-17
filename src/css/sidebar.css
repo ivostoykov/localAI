@@ -1250,3 +1250,20 @@ local-ai *,
 .skill-recipe-preview .skill-actions {
     justify-content: flex-start;
 }
+
+.attachment-container:has(.script-chip) {
+    height: auto;
+    max-height: 7rem;
+    overflow: auto;
+}
+.script-chip {
+    background: #e7eefb;
+    color: #173c68;
+    border: 1px solid #aac2e1;
+    border-radius: 1rem;
+    padding: .3rem .6rem;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+#sessionScriptDialog { max-width: 90%; max-height: 80vh; }
+#sessionScriptDialog pre { white-space: pre-wrap; overflow-wrap: anywhere; }

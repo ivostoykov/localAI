@@ -1,0 +1,25 @@
+.script-dialog {
+    font: 16px/1.5 system-ui, sans-serif;
+    margin: 1.5rem;
+    overflow-wrap: anywhere;
+}
+.script-dialog h1 { font-size: 1.4rem; }
+.script-dialog h2 { font-size: 1.1rem; }
+.script-dialog button, #scripts button { padding: .5rem .75rem; margin: .25rem 0; }
+.script-dialog pre, #scriptLog {
+    background: #edf2f7;
+    color: #17283e;
+    padding: .8rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+#scriptLog { max-height: 28rem; overflow: auto; }
+#scripts label:not([hidden]) { display: block; margin: .6rem 0; }
+#scripts textarea, #scripts input[type=text], #scripts select {
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    padding: .45rem;
+}
+#scripts textarea { font: 14px/1.5 monospace; resize: vertical; }
+#scripts [hidden] { display: none; }
