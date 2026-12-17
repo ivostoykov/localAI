@@ -33,7 +33,6 @@
       "jslib/decision-model.js",
       "jslib/skill-ranking.js",
       "jslib/page-navigation.js",
-      "jslib/external-tools-deprecation.js",
       "background.js"
     ]
   },

@@ -341,25 +341,20 @@ describe('Skills in chat requests (#149)', () => {
         );
     });
 
-    it('offers only built-ins even with legacy tools in storage and reserves read_skill for request assembly', async () => {
+    it('offers only built-ins and reserves read_skill for request assembly', async () => {
         const tools = loadSkills({}, 'aiSkills');
         expect(tools.getInternalToolNames()).toContain('read_skill');
         expect(tools.READ_SKILL_TOOL.function.parameters).toMatchObject({
             properties: { name: { type: 'string' } },
             required: ['name']
         });
-        const get = vi.fn(async () => ({ aiTools: [external('weather'), external('read_skill')] }));
         const getPromptTools = new Function(
-            'chrome', 'storageToolsKey', 'INTERNAL_TOOL_DEFINITIONS',
+            'INTERNAL_TOOL_DEFINITIONS',
             `${extract('getPromptTools')}\nreturn getPromptTools;`
-        )(
-            { storage: { local: { get } } },
-            'aiTools', tools.INTERNAL_TOOL_DEFINITIONS
-        );
+        )(tools.INTERNAL_TOOL_DEFINITIONS);
         expect(await getPromptTools()).toEqual([
             ...tools.INTERNAL_TOOL_DEFINITIONS.filter(tool => tool !== tools.READ_SKILL_TOOL)
         ]);
-        expect(get).not.toHaveBeenCalled();
     });
 
     it('keeps ordinary chat working when skill storage cannot be read', async () => {

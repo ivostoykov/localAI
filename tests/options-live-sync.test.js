@@ -22,7 +22,6 @@ function loadOptionsPage() {
     window.eval(`${read('src/jslib/constants.js')}
 ${read('src/jslib/skill-library.js')}
 ${read('src/options-skills.js')}
-${read('src/jslib/external-tools-deprecation.js')}
 ${read('src/options.js')}`);
     return { document: window.document, listeners };
 }

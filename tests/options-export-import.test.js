@@ -30,7 +30,6 @@ function loadOptionsPage() {
     window.eval(`${read('src/jslib/constants.js')}
 ${read('src/jslib/skill-library.js')}
 ${read('src/options-skills.js')}
-${read('src/jslib/external-tools-deprecation.js')}
 ${OPTIONS_SOURCE}\n;window.__api = { ${EXPORTED_API.join(', ')} };`);
     return { window, document: window.document, api: window.__api };
 }
@@ -72,7 +71,7 @@ const fullEnvelope = overrides => ({
 
 async function storageState() {
     const sync = await fakeBrowser.storage.sync.get(['laiOptions']);
-    const local = await fakeBrowser.storage.local.get(['aiUserCommands', 'aiTools']);
+    const local = await fakeBrowser.storage.local.get(['aiUserCommands']);
     return { sync, local };
 }
 
@@ -91,7 +90,7 @@ describe('options global export/import', () => {
         it('builds the documented envelope', () => {
             const now = new Date('2026-11-03T09:00:00.000Z');
             const envelope = api.buildFullExport(
-                { laiOptions: { a: 1 }, aiUserCommands: [], aiTools: [{ b: 2 }] },
+                { laiOptions: { a: 1 }, aiUserCommands: [], legacyFunctions: [{ b: 2 }] },
                 '1.29.80',
                 now
             );
@@ -172,10 +171,10 @@ describe('options global export/import', () => {
     });
 
     describe('exportAllAsFile', () => {
-        it('downloads and restores supported collections, excluding stored functions', async () => {
+        it('downloads and restores supported collections', async () => {
             const downloads = captureDownloads(window);
-            await fakeBrowser.storage.sync.set({ laiOptions: { aiModel: 'llama3', toolFunc: 'https://legacy.example/' } });
-            await fakeBrowser.storage.local.set({ aiUserCommands: [{ commandName: 'one' }], aiTools: [], aiSkills: [SKILL] });
+            await fakeBrowser.storage.sync.set({ laiOptions: { aiModel: 'llama3' } });
+            await fakeBrowser.storage.local.set({ aiUserCommands: [{ commandName: 'one' }], legacyFunctions: [], aiSkills: [SKILL] });
 
             await api.exportAllAsFile();
 
@@ -207,7 +206,7 @@ describe('options global export/import', () => {
 
         it('omits collections that are not in storage', async () => {
             const downloads = captureDownloads(window);
-            await fakeBrowser.storage.local.set({ aiTools: [{ type: 'tool' }] });
+            await fakeBrowser.storage.local.set({ legacyFunctions: [{ type: 'tool' }] });
 
             await api.exportAllAsFile();
 
@@ -289,13 +288,12 @@ describe('options global export/import', () => {
             expect(await fakeBrowser.storage.local.get('aiTools')).toEqual({ aiTools: [{ type: 'existing' }] });
         });
 
-        it('preserves the current legacy endpoint without importing a replacement', async () => {
-            await fakeBrowser.storage.sync.set({ laiOptions: { toolFunc: 'https://current.example/' } });
+        it('drops a legacy Functions endpoint from an imported backup', async () => {
             const backup = fullEnvelope({ data: { laiOptions: { toolFunc: 'https://old.example/', aiModel: 'restored' } } });
             await api.importAllFromFile(makeFile(window, backup), refreshers());
 
             expect(await fakeBrowser.storage.sync.get('laiOptions')).toEqual({
-                laiOptions: { toolFunc: 'https://current.example/', aiModel: 'restored' }
+                laiOptions: { aiModel: 'restored' }
             });
         });
 
@@ -521,9 +519,9 @@ describe('options global export/import', () => {
             expect(document.getElementById('importPromptBtn').textContent.trim()).toBe('Import Prompts');
         });
 
-        it('removes the Functions settings while keeping the one-off notice', () => {
+        it('removes the Functions settings and the one-off notice', () => {
             expect(document.querySelector('[data-section="tools"], #toolFunc, #functionTemplate')).toBeNull();
-            expect(document.querySelector('#externalToolsDeprecationDialog #downloadStoredFunctions')).toBeTruthy();
+            expect(document.getElementById('externalToolsDeprecationDialog')).toBeNull();
         });
 
         it('renames the prompts menu item', () => {

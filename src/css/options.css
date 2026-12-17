@@ -427,23 +427,6 @@ code, pre {
     box-shadow: 0 1px 0 rgba(0,0,0,0.2), 0 0 0 2px #fff inset;
     white-space: nowrap;
 }
-#externalToolsDeprecationDialog {
-    max-width: min(28rem, calc(100% - 4rem));
-}
-
-#externalToolsDeprecationDialog menu {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: .5rem;
-    margin-bottom: 0;
-    padding-bottom: 0;
-}
-
-#externalToolsDeprecationDialog button {
-    width: auto;
-}
-
 #optionsSkillList {
     list-style: none;
     padding: 0;
