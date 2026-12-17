@@ -1,0 +1,48 @@
+# Scripts
+
+A script is a JavaScript function body you save in **Options → Scripts**. It runs in the top frame of the tab that started the request. It can read and change the page, including private information and forms. Review the source before running or importing a script. Only use scripts you trust.
+
+## Try a script
+
+1. Select **Enable scripts** and grant the optional permission. Use Chrome 135 or later with user scripts allowed in the extension details, or Firefox 153 or later. If the browser does not provide the execution API, the model receives no script tools.
+2. Select **New script**. Enter `headings` for the name and `List headings on the current page` for the description. Names are case-sensitive and take 1 to 61 ASCII letters, digits, underscores or hyphens.
+3. Paste this into **JavaScript body** and choose **Save script**.
+
+```js
+const limit = Number.isInteger(params.limit) ? Math.min(20, Math.max(0, params.limit)) : 5;
+return Array.from(document.querySelectorAll('h1, h2'))
+    .slice(0, limit)
+    .map(heading => heading.textContent.trim());
+```
+
+Open the sidebar on a page with headings. Send this command on its own.
+
+```text
+/script headings {"limit":3}
+```
+
+The command runs immediately without a consent dialog. Omit the JSON to pass an empty object. A successful test adds a **script headings result** chip to the next prompt. Hover to inspect it or select it to remove it. An error leaves the result unattached.
+
+The script receives a JSON object called `params` and must return a JSON value. Each has a 64 KiB limit. You can use `await`. The browser runs the code in its user script world. There are no `GM_*` APIs. The optional JSON schema describes the parameters to the model. Check the values in your code too. For the example above you could use
+
+```json
+{"type":"object","properties":{"limit":{"type":"integer","minimum":0,"maximum":20}}}
+```
+
+## Ask the model
+
+Enable tools and choose a model that supports them. Type `!headings` or select it from the suggestions, then ask for the headings. The model sees a tool called `headings_js`. It chooses whether to call it and supplies the parameters. The extension sends the result to the model as page data. Review the destination of your model requests before sending private information.
+
+A name counts at the start of a prompt or after whitespace, outside inline and fenced code. A skill you select with `$` can name a script too. A skill the model reads by itself cannot.
+
+## Consent
+
+By default, check the script names, source hashes, tab, session and parameters each time. One dialog covers all script calls in a reply. Cancel, closing the window or waiting five minutes refuses the request. Firefox only offers **Allow once**.
+
+On Chrome, **Allow remembered grants** adds **This browser session** and **Always** for scripts you named. A grant can skip the dialog only for the same source, when you name the script and the entire model context is free of outside material. Page data, attachments, recalled history, tool output and earlier script results can all cause another prompt. A script chosen by the model always needs one-off approval. Remembered grants can apply on other sites with different parameters. Leave this setting off for scripts that change data or handle secrets.
+
+Changing the source invalidates the grant. Turning off remembered grants clears them all. Importing scripts replaces the library and clears grants, including through **Import All**. **Export All** includes source code. Keep the export private.
+
+## Run log
+
+Open **Script run log** in the sidebar menu for the current session, or **Options → Scripts** for all sessions. The local log keeps up to 1,000 entries for 90 days. It records the site, session, time, name, hash, origin, decision, outcome, result size in bytes and up to 1 KiB of parameters. Parameters can contain sensitive data. Results stay out of the log, although sent results can appear in chat history. Export the log separately as JSON or clear it in Options.
