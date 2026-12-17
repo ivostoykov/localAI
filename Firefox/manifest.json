@@ -3,6 +3,7 @@
   "name": "Local AI helper",
     "version": "1.34.7",
   "options_page": "options.html",
+  "optional_permissions": ["userScripts"],
   "permissions": [
     "activeTab",
     "storage",
@@ -33,6 +34,8 @@
       "jslib/decision-model.js",
       "jslib/skill-ranking.js",
       "jslib/page-navigation.js",
+      "jslib/user-scripts.js",
+      "jslib/script-consent.js",
       "background.js"
     ]
   },

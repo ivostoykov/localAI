@@ -4,6 +4,7 @@
     "short_name": "localAI",
     "version": "1.34.7",
     "options_page": "options.html",
+    "optional_permissions": ["userScripts"],
     "permissions": [
         "activeTab",
         "storage",
