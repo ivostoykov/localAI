@@ -42,6 +42,10 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
+        if (document.querySelector('#scripts:not(.invisible)')) {
+            document.getElementById('saveScript').click();
+            return;
+        }
         const form = document.querySelector('#optionsSkillEditor[open] form') ?? document.getElementById('laiOptionsForm');
         form?.requestSubmit();
         return;

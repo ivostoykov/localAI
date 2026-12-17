@@ -134,6 +134,7 @@ function installSidebarListeners() {
     chrome.storage.onChanged.addListener(onSessionsStorageChanged);
     chrome.storage.onChanged.addListener(onComposerSkillsChanged);
     void loadComposerSkills();
+
     document.addEventListener('keydown', event => {
         if (event.key !== 'Escape' || event.defaultPrevented || !sidebarChannel) { return; }
         void sidebarChannel.request('escape').then(applySidebarState).catch(console.debug);
@@ -184,14 +185,6 @@ async function startSidebarFrame() {
 
     await connectAndSynchronise({ initial: true });
     installSidebarListeners();
-    void loadComposerScripts();
-    document.getElementById('sessionScriptLog').onclick = async () => {
-        const sessionId = await getActiveSessionId();
-        const runs = (await userScriptLibrary.log()).filter(row => row.sessionId === sessionId);
-        const dialog = document.getElementById('sessionScriptDialog');
-        dialog.querySelector('pre').textContent = runs.length ? JSON.stringify(runs, null, 2) : 'No runs yet.';
-        dialog.showModal();
-    };
 }
 
 startSidebarFrame().catch(error => {

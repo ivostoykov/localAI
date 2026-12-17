@@ -3,7 +3,7 @@ const scriptRequests = new Map();
 function askScriptConsent(request, signal) {
     return new Promise(resolve => {
         const id = crypto.randomUUID();
-        const url = chrome.runtime.getURL('script-consent.html#' + id);
+        const url = chrome.runtime.getURL('script-consent.html?request=' + id);
         let popup;
         function removed(windowId) {
             if (popup?.id === windowId) finish('cancel');

@@ -949,7 +949,7 @@ async function resolveToolCalls(toolCall, tab, sessionId = null, navigationSessi
     await dumpInFrontConsole(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Tool ${toolName} call request`, toolCall, 'debug', tab?.id);
     try {
         if (toolName.endsWith('_js')) {
-            if (!scriptJob) return getRejectedToolCallMessage(toolName, 'unknown script');
+            if (!scriptJob || scriptJob.name + '_js' !== toolName) return getRejectedToolCallMessage(toolName, 'unknown script');
             const result = await userScriptLibrary.run_script(scriptJob);
             if (result.error) await showUIMessage(result.error, 'error', tab);
             return result.content;
@@ -1121,7 +1121,7 @@ async function fetchDataAction(request, sender) {
 
         const laiOptions = await getLaiOptions();
         const toolsEnabled = request?.tools || false;
-        const promptTools = toolsEnabled ? await getPromptTools() : [];
+        const promptTools = toolsEnabled ? [...await getPromptTools()] : [];
         console.debug(`>>> [${getLineNumber()}] - promptTools. ${toolsEnabled}`, promptTools)
 
         let url = request?.url ?? await getAiUrl();
@@ -1149,7 +1149,8 @@ async function fetchDataAction(request, sender) {
         const userInput = request?.data?.userInput || "";
         delete request.data.userInput;
         const scriptTools = toolsEnabled && typeof userScriptLibrary !== 'undefined' &&
-            await sidebarFrameRegistry.isConfirmedSender(sender) ? await userScriptLibrary.tools() : [];
+            await sidebarFrameRegistry.isConfirmedSender(sender)
+            ? (await userScriptLibrary.tools()).filter(tool => !getInternalToolNames().includes(tool.function.name)) : [];
         const scripts = scriptTools.map(tool => ({ name: tool.function.name.slice(0, -3) }));
         const named = new Set(scripts.length ? userScriptLibrary.names(userInput, scripts) : []);
         promptTools.push(...scriptTools);
@@ -1224,8 +1225,8 @@ async function fetchDataAction(request, sender) {
         }
 
         await throwIfRequestCancelled(controller, tabId);
-        // Current time is reference data below the instructions, added once per request and never persisted.
         let outside = scripts.length > 0 && userScriptLibrary.outside(optimisedMessages, attachments);
+        // Current time is reference data below the instructions, added once per request and never persisted.
         const timeContextIndex = optimisedMessages[0]?.role === 'system' ? 1 : 0;
         optimisedMessages.splice(timeContextIndex, 0, createReferenceMessage('CURRENT TIME', new Date().toISOString()));
         request.data.messages = optimisedMessages;

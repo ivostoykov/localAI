@@ -29,6 +29,7 @@ function loadOptionsPage() {
     window.Object.defineProperty(window.navigator, 'locks', { value: { request: async (_name, task) => task() } });
     window.eval(`${read('src/jslib/constants.js')}
 ${read('src/jslib/skill-library.js')}
+${read('src/jslib/user-scripts.js')}
 ${read('src/options-skills.js')}
 ${OPTIONS_SOURCE}\n;window.__api = { ${EXPORTED_API.join(', ')} };`);
     return { window, document: window.document, api: window.__api };
@@ -554,4 +555,21 @@ describe('options global export/import', () => {
             expect(general).not.toContain('Import Functions');
         });
     });
+});
+
+it('includes scripts in Export All without log or grants, resetting grants during import', async () => {
+    await fakeBrowser.storage.local.clear();
+    await fakeBrowser.storage.sync.clear();
+    const { api, window } = loadOptionsPage();
+    const scripts = [{ name: 'Scan', description: 'Scan', source: 'return 1;' }];
+    const grants = { scriptGrants: { Scan: 'old' } };
+    await fakeBrowser.storage.local.set({ scripts, ...grants, scriptLog: [{}] });
+    await fakeBrowser.storage.session.set(grants);
+    const downloads = captureDownloads(window);
+    await api.exportAllAsFile();
+    const envelope = readDownload(downloads.blobs[0]);
+    expect(envelope.data).toEqual({ scripts });
+    await api.importAllFromFile(makeFile(window, envelope));
+    expect((await fakeBrowser.storage.local.get('scriptGrants')).scriptGrants).toEqual({});
+    expect((await fakeBrowser.storage.session.get('scriptGrants')).scriptGrants).toEqual({});
 });

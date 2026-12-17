@@ -11,7 +11,12 @@ let composerSkills = [];
 let composerScripts = [];
 
 async function loadComposerScripts() {
-    composerScripts = await userScriptLibrary.list();
+    try {
+        composerScripts = await userScriptLibrary.list();
+    } catch (error) {
+        composerScripts = [];
+        console.warn('Failed to load scripts for the composer.', error);
+    }
 }
 let attachedRecipeResultId = null;
 const rateLinkFirefoxUrl = 'https://addons.mozilla.org/en-GB/firefox/addon/local-ai-helper/';
@@ -69,6 +74,15 @@ async function initSidebar(deadline) {
         handleErrorButton();
         feedbackMessage.replaceChildren();
         feedbackMessage.classList.remove('feedback-message-active')
+    });
+
+    void loadComposerScripts();
+    shadowRoot.getElementById('sessionScriptLog')?.addEventListener('click', async () => {
+        const sessionId = await getActiveSessionId();
+        const runs = (await userScriptLibrary.log()).filter(row => row.sessionId === sessionId);
+        const dialog = document.getElementById('sessionScriptDialog');
+        dialog.querySelector('pre').textContent = runs.length ? JSON.stringify(runs, null, 2) : 'No runs yet.';
+        dialog.showModal();
     });
 
     shadowRoot.addEventListener('click', closeAllDropDownRibbonMenus);
@@ -712,7 +726,8 @@ async function onPromptTextAreaKeyDown(e) {
         e.preventDefault();
         laiHideSuggestions();
 
-        if (isAskingForHelp(e) || await checkCommandHandler(elTarget)) {
+        const isScript = /(?:^|\s)\/script(?:\s|$)/.test(elTarget.value);
+        if ((!isScript && isAskingForHelp(e)) || await checkCommandHandler(elTarget)) {
             retainSelectedSkills(elTarget.value);
             return false;
         }
@@ -2433,6 +2448,7 @@ async function checkCommandHandler(userInput) {
 
     if (/(?:^|\s)\/script(?:\s|$)/.test(userInput.value)) {
         try {
+            if (!sidebarActionAllowed('send')) return true;
             const { name, params } = userScriptLibrary.command(userInput.value);
             const sessionId = await getOrCreateActiveSessionId();
             const result = await chrome.runtime.sendMessage({ action: 'testUserScript', name, params, sessionId });
@@ -2440,7 +2456,7 @@ async function checkCommandHandler(userInput) {
             if (sessionId !== await getActiveSessionId()) throw Error('Session changed. Result discarded.');
             const attachment = { id: crypto.randomUUID(), type: 'script', filename: result.title,
                 title: result.title, content: result.content };
-            await addAttachment(attachment);
+            if (!await addAttachment(attachment)) throw Error('Could not save the script result.');
             showAttachment(attachment);
             userInput.value = '';
             userInput.dispatchEvent(new Event('input', { bubbles: true }));

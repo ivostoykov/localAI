@@ -5,7 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const laiMainCode = fs.readFileSync(
+const laiMainCode = fs.readFileSync(path.join(__dirname, '../src/jslib/user-scripts.js'), 'utf-8') + '\n' + fs.readFileSync(
     path.join(__dirname, '../src/lai-main.js'),
     'utf-8'
 );

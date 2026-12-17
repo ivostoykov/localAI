@@ -6,6 +6,7 @@ async function attachOptionsScripts() {
     const remember = field('rememberScripts');
     const status = field('scriptStatus');
     let scripts = [];
+    const unavailable = 'Requires the userScripts permission and Chrome 135+ or Firefox 153+. In Chrome, turn on Allow User Scripts in the extension details.';
 
     function handle(fn) {
         return async event => {
@@ -37,7 +38,7 @@ async function attachOptionsScripts() {
         remember.checked = lib.canRemember() && !!data.rememberScripts;
         status.textContent = await lib.available()
             ? (enabled.checked ? 'Scripts enabled.' : 'Scripts disabled.')
-            : 'Requires the userScripts permission and Chrome 135+ or Firefox 153+. In Chrome, turn on Allow User Scripts in the extension details.';
+            : unavailable;
     }
 
     async function renderLog() {
@@ -46,12 +47,13 @@ async function attachOptionsScripts() {
     }
 
     enabled.onchange = handle(async () => {
-        if (enabled.checked) {
+        const requested = enabled.checked;
+        if (requested) {
             const allowed = await chrome.permissions.request({ permissions: ['userScripts'] }).catch(() => false);
             enabled.checked = allowed && await lib.available();
         }
         await chrome.storage.local.set({ scriptsEnabled: enabled.checked });
-        status.textContent = enabled.checked ? 'Scripts enabled.' : 'Scripts disabled. Check permission and browser support.';
+        status.textContent = enabled.checked ? 'Scripts enabled.' : requested ? unavailable : 'Scripts disabled.';
     });
     remember.onchange = handle(() => lib.remember(remember.checked));
     select.onchange = edit;

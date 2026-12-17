@@ -14,6 +14,7 @@ beforeEach(() => {
     local = area({ scriptsEnabled: true, scripts: [script] });
     session = area({});
     api = {
+        tabs: { get: async () => context.tab },
         runtime: { getURL: () => 'chrome-extension://id/' },
         permissions: { contains: async () => true },
         storage: { local, session, sync: area({}) },
@@ -114,4 +115,81 @@ it('tracks context by provenance and logs user tests without storing results', a
     expect(await lib.log()).toHaveLength(1000);
     local.data.scriptLog = [{ ...entry, time: '2000-01-01' }];
     expect(await lib.log()).toEqual([]);
+});
+it('refuses the whole batch on cancel including previously granted scripts', async () => {
+    await lib.save({ ...script, name: 'other' }, '');
+    await lib.remember(true);
+    await run();
+    ask.mockResolvedValue('cancel');
+    const jobs = await lib.prepare([call(), { function: { name: 'other_js', arguments: {} } }], context);
+    for (const job of jobs) expect((await lib.run_script(job)).error).toMatch(/refused/);
+    expect(api.userScripts.execute).toHaveBeenCalledTimes(1);
+});
+it('refuses late decisions and invalidates pending requests after an import', async () => {
+    vi.useFakeTimers();
+    try {
+        ask.mockImplementation(async ({ expires }) => {
+            expect(expires - Date.now()).toBe(300000);
+            vi.setSystemTime(expires);
+            return 'once';
+        });
+        expect((await run()).error).toMatch(/expired/);
+        ask.mockResolvedValue('once');
+        const [job] = await lib.prepare([call()], context);
+        await lib.replace([script]);
+        expect((await lib.run_script(job)).error).toMatch(/changed/);
+        expect(api.userScripts.execute).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+});
+it('preserves grants for unrelated saves and drops them on edit even after reverting', async () => {
+    await lib.remember(true);
+    await run();
+    await lib.save({ ...script, name: 'other' }, '');
+    await run();
+    expect(ask).toHaveBeenCalledTimes(1);
+    await lib.save({ ...script, source: 'return 0;' }, script.name);
+    await lib.save(script, script.name);
+    await run();
+    expect(ask).toHaveBeenCalledTimes(2);
+});
+it('does not execute parameters as source or let an unavailable switch expose tools', async () => {
+    const params = JSON.parse('{"text":"\`); throw Error();//","__proto__":{"a":1}}');
+    api.userScripts.execute.mockImplementation(async ({ js }) => [{ result: await new Function('return ' + js[0].code)() }]);
+    const result = await lib.test(script.name, params, context);
+    expect(result.content).toContain(JSON.stringify(params));
+    api.userScripts.getScripts = async () => { throw Error('switch off'); };
+    expect(await lib.tools()).toEqual([]);
+});
+
+it('accepts a consent response only from the extension popup and expires unanswered requests', async () => {
+    const source = readFileSync('src/jslib/script-consent.js', 'utf8');
+    const onRemoved = { addListener: vi.fn(), removeListener: vi.fn() };
+    api.windows = { create: vi.fn(async () => ({ id: 5 })), onRemoved };
+    api.runtime = { id: 'id', getURL: path => 'chrome-extension://id/' + path };
+    const { askScriptConsent, scriptConsentMessage } = new Function('chrome',
+        source + '\nreturn { askScriptConsent, scriptConsentMessage };')(api);
+    vi.useFakeTimers();
+    try {
+        const expires = Date.now() + 300000;
+        const signal = new AbortController().signal;
+        const pending = askScriptConsent({ expires }, signal);
+        const { url } = api.windows.create.mock.calls[0][0];
+        expect(scriptConsentMessage({ id: 'id', url: url + 'other' }, 'always')).toBeNull();
+        expect(scriptConsentMessage({ id: 'other', url }, 'once')).toBeNull();
+        expect(scriptConsentMessage({ id: 'id', url })).toEqual({ expires });
+        scriptConsentMessage({ id: 'id', url }, 'once');
+        expect(await pending).toBe('once');
+        expect(scriptConsentMessage({ id: 'id', url })).toBeNull();
+        const expired = askScriptConsent({ expires }, signal);
+        await vi.advanceTimersByTimeAsync(300000);
+        expect(await expired).toBe('cancel');
+        expect(onRemoved.removeListener).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
+});
+it('refuses a run if the tab navigates during consent', async () => {
+    ask.mockResolvedValue('once');
+    const [job] = await lib.prepare([call()], context);
+    api.tabs.get = async () => ({ ...context.tab, url: 'https://other.example/' });
+    expect((await lib.run_script(job)).error).toMatch(/navigated/);
+    expect(api.userScripts.execute).not.toHaveBeenCalled();
 });
