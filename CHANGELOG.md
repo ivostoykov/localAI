@@ -1,5 +1,21 @@
 # Local AI - Changelog
 
+## [1.35.0] - 2026-12-17
+
+### New
+
+- **Scripts.** Save your own JavaScript in Options → Scripts and run it in the current tab through the browser's `userScripts` API (Chrome 135+ with "Allow User Scripts" on in the extension details, Firefox 153+). The permission is optional and asked for when you enable scripts. See [Scripts](docs/scripts.md) (#181).
+  - Each script is offered to a tool-capable model as its own tool. Name one with `!name` in the prompt (with suggestions), or let the model pick it.
+  - Every run the model requests needs your consent in one dialog per reply, showing the script, who asked for it, the parameters and a source hash. A script the model picked by itself always needs Allow once.
+  - In Chrome, "Allow remembered grants" (off by default) adds This browser session and Always for scripts you named. A grant skips the dialog only for unchanged source and a context with no outside material (page data, attachments, history, tool output). Turning the option off clears every grant. Firefox offers Allow once only for now.
+  - `/script name {"key":"value"}`, sent on its own, runs a script straight away and attaches its result to the next prompt as a removable chip. Parameters and schemas are strict JSON; errors explain the expected form.
+  - A local run log (90 days, up to 1,000 entries, no results stored) in Options and per session in the sidebar menu, with JSON export.
+  - Scripts are included in Export All / Import All. Importing scripts clears their grants.
+
+### Removed
+
+- The one-off Functions removal notice from 1.33.0, its settings flags and the remaining Functions code. On update, leftover Functions definitions and the old Functions endpoint setting are deleted (#175).
+
 ## [1.34.7] - 2026-12-09
 
 ### Removed

@@ -4,7 +4,9 @@ A script is a JavaScript function body you save in **Options → Scripts**. It r
 
 ## Try a script
 
-1. Select **Enable scripts** and grant the optional permission. Use Chrome 135 or later with user scripts allowed in the extension details, or Firefox 153 or later. If the browser does not provide the execution API, the model receives no script tools.
+![Options → Scripts](../media/options_scripts.png)
+
+1. Select **Enable scripts** and grant the optional permission. Use Chrome 135 or later with user scripts allowed in the extension details, or Firefox 153 or later. If the browser does not provide the execution API, the model receives no script tools. In Chrome the **Allow User Scripts** switch is in the extension's details page (`chrome://extensions`); reinstalling the extension turns it off again, and **Enable scripts** then switches itself off.
 2. Select **New script**. Enter `headings` for the name and `List headings on the current page` for the description. Names are case-sensitive and take 1 to 61 ASCII letters, digits, underscores or hyphens.
 3. Paste this into **JavaScript body** and choose **Save script**.
 
@@ -41,7 +43,7 @@ By default, check the script names, source hashes, tab, session and parameters e
 
 On Chrome, **Allow remembered grants** adds **This browser session** and **Always** for scripts you named. A grant can skip the dialog only for the same source, when you name the script and the entire model context is free of outside material. Page data, attachments, recalled history, tool output and earlier script results can all cause another prompt. A script chosen by the model always needs one-off approval. Remembered grants can apply on other sites with different parameters. Leave this setting off for scripts that change data or handle secrets.
 
-Changing the source invalidates the grant. Turning off remembered grants clears them all. Importing scripts replaces the library and clears grants, including through **Import All**. **Export All** includes source code. Keep the export private.
+Changing the source invalidates the grant. To revoke every grant at once, turn off **Allow remembered grants**: it clears all session and Always grants, and the dialog offers **Allow once** only until you turn it on again. Turning off **Enable scripts** does not revoke anything. It only stops scripts being offered and run, and the grants apply again when you turn scripts back on. Importing scripts replaces the library and clears grants, including through **Import All**. **Export All** includes source code. Keep the export private.
 
 ## Run log
 
