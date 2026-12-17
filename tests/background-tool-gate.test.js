@@ -687,3 +687,58 @@ it.each(['Page Content', 'Page context: Private page'])('omits %s from stored at
         role: 'user', content: 'Do it', attachmentNames: ['report.txt']
     });
 });
+
+describe('script tool loop (#181)', () => {
+    const scriptSource = fs.readFileSync(path.join(__dirname, '../src/jslib/user-scripts.js'), 'utf8');
+    function scriptsEnv(bodies) {
+        const env = createEnv({ bodies, skills: [{ ...skill, body: 'Use !Scan.' }] });
+        const library = new Function(scriptSource + '\nreturn userScriptLibrary;')();
+        env.deps.sidebarFrameRegistry = { isConfirmedSender: async () => true };
+        env.deps.userScriptLibrary = {
+            ...library,
+            tools: async () => [external('Scan_js')],
+            prepare: vi.fn(async calls => calls.map(c => ({ name: 'Scan', value: c.function.arguments.n }))),
+            run_script: vi.fn(async job => ({ content: 'Result ' + job.value }))
+        };
+        return env;
+    }
+
+    it('offers the script, batches once and resolves in order, tracking later tool results', async () => {
+        const env = scriptsEnv([toolsReply(call('Scan_js', { n: 1 }), call('Scan_js', { n: 2 })),
+            toolsReply(call('Scan_js', { n: 3 }))]);
+        await env.run({ data: { userInput: '!Scan' } });
+        const { prepare } = env.deps.userScriptLibrary;
+        expect(prepare).toHaveBeenCalledTimes(2);
+        expect(prepare.mock.calls[0][1]).toMatchObject({ named: new Set(['Scan']), outside: false });
+        expect(prepare.mock.calls[1][1].outside).toBe(true);
+        expect(env.sentBodies[0].tools.map(t => t.function.name)).toContain('Scan_js');
+        expect(env.toolMessages().map(m => m.content)).toEqual(['Result 1', 'Result 2', 'Result 3']);
+    });
+
+    it('counts read_skill as outside text without letting the model name a script', async () => {
+        const env = scriptsEnv([toolsReply(call('read_skill', { name: skill.name })), toolsReply(call('Scan_js'))]);
+        await env.run();
+        expect(env.toolMessages()[0].content).toContain('!Scan');
+        expect(env.deps.userScriptLibrary.prepare.mock.calls[0][1]).toMatchObject({ named: new Set(), outside: true });
+    });
+
+    it('does not treat page material as a typed name', async () => {
+        const env = scriptsEnv([toolsReply(call('Scan_js'))]);
+        env.deps.backgroundMemory.buildOptimisedContext.mockResolvedValue([{ role: 'user', content: '!Scan' }, { role: 'user', content: 'Do it' }]);
+        await env.run();
+        expect(env.deps.userScriptLibrary.prepare.mock.calls[0][1]).toMatchObject({ named: new Set(), outside: true });
+    });
+
+    it('keeps an automatically ranked catalogue local without naming scripts', async () => {
+        const env = scriptsEnv([toolsReply(call('Scan_js'))]);
+        await env.run();
+        expect(env.sentBodies[0].messages.some(m => m.content?.includes('[SKILLS]'))).toBe(true);
+        expect(env.deps.userScriptLibrary.prepare.mock.calls[0][1]).toMatchObject({ named: new Set(), outside: false });
+    });
+
+    it('treats a user-selected skill as naming a script', async () => {
+        const env = scriptsEnv([toolsReply(call('Scan_js'))]);
+        await env.run({ selectedSkills: [skill.name] });
+        expect(env.deps.userScriptLibrary.prepare.mock.calls[0][1]).toMatchObject({ named: new Set(['Scan']), outside: false });
+    });
+});

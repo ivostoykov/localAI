@@ -11,7 +11,7 @@ async function addAttachment(attachment) {
         }
         if (!activeSession.attachments) { activeSession.attachments = []; }
         activeSession.attachments.push(...[].concat(attachment));
-        await setActiveSession(activeSession);
+        return await setActiveSession(activeSession);
     } catch (err) {
         showMessage(err.message, 'error');
         const attachmentSummary = [].concat(attachment ?? [])

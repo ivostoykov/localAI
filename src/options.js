@@ -42,6 +42,10 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
+        if (document.querySelector('#scripts:not(.invisible)')) {
+            document.getElementById('saveScript').click();
+            return;
+        }
         const form = document.querySelector('#optionsSkillEditor[open] form') ?? document.getElementById('laiOptionsForm');
         form?.requestSubmit();
         return;
@@ -290,6 +294,7 @@ async function mainMenuSwitched(section) {
         case 'prompts':
             await showPromptSection();
             break;
+        case 'scripts':
         case 'skills':
         case 'filtering':
         case 'general':
@@ -792,8 +797,8 @@ async function exportAsFile(e) {
     }
 }
 
-const FULL_EXPORT_COLLECTIONS = ['laiOptions', 'aiUserCommands', storageSkillsKey];
-const FULL_EXPORT_LABELS = { laiOptions: 'settings', aiUserCommands: 'user prompts', [storageSkillsKey]: 'skills' };
+const FULL_EXPORT_COLLECTIONS = ['laiOptions', 'aiUserCommands', storageSkillsKey, 'scripts'];
+const FULL_EXPORT_LABELS = { laiOptions: 'settings', aiUserCommands: 'user prompts', [storageSkillsKey]: 'skills', scripts: 'scripts' };
 
 function exportDateSuffix(date = new Date()) {
     return date.toISOString().split('T')[0].replace(/\D/g, '');
@@ -849,6 +854,10 @@ function validateFullImport(obj) {
     if (keys.includes('laiOptions') && !isPlainObject(obj.data.laiOptions)) { return { ok: false, error: 'the exported settings are not an object' }; }
     if (keys.includes('aiUserCommands') && !Array.isArray(obj.data.aiUserCommands)) { return { ok: false, error: 'the exported user prompts are not a list' }; }
 
+    if (keys.includes('scripts')) {
+        try { userScriptLibrary.validate(obj.data.scripts); }
+        catch (error) { return { ok: false, error: error.message }; }
+    }
     if (keys.includes(storageSkillsKey)) {
         const skills = obj.data[storageSkillsKey];
         if (!Array.isArray(skills)) { return { ok: false, error: 'the exported skills are not a list' }; }
@@ -872,7 +881,7 @@ function describeCollections(keys = []) {
 async function exportAllAsFile() {
     try {
         const syncData = await chrome.storage.sync.get(['laiOptions']);
-        const localData = await chrome.storage.local.get(['aiUserCommands', storageSkillsKey]);
+        const localData = await chrome.storage.local.get(['aiUserCommands', storageSkillsKey, 'scripts']);
         const envelope = buildFullExport({ ...syncData, ...localData }, manifest?.version || '', new Date());
         downloadJson(envelope, `localAI_full_export_${exportDateSuffix()}`);
     } catch (err) {
@@ -897,6 +906,7 @@ async function writeFullImport(data, keys = []) {
         await chrome.storage.sync.set({ [storageOptionKey]: settings });
     }
 
+    if (keys.includes('scripts')) await userScriptLibrary.replace(data.scripts);
     const localData = {};
     if (keys.includes('aiUserCommands')) { localData.aiUserCommands = data.aiUserCommands; }
     if (keys.includes(storageSkillsKey)) {

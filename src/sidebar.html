@@ -30,6 +30,7 @@
 <script defer src="jslib/sidebar-port.js"></script>
 <script defer src="jslib/sidebar-ui.js"></script>
 <script defer src="jslib/session-transcript.js"></script>
+<script defer src="jslib/user-scripts.js"></script>
 <script defer src="lai-main.js"></script>
 <script defer src="sidebar-frame.js"></script>
 </head>
@@ -84,6 +85,7 @@
                     <div id="createSessionCmdMenu" class="cog-menu-item">New Session</div>
                     <div id="delSessionsCmdMenu" class="cog-menu-item">Delete Current Session</div>
                     <hr>
+                    <div id="sessionScriptLog" class="cog-menu-item">Script run log</div>
                     <div id="optionsMenu" class="cog-menu-item">Options</div>
                     <hr>
                     <div id="mainHelpMenu" class="cog-menu-item">Help</div>
@@ -187,6 +189,11 @@
     <a id="laiStarLink" target="_blank" rel="noopener noreferrer"
         aria-label="Star localAI on GitHub" title="Star localAI on GitHub">★ Star on GitHub</a>
 </nav>
+<dialog id="sessionScriptDialog">
+    <form method="dialog"><button>Close</button></form>
+    <h2>Script runs in this session</h2>
+    <pre></pre>
+</dialog>
 <div id="laiChatMessageList" class="lai-chat-message-list" data-watermark=""></div>
 <div class="lai-user-area">
     <div id="laiSuggestionBox" class="invisible lai-suggestion-box"></div>

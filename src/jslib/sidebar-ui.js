@@ -22,6 +22,7 @@ var userPredefinedCmd = [
   { "commandName": "new", "commandDescription": "Start a new session (the current session stays saved)" },
   { "commandName": "delete", "commandDescription": "Delete the current session and start a new one" },
   { "commandName": "del", "commandDescription": "Alias for /delete" },
+  { "commandName": "script", "commandDescription": "Test a user script with /script name {json}" },
   { "commandName": "skills", "commandDescription": "Open the Skills panel (alias /skill)" },
   { "commandName": "skill", "commandDescription": "Alias for /skills" },
   { "commandName": "copy", "commandDescription": "Copy the active session as plain text" },

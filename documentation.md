@@ -430,6 +430,12 @@ Environment="OLLAMA_ORIGINS=*"
 sudo systemctl daemon-reload && sudo systemctl restart ollama
 ```
 
+## Scripts
+
+Save your own JavaScript in **Options → Scripts**. Test it directly with `/script name {"key":"value"}` on its own, or type `!name` in a prompt to request it through a tool-capable model. A test runs immediately and attaches its result to the next prompt. See the [Scripts guide](docs/scripts.md) for an example, permissions, consent and the run log.
+
+![Options → Scripts](media/options_scripts.png)
+
 ## Skills
 
 Skills are reusable instructions the model follows for one request, either because you selected one with `$` in the prompt or because the model found it relevant. Manage them in the sidebar **Skills** panel (or `/skills`) and in Options, where they can also be imported from and exported to `SKILL.md` files. The full guide is in [Skills](docs/skills.md).
