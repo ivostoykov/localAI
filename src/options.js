@@ -29,7 +29,6 @@ document.addEventListener('DOMContentLoaded', async (e) => {
     await getAiUserCommands();
     attachListeners(e);
     attachOptionsSkills();
-    watchExternalToolsDeprecationDialog();
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
@@ -138,79 +137,6 @@ async function selectOptionsSection(sectionId) {
     document.querySelectorAll('.content-section').forEach(section => {
         section.classList.toggle('invisible', section.id !== sectionId);
     });
-}
-
-function watchExternalToolsDeprecationDialog() {
-    attachExternalToolsDeprecationDialogListeners(document.getElementById('externalToolsDeprecationDialog'));
-    chrome.storage.onChanged.addListener((changes, areaName) => {
-        if (areaName === 'local' && changes[externalToolsRemovalPending]?.newValue === manifest.version) {
-            void showPendingExternalToolsDeprecation();
-        }
-    });
-    void showPendingExternalToolsDeprecation();
-}
-
-async function showPendingExternalToolsDeprecation() {
-    try {
-        await navigator.locks.request(externalToolsRemovalPending, async () => {
-            const stored = await readExternalToolsDeprecation();
-            if (stored[externalToolsRemovalPending] !== manifest.version || stored[externalToolsRemovalSeen]) {
-                console.debug(`[${getLineNumber()}]: Functions removal notice skipped: no pending notice or already seen.`);
-                return;
-            }
-            if (hasStoredFunctions(stored[storageToolsKey])) {
-                const dialog = document.getElementById('externalToolsDeprecationDialog');
-                dialog.showModal();
-                await chrome.storage.local.set({ [externalToolsRemovalSeen]: true });
-            }
-            await chrome.storage.local.remove(externalToolsRemovalPending);
-        });
-    } catch (error) {
-        console.debug('Could not show the Functions removal notice.', error);
-        showMessage('Could not show the Functions removal notice.', 'error');
-    }
-}
-
-function attachExternalToolsDeprecationDialogListeners(dialog) {
-    const download = dialog.querySelector('#downloadStoredFunctions');
-    const remove = dialog.querySelector('#deleteStoredFunctions');
-    const status = dialog.querySelector('#externalToolsRemovalStatus');
-
-    async function run(action) {
-        download.disabled = true;
-        remove.disabled = true;
-        try {
-            status.textContent = await action();
-        } catch (error) {
-            console.debug('Could not complete the stored functions action.', error);
-            status.textContent = `Could not complete the action. ${error.message}`;
-        } finally {
-            status.hidden = false;
-            download.disabled = false;
-            remove.disabled = false;
-        }
-    }
-
-    download.addEventListener('click', () => run(async () => {
-        const { [storageToolsKey]: functions } = await chrome.storage.local.get(storageToolsKey);
-        if (!hasStoredFunctions(functions)) {
-            console.debug(`[${getLineNumber()}]: Functions download skipped: no saved definitions.`);
-            return 'There are no stored functions to download.';
-        }
-        downloadJson(functions, `localAI_tool_functions_${exportDateSuffix()}`);
-        return 'Functions download started.';
-    }));
-    remove.addEventListener('click', () => run(async () => {
-        const { laiOptions } = await chrome.storage.sync.get(storageOptionKey);
-        if (isPlainObject(laiOptions) && Object.hasOwn(laiOptions, 'toolFunc')) {
-            delete laiOptions.toolFunc;
-            await chrome.storage.sync.set({ [storageOptionKey]: laiOptions });
-        }
-        await chrome.storage.local.remove(storageToolsKey);
-        dialog.close();
-        showMessage('Stored functions deleted.', 'success');
-        return 'Stored functions deleted.';
-    }));
 }
 
 function updateTempValue(e) {
@@ -329,7 +255,6 @@ async function saveSettings(e) {
         }
 
         const { laiOptions } = await chrome.storage.sync.get(storageOptionKey);
-        if (laiOptions && Object.hasOwn(laiOptions, 'toolFunc')) { optionsData.toolFunc = laiOptions.toolFunc; }
         const webAccess = elements.namedItem('allowNavigation');
         if (webAccess) {
             if (webAccess.dataset.permissionChanged === 'true') {
@@ -901,11 +826,6 @@ function buildFullExport(stored = {}, version = '', now = new Date()) {
         if (Object.prototype.hasOwnProperty.call(stored, key)) { data[key] = stored[key]; }
     });
 
-    if (isPlainObject(data.laiOptions)) {
-        data.laiOptions = { ...data.laiOptions };
-        delete data.laiOptions.toolFunc;
-    }
-
     return {
         app: 'localAI',
         type: 'full-export',
@@ -924,7 +844,7 @@ function validateFullImport(obj) {
     if (!isPlainObject(obj.data)) { return { ok: false, error: 'the export has no data object' }; }
 
     const keys = FULL_EXPORT_COLLECTIONS.filter(key => Object.prototype.hasOwnProperty.call(obj.data, key));
-    const ignoredFunctions = Object.hasOwn(obj.data, storageToolsKey);
+    const ignoredFunctions = Object.hasOwn(obj.data, 'aiTools');
     if (keys.length < 1 && !ignoredFunctions) { return { ok: false, error: 'the export contains none of the supported collections' }; }
     if (keys.includes('laiOptions') && !isPlainObject(obj.data.laiOptions)) { return { ok: false, error: 'the exported settings are not an object' }; }
     if (keys.includes('aiUserCommands') && !Array.isArray(obj.data.aiUserCommands)) { return { ok: false, error: 'the exported user prompts are not a list' }; }
@@ -972,10 +892,8 @@ function readFileAsText(file) {
 
 async function writeFullImport(data, keys = []) {
     if (keys.includes('laiOptions')) {
-        const { laiOptions } = await chrome.storage.sync.get(storageOptionKey);
         const settings = { ...data.laiOptions };
         delete settings.toolFunc;
-        if (laiOptions && Object.hasOwn(laiOptions, 'toolFunc')) { settings.toolFunc = laiOptions.toolFunc; }
         await chrome.storage.sync.set({ [storageOptionKey]: settings });
     }
 

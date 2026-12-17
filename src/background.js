@@ -23,7 +23,6 @@ importBackgroundScript('jslib/draft-store.js');
 importBackgroundScript('jslib/sidebar-badge.js');
 importBackgroundScript('jslib/speech-log.js');
 importBackgroundScript('jslib/speech-session.js');
-importBackgroundScript('jslib/external-tools-deprecation.js');
 
 const controllers = new Map(); // Map to manage AbortControllers per tab for concurrent fetchDataAction calls
 const originRequestControllers = new Map(); // every active request per originating tab, so closing the tab can abort them all
@@ -60,25 +59,25 @@ const skillRecipeRunner = typeof createSkillRecipeRunner === 'function'
     ? createSkillRecipeRunner({ registry: sidebarFrameRegistry, library: createSkillLibrary(), tabs: chrome.tabs })
     : null;
 
-chrome.runtime.onInstalled.addListener(handleExternalToolsDeprecationUpdate);
+chrome.runtime.onInstalled.addListener(handleFunctionsRemovalCleanup);
 
-async function handleExternalToolsDeprecationUpdate(details) {
-    const version = chrome.runtime.getManifest().version;
-    if (details.reason !== 'update' || details.previousVersion === version) {
-        console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Functions removal notice skipped: no version update.`);
-        return;
-    }
+async function handleFunctionsRemovalCleanup(details) {
+    if (details.reason !== 'update') { return; }
 
     try {
-        const stored = await readExternalToolsDeprecation();
-        if (stored[externalToolsRemovalSeen] || !hasStoredFunctions(stored[storageToolsKey])) {
-            console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Functions removal notice skipped: already seen or no stored functions.`);
-            return;
-        }
-        await chrome.storage.local.set({ [externalToolsRemovalPending]: version });
-        await chrome.runtime.openOptionsPage();
+        await chrome.storage.local.remove([
+            'aiTools',
+            'hideExternalToolsDeprecationNotice',
+            'externalToolsDeprecationPending',
+            'externalToolsRemovalNoticePending',
+            'externalToolsRemovalNoticeSeen'
+        ]);
+        const { laiOptions } = await chrome.storage.sync.get(storageOptionKey);
+        if (!laiOptions || typeof laiOptions !== 'object' || Array.isArray(laiOptions) || !Object.hasOwn(laiOptions, 'toolFunc')) { return; }
+        delete laiOptions.toolFunc;
+        await chrome.storage.sync.set({ [storageOptionKey]: laiOptions });
     } catch (error) {
-        console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Could not open the Functions removal notice.`, error);
+        console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Could not remove the leftover Functions data.`, error);
     }
 }
 

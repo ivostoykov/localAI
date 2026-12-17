@@ -10,7 +10,6 @@ var missingSessionMessage = 'No chat session was identified for this request. Pl
 var sessionSaveFailedMessage = 'Failed to save the chat session, so the request was stopped. Please try again.';
 var allSessionsStorageKey = 'aiSessions';
 var archivedSessionsStorageKey = 'archivedSessions';
-var storageToolsKey = 'aiTools';
 var storageSkillsKey = 'aiSkills';
 var activePageStorageKey = 'activePage';
 var MAX_SESSION_PAGES = 5; // Maximum pages to keep per session

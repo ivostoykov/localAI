@@ -28,7 +28,7 @@ let library;
 const { createSkillLibrary, validateSkill, parseSkillMarkdown, readSkillFile, skillImportByteLimit, storageSkillsKey } = createLibrary({ runtime: { getManifest: () => ({}) } });
 
 beforeEach(() => {
-    data = { aiUserCommands: [{ commandName: 'saved' }], aiTools: [{ name: 'saved' }] };
+    data = { aiUserCommands: [{ commandName: 'saved' }], aiLegacyData: [{ name: 'saved' }] };
     storage = {
         get: vi.fn(async key => ({ [key]: structuredClone(data[key]) })),
         set: vi.fn(async entries => Object.assign(data, structuredClone(entries)))
@@ -59,7 +59,7 @@ describe('Skills Library storage', () => {
         await library.delete('revised');
         expect(await library.list()).toEqual([]);
         expect(data.aiUserCommands).toEqual([{ commandName: 'saved' }]);
-        expect(data.aiTools).toEqual([{ name: 'saved' }]);
+        expect(data.aiLegacyData).toEqual([{ name: 'saved' }]);
         expect(storage.get.mock.calls.every(([key]) => key === 'aiSkills')).toBe(true);
         expect(storage.set.mock.calls.every(([entries]) => Object.keys(entries).join() === 'aiSkills')).toBe(true);
     });
