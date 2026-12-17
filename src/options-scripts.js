@@ -61,7 +61,7 @@ async function attachOptionsScripts() {
     field('saveScript').onclick = handle(async () => {
         const schema = field('scriptSchema').value.trim();
         const script = { name: field('scriptName').value, description: field('scriptDescription').value,
-            source: field('scriptSource').value, ...(schema && { schema: JSON.parse(schema) }) };
+            source: field('scriptSource').value, ...(schema && { schema: lib.parseJson(schema, 'schema') }) };
         await lib.save(script, select.value);
         await refresh(script.name);
         status.textContent = 'Saved ' + script.name + '.';
@@ -77,7 +77,7 @@ async function attachOptionsScripts() {
         const file = event.target.files[0];
         event.target.value = '';
         if (!file) return;
-        const list = lib.validate(JSON.parse(await file.text()));
+        const list = lib.validate(lib.parseJson(await file.text(), 'file'));
         if (!confirm('Replace all scripts and clear their grants? Review imported code before running it.')) return;
         await lib.replace(list);
     });

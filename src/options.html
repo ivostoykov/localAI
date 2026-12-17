@@ -363,7 +363,7 @@
             <label>Library<select form="optionsScriptsForm" id="scriptList"></select></label>
             <label>Name<input form="optionsScriptsForm" type="text" id="scriptName"></label>
             <label>Description<input form="optionsScriptsForm" type="text" id="scriptDescription"></label>
-            <label>Parameters schema (optional JSON)<textarea form="optionsScriptsForm" id="scriptSchema" rows="3" spellcheck="false"></textarea></label>
+            <label>Parameters schema (optional JSON)<textarea form="optionsScriptsForm" id="scriptSchema" placeholder='{"type":"object","properties":{"mode":{"type":"string"}}}' rows="3" spellcheck="false"></textarea></label>
             <label>JavaScript body<textarea form="optionsScriptsForm" id="scriptSource" rows="10" spellcheck="false" placeholder="return { title: document.title };"></textarea></label>
             <button form="optionsScriptsForm" type="button" id="saveScript">Save script</button>
             <button form="optionsScriptsForm" type="button" id="deleteScript">Delete script</button>

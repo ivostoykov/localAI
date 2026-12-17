@@ -87,11 +87,25 @@ const userScriptLibrary = (() => {
         return library.map(item => item.name).filter(name => matches.has(name));
     }
 
+    function parseJson(text, kind, name) {
+        try {
+            return JSON.parse(text);
+        } catch (error) {
+            const rule = 'must be strict JSON with quoted keys';
+            if (kind === 'file') throw Error('The file is not valid JSON. ' + error.message);
+            if (kind === 'schema') throw Error('The parameters schema ' + rule + '. ' + error.message);
+
+            const outsideStrings = text.replace(/"(?:\\.|[^"\\])*(?:"|$)/g, '""');
+            const hint = /[{,]\s*[A-Za-z_$][\w$]*\s*:/.test(outsideStrings) ? 'Keys must be in double quotes. ' : '';
+            throw Error(hint + 'Parameters ' + rule + ', for example: /script ' + name + ' {"mode":"data"}');
+        }
+    }
+
     function command(text) {
         if (!/(?:^|\s)\/script(?:\s|$)/.test(text)) return null;
         const match = text.trim().match(/^\/script\s+([A-Za-z0-9_-]{1,61})(?:\s+([\s\S]+))?$/);
         if (!match) throw Error('Use /script name {"key":"value"} on its own.');
-        const params = JSON.parse(match[2] ?? '{}');
+        const params = parseJson(match[2] ?? '{}', 'params', match[1]);
         checkParams(params);
         return { name: match[1], params };
     }
@@ -228,5 +242,5 @@ const userScriptLibrary = (() => {
         return run_script(job);
     }
 
-    return { validate, save, replace, remember, canRemember, available, list, tools, names, command, outside, prepare, run_script, test, log };
+    return { parseJson, validate, save, replace, remember, canRemember, available, list, tools, names, command, outside, prepare, run_script, test, log };
 })();

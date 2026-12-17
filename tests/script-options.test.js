@@ -67,3 +67,14 @@ it('keeps script source and all script settings out of global Save', async () =>
     }
     expect(scriptsForm.dispatchEvent(new Event('submit', { cancelable: true }))).toBe(false);
 });
+
+it('shows schema and import errors with parser details in the Scripts status', async () => {
+    await editor('chrome-extension');
+    const field = id => document.getElementById(id);
+    const status = field('scriptStatus');
+    field('scriptSchema').value = '{type:"object"}';
+    await field('saveScript').onclick();
+    expect(status.textContent).toMatch(/^The parameters schema must be strict JSON with quoted keys\. .+/);
+    await field('scriptsFile').onchange({ target: { files: [{ text: async () => '[' }] } });
+    expect(status.textContent).toMatch(/^The file is not valid JSON\. .+/);
+});

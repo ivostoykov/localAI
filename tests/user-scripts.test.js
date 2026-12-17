@@ -193,3 +193,16 @@ it('refuses a run if the tab navigates during consent', async () => {
     expect((await lib.run_script(job)).error).toMatch(/navigated/);
     expect(api.userScripts.execute).not.toHaveBeenCalled();
 });
+
+it('explains strict JSON with a script-specific example and only flags keys outside strings', () => {
+    const example = 'Parameters must be strict JSON with quoted keys, for example: /script Scan_1 {"mode":"data"}';
+    const parse = json => lib.command('/script Scan_1 ' + json).params;
+    for (const json of ['{mode: "data"}', '{"x":1, mode: "data"}']) {
+        expect(() => parse(json)).toThrowError(new Error('Keys must be in double quotes. ' + example));
+    }
+    for (const json of ['{"mode":', '{"mode":"{key: x}",', '{"mode":"unfinished, key:']) {
+        expect(() => parse(json)).toThrowError(new Error(example));
+    }
+    expect(parse('{"mode":"data"}')).toEqual({ mode: 'data' });
+    expect(() => parse('[]')).toThrow('must be a JSON object');
+});

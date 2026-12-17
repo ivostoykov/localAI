@@ -15,7 +15,7 @@ return Array.from(document.querySelectorAll('h1, h2'))
     .map(heading => heading.textContent.trim());
 ```
 
-Open the sidebar on a page with headings. Send this command on its own.
+Open the sidebar on a page with headings. Parameters and schemas require strict JSON with double quotes around keys and strings. Send this command on its own.
 
 ```text
 /script headings {"limit":3}
