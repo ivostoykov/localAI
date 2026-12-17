@@ -45,3 +45,25 @@ it('requests permission on enable and preserves mixed case on save', async () =>
     expect(data.scripts).toEqual([{ name: 'Scan_1', description: 'Scan', source: 'return 1;', schema: { type: 'object' } }]);
     expect(data.scriptsEnabled).toBe(true);
 });
+
+it('keeps script source and all script settings out of global Save', async () => {
+    const { chrome } = await editor('chrome-extension');
+    chrome.storage.sync = { get: async () => ({}), set: vi.fn() };
+    const source = read('options.js').match(/async function saveSettings\([\s\S]*?\n}\n/)[0];
+    const save = new Function('chrome', 'storageOptionKey', 'getLineNumber', 'showMessage',
+        source + '\nreturn saveSettings;')(chrome, 'laiOptions', () => 0, vi.fn());
+    document.getElementById('scriptSource').value = 'return 1;'.repeat(2000);
+    document.getElementById('rememberScripts').checked = true;
+    document.getElementById('scriptsEnabled').checked = true;
+    const form = document.getElementById('laiOptionsForm');
+    await save({ target: form, preventDefault() {} });
+    expect(chrome.storage.sync.set).toHaveBeenCalledTimes(1);
+    const { laiOptions } = chrome.storage.sync.set.mock.calls[0][0];
+    expect(laiOptions).toHaveProperty('debug');
+    expect(Object.keys(laiOptions).filter(key => /^(script|rememberScripts)/.test(key))).toEqual([]);
+    const scriptsForm = document.getElementById('optionsScriptsForm');
+    for (const control of document.querySelectorAll('#scripts :is(input,textarea,select,button)')) {
+        expect(control.form).toBe(scriptsForm);
+    }
+    expect(scriptsForm.dispatchEvent(new Event('submit', { cancelable: true }))).toBe(false);
+});

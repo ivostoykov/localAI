@@ -353,29 +353,31 @@
         <section id="scripts" class="content-section invisible">
           <div class="container">
             <h1>Scripts</h1>
-            <label><input id="scriptsEnabled" type="checkbox"> Enable scripts</label>
-            <label hidden><input id="rememberScripts" type="checkbox"> Allow remembered grants</label>
+            <label><input form="optionsScriptsForm" id="scriptsEnabled" type="checkbox"> Enable scripts</label>
+            <label hidden><input form="optionsScriptsForm" id="rememberScripts" type="checkbox"> Allow remembered grants</label>
             <p>Scripts can read and change the current page. Review all source before use. Turning off remembered grants clears them.</p>
             <p id="scriptStatus" role="status"></p>
-            <button type="button" id="exportScripts">Export JSON</button>
-            <button type="button" id="importScriptsBtn">Import JSON</button>
-            <input id="scriptsFile" type="file" accept=".json" hidden>
-            <label>Library<select id="scriptList"></select></label>
-            <label>Name<input type="text" id="scriptName"></label>
-            <label>Description<input type="text" id="scriptDescription"></label>
-            <label>Parameters schema (optional JSON)<textarea id="scriptSchema" rows="3" spellcheck="false"></textarea></label>
-            <label>JavaScript body<textarea id="scriptSource" rows="10" spellcheck="false" placeholder="return { title: document.title };"></textarea></label>
-            <button type="button" id="saveScript">Save script</button>
-            <button type="button" id="deleteScript">Delete script</button>
+            <button form="optionsScriptsForm" type="button" id="exportScripts">Export JSON</button>
+            <button form="optionsScriptsForm" type="button" id="importScriptsBtn">Import JSON</button>
+            <input form="optionsScriptsForm" id="scriptsFile" type="file" accept=".json" hidden>
+            <label>Library<select form="optionsScriptsForm" id="scriptList"></select></label>
+            <label>Name<input form="optionsScriptsForm" type="text" id="scriptName"></label>
+            <label>Description<input form="optionsScriptsForm" type="text" id="scriptDescription"></label>
+            <label>Parameters schema (optional JSON)<textarea form="optionsScriptsForm" id="scriptSchema" rows="3" spellcheck="false"></textarea></label>
+            <label>JavaScript body<textarea form="optionsScriptsForm" id="scriptSource" rows="10" spellcheck="false" placeholder="return { title: document.title };"></textarea></label>
+            <button form="optionsScriptsForm" type="button" id="saveScript">Save script</button>
+            <button form="optionsScriptsForm" type="button" id="deleteScript">Delete script</button>
             <h2>Run log</h2>
-            <button type="button" id="exportScriptLog">Export log as JSON</button>
-            <button type="button" id="clearScriptLog">Clear log</button>
+            <button form="optionsScriptsForm" type="button" id="exportScriptLog">Export log as JSON</button>
+            <button form="optionsScriptsForm" type="button" id="clearScriptLog">Clear log</button>
             <pre id="scriptLog"></pre>
           </div>
         </section>
       </form>
     </main>
   </div>
+
+  <form id="optionsScriptsForm" hidden></form>
 
   <dialog id="optionsSkillEditor" aria-labelledby="optionsSkillEditorTitle">
     <form id="optionsSkillForm">

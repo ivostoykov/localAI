@@ -1,6 +1,7 @@
 async function attachOptionsScripts() {
     const lib = userScriptLibrary;
     const field = id => document.getElementById(id);
+    field('optionsScriptsForm').addEventListener('submit', event => event.preventDefault());
     const select = field('scriptList');
     const enabled = field('scriptsEnabled');
     const remember = field('rememberScripts');
