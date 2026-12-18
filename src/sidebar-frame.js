@@ -135,10 +135,7 @@ function installSidebarListeners() {
     chrome.storage.onChanged.addListener(onComposerSkillsChanged);
     void loadComposerSkills();
 
-    document.addEventListener('keydown', event => {
-        if (event.key !== 'Escape' || event.defaultPrevented || !sidebarChannel) { return; }
-        void sidebarChannel.request('escape').then(applySidebarState).catch(console.debug);
-    });
+    installSidebarEscape();
 
     document.addEventListener('input', event => {
         if (event.target?.id !== 'laiUserInput') { return; }
@@ -158,6 +155,27 @@ function installSidebarListeners() {
     });
 
     void renderSessionNameLabel();
+}
+
+function installSidebarEscape() {
+    let consumed = false;
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || event.defaultPrevented) { return; }
+        if (!event.repeat) { consumed = false; }
+        const abort = document.getElementById('laiAbort');
+        if (!consumed && (!abort || abort.classList.contains('invisible'))) { return; }
+
+        event.preventDefault();
+        event.stopPropagation();
+        if (consumed) { return; }
+        consumed = true;
+        if (!onSuggestionBoxKeyDown(event)) { abort.click(); }
+    }, true);
+
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || event.defaultPrevented || !sidebarChannel) { return; }
+        void sidebarChannel.request('escape').then(applySidebarState).catch(console.debug);
+    });
 }
 
 async function startSidebarFrame() {
