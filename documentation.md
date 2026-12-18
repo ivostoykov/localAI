@@ -59,6 +59,8 @@ In Chrome, Enter, the microphone and Delete All are blocked while something cove
 
 When there are more messages below, select the down arrow beside a long message to jump to the end of the conversation and follow new text as it streams. If the start of a long message is above the visible area, select its up arrow to jump to the start and pause automatic scrolling.
 
+While a reply is streaming, click `Abort (Esc)` or press Esc with focus inside the sidebar to stop it. If suggestions are open, the first press closes them. Press Esc again to stop the reply.
+
 Hover over an AI reply or focus it with Tab to show its actions. `Copy` copies the rendered text. `Copy as Markdown` copies the reply's original Markdown, including headings, lists, tables and code fences, without the model's thinking block. It works for new replies and for replies restored from session history, with debug logging on or off. For an aborted reply it copies the part received so far. If no Markdown source is available, for example a reply that contained only thinking, a warning is shown and the clipboard is left unchanged.
 
 # User prompts in chat history
@@ -111,7 +113,7 @@ The active session's title sits at the bottom centre of the ribbon, between `+` 
 
 The `♻` button deletes the current session after an inline `Delete? ✓ ✗` confirmation: `✓` deletes it and starts a new session, while `✗`, `Escape` or a click elsewhere cancels. Until the session has a stored record the `♻` button is dimmed with the tooltip `No session to delete`. A long title is shortened with an ellipsis and the full title is available in its tooltip; until the session has a stored title it reads `New session`. The three controls are buttons reachable with `Tab`.
 
-The same two actions are available from the keyboard: send `/new` to start a new session (the current one stays saved), or `/delete` (alias `/del`) to delete the current session and start a new one. `/delete` skips the inline confirmation. Both commands must be the whole prompt, so `/delete now` is not executed and the text is left in the prompt area. A streaming reply is aborted first.
+The same two actions are available from the keyboard: send `/new` (alias `/clear`) to start a new session (the current one stays saved), or `/delete` (alias `/del`) to delete the current session and start a new one. `/delete` skips the inline confirmation. Both commands must be the whole prompt, so `/delete now` is not executed and the text is left in the prompt area. A streaming reply is aborted first.
 
 <img src="src/img/think.svg" height="30" alt="Think"/> - Toggle thinking. When the model [is changed](#changing-ollama-model) the thinking status is adjusted with the model capability.
 
@@ -267,7 +269,7 @@ To list all available commands type `/list` and press `Enter`.
 
 On the top of the list there are two buttons: `Close` (<img src="src/img/remove-all.svg" height="26" alt="Close"/>) on the right and `New` (<img src="src/img/new.svg" height="26" alt="New"/>) on the left. Custom commands could be imported (<img src="src/img/import.svg" height="26" alt="Close"/>) and exported (<img src="src/img/export.svg" height="26" alt="Close"/>) from here.
 
-Built-in commands include `/add`, `/list`, `/error`, `/dump` (writes the last reply's raw model response to the browser console for the page where the sidebar is open; a reply keeps its raw response only while Debug was on), `/debug` and `/nodebug` (switch Debug logging, the same setting as the Options checkbox), `/session` (opens the [sessions dialog](#session)), `/new` (starts a new session and keeps the current one saved), `/delete` or `/del` (deletes the current session and starts a new one), `/skills` or `/skill` (opens the [Skills panel](#skills)), and `/options` (aliases `/option` and `/opt`) to open the [Options](#options) page.
+Built-in commands include `/add`, `/list`, `/error`, `/dump` (writes the last reply's raw model response to the browser console for the page where the sidebar is open; a reply keeps its raw response only while Debug was on), `/debug` and `/nodebug` (switch Debug logging, the same setting as the Options checkbox), `/session` (opens the [sessions dialog](#session)), `/new` or `/clear` (starts a new session and keeps the current one saved), `/delete` or `/del` (deletes the current session and starts a new one), `/skills` or `/skill` (opens the [Skills panel](#skills)), and `/options` (aliases `/option` and `/opt`) to open the [Options](#options) page.
 
 Send `/close` on its own to hide the panel, just as the ribbon close button does. Capitalisation and surrounding whitespace are ignored. A reply already in progress continues in the background. Prompts such as `/close foo` and `please /close` are sent as ordinary text.
 

@@ -20,6 +20,7 @@ var userPredefinedCmd = [
   { "commandName": "close", "commandDescription": "Close the panel" },
   { "commandName": "pin", "commandDescription": "Toggle panel pin" },
   { "commandName": "new", "commandDescription": "Start a new session (the current session stays saved)" },
+  { "commandName": "clear", "commandDescription": "Alias for /new" },
   { "commandName": "delete", "commandDescription": "Delete the current session and start a new one" },
   { "commandName": "del", "commandDescription": "Alias for /delete" },
   { "commandName": "script", "commandDescription": "Test a user script with /script name {json}" },
