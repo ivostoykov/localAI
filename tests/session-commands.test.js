@@ -207,10 +207,10 @@ return checkCommandHandler;`
         expect(runSessionSystemCommand).toHaveBeenCalledWith('delete', userInput);
     });
 
-    it('runs an exact /new with surrounding whitespace', async () => {
+    it.each(['/new', '/clear'])('runs an exact %s with surrounding whitespace', async command => {
         const runSessionSystemCommand = vi.fn(async () => undefined);
         const { handler } = loadHandler(runSessionSystemCommand);
-        const userInput = { value: '  /new  ' };
+        const userInput = { value: `  ${command}  ` };
 
         expect(await handler(userInput)).toBe(true);
 
@@ -230,6 +230,7 @@ return checkCommandHandler;`
     it.each([
         ['/delete now', 'delete'],
         ['/del x', 'del'],
+        ['/clear foo', 'clear'],
         ['/skill x', 'skill'],
         ['/SKILL x', 'SKILL'],
         ['/skills foo', 'skills'],

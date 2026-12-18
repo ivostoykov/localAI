@@ -19,7 +19,7 @@ const executeLaiMainCode = new Function(
     'userPredefinedCmd',
     'aiUserCommands',
     'getShadowedCommandSuffix',
-    laiMainCode + '; return { showHelp, laiHandleStreamActions };'
+    laiMainCode + '; return { laiShowSuggestions, showHelp, laiHandleStreamActions };'
 );
 
 const sidebarUiCode = fs.readFileSync(path.join(__dirname, '../src/jslib/sidebar-ui.js'), 'utf-8');
@@ -30,6 +30,7 @@ function setup({ userCommands = [], predefined = systemCommands } = {}) {
     const dom = new JSDOM(`<!DOCTYPE html><html><body>
         <div id="laiSidebar">
             <textarea id="laiUserInput"></textarea>
+            <div id="laiSuggestionBox" class="invisible"></div>
             <button id="laiAbort"></button>
         </div>
         <template id="helpTemplate">
@@ -94,6 +95,12 @@ describe('showHelp rendering (#101)', () => {
         expect(document.getElementById('laiUserInput').value).toBe('prefix /demo');
     });
 
+    it('suggests /clear for /cle', () => {
+        const { document, laiShowSuggestions } = setup();
+        laiShowSuggestions({ type: '/', filter: 'cle' });
+        expect(document.querySelector('.lai-suggestion-label').textContent).toBe('/clear');
+    });
+
     it('lists no removed placeholder entries', () => {
         const { document, showHelp } = setup();
 
@@ -106,6 +113,7 @@ describe('showHelp rendering (#101)', () => {
         const { document, showHelp } = setup({
             userCommands: [
                 { commandName: 'new', commandDescription: 'User new' },
+                { commandName: 'clear', commandDescription: 'User clear' },
                 { commandName: 'summary', commandDescription: 'Summarise' }
             ]
         });
@@ -114,6 +122,8 @@ describe('showHelp rendering (#101)', () => {
 
         const entries = [...document.querySelectorAll('#systemCommandList li')].map(li => li.textContent);
         expect(entries).toContain('/new: Start a new session (the current session stays saved)');
+        expect(entries).toContain('/clear: Alias for /new');
+        expect(entries).toContain('/clear: User clear (shadowed by system command)');
         expect(entries).toContain('/delete: Delete the current session and start a new one');
         expect(entries).toContain('/del: Alias for /delete');
         expect(entries).toContain('/skills: Open the Skills panel (alias /skill)');

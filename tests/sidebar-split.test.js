@@ -279,3 +279,66 @@ it('keeps the empty resize grip outside the iframe', () => {
         window.close();
     }
 });
+
+describe('sidebar Escape (#204)', () => {
+    function setup() {
+        const { window } = new JSDOM(read('src/sidebar.html'));
+        const { document } = window;
+        const abort = document.getElementById('laiAbort');
+        const prompt = document.getElementById('laiUserInput');
+        const suggestions = document.getElementById('laiSuggestionBox');
+        const request = vi.fn(async () => ({}));
+        const click = vi.fn(() => abort.classList.add('invisible'));
+        abort.addEventListener('click', click);
+        const escapeCode = frameCode.slice(frameCode.indexOf('function installSidebarEscape'),
+            frameCode.indexOf('async function startSidebarFrame'));
+        new Function('document', 'getShadowRoot', 'sidebarChannel', 'applySidebarState', `
+            ${read('src/lai-main.js')}
+            ${escapeCode}
+            installSidebarEscape();
+            document.getElementById('laiUserInput').addEventListener('keydown', onPromptTextAreaKeyDown);
+        `)(document, () => document, { request }, vi.fn());
+        function escape(repeat = false) {
+            const event = new window.KeyboardEvent('keydown', {
+                key: 'Escape', bubbles: true, cancelable: true, repeat
+            });
+            document.activeElement.dispatchEvent(event);
+            return event;
+        }
+        return { abort, prompt, suggestions, request, click, escape };
+    }
+
+    it('advertises Esc and forwards an idle press to the host', () => {
+        const { abort, request, escape } = setup();
+        expect(abort.textContent).toBe('Abort (Esc)');
+        expect(escape().defaultPrevented).toBe(false);
+        expect(request).toHaveBeenCalledWith('escape');
+    });
+
+    it.each(['body', 'prompt'])('aborts once with %s focused and consumes repeats', target => {
+        const { abort, prompt, click, request, escape } = setup();
+        abort.classList.remove('invisible');
+        if (target === 'prompt') { prompt.focus(); }
+        expect(escape().defaultPrevented).toBe(true);
+        expect(escape(true).defaultPrevented).toBe(true);
+        expect(click).toHaveBeenCalledOnce();
+        expect(request).not.toHaveBeenCalled();
+        prompt.blur();
+        escape();
+        expect(request).toHaveBeenCalledWith('escape');
+    });
+
+    it('closes suggestions first and waits for a new press to abort', () => {
+        const { abort, prompt, suggestions, click, request, escape } = setup();
+        abort.classList.remove('invisible');
+        suggestions.classList.remove('invisible');
+        prompt.focus();
+        escape();
+        escape(true);
+        expect(suggestions.classList.contains('invisible')).toBe(true);
+        expect(click).not.toHaveBeenCalled();
+        escape();
+        expect(click).toHaveBeenCalledOnce();
+        expect(request).not.toHaveBeenCalled();
+    });
+});

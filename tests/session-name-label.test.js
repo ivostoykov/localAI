@@ -10,7 +10,7 @@ const frameCode = fs.readFileSync(path.join(__dirname, '../src/sidebar-frame.js'
 
 const renderCode = ribbonCode.match(/var laiSessionNameRenderSeq = 0;\n[\s\S]*?async function renderSessionNameLabel\([\s\S]*?\n}\n/)[0];
 const storageHandlerCode = ribbonCode.match(/function onSessionsStorageChanged\([\s\S]*?\n}\n/)[0];
-const installListenersCode = frameCode.match(/function installSidebarListeners\([\s\S]*?\n}\n/)[0];
+const installListenersCode = frameCode.slice(frameCode.indexOf('function installSidebarListeners'), frameCode.indexOf('async function startSidebarFrame'));
 
 const loadRender = (getShadowRoot, getStoredSession) => new Function(
     'getShadowRoot',
