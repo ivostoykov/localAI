@@ -18,10 +18,10 @@ const sessionsCode = fs.readFileSync(
 // session catalogue through its getAllSessions.
 const executeMemoryCode = new Function(
     'indexedDB', 'manifest', 'chrome', 'allSessionsStorageKey',
-    sessionsCode + '\n' + memoryCode + '; return { BackgroundMemory, backgroundMemory, STORES, dbHelpers: globalThis.dbHelpers, debugShowMemory: globalThis.debugShowMemory };'
+    sessionsCode + '\n' + memoryCode + '; return { BackgroundMemory, backgroundMemory, STORES, dbHelpers: globalThis.dbHelpers, debugShowMemory: globalThis.debugShowMemory, isCleanMessage };'
 );
 
-let BackgroundMemory, backgroundMemory, STORES, dbHelpers, debugShowMemory;
+let BackgroundMemory, backgroundMemory, STORES, dbHelpers, debugShowMemory, isCleanMessage;
 
 describe('background-memory.js', () => {
     beforeEach(async () => {
@@ -31,6 +31,7 @@ describe('background-memory.js', () => {
         STORES = exports.STORES;
         dbHelpers = exports.dbHelpers;
         debugShowMemory = exports.debugShowMemory;
+        isCleanMessage = exports.isCleanMessage;
 
         await global.chrome.storage.local.clear();
         await backgroundMemory.init();
@@ -570,6 +571,112 @@ describe('background-memory.js', () => {
 
             expect(warn).toHaveBeenCalledTimes(1);
             expect(warn).toHaveBeenCalledWith(expect.stringContaining('no stored sessions'));
+        });
+    });
+
+    describe('message provenance (#203)', () => {
+        const clean = (userOutside, assistantOutside = userOutside) => ({ userOutside, assistantOutside });
+        const history = context => context.find(message => message.content.startsWith('[REFERENCE MATERIAL]') && message.content.includes('[HISTORY]'));
+
+        it('persists both flags of a stored turn', async () => {
+            await backgroundMemory.storeTurn('flags', 1, 'Question', 'Answer', clean(false));
+            await backgroundMemory.storeTurn('flags', 2, 'Question 2', 'Answer 2', clean(false, true));
+
+            const [first, second] = await backgroundMemory.getRecentTurns('flags', 2);
+
+            expect(first).toMatchObject({ userOutside: false, assistantOutside: false });
+            expect(second).toMatchObject({ userOutside: false, assistantOutside: true });
+        });
+
+        it('marks every message of a typed session clean', async () => {
+            await backgroundMemory.storeTurn('clean-session', 1, 'Hello', 'Hi', clean(false));
+
+            const context = await backgroundMemory.buildOptimisedContext('clean-session', 'Next', 2, 'System', null, [], null);
+
+            expect(context.map(message => message.content)).toEqual(['System', 'Hello', 'Hi', 'Next']);
+            expect(context.every(isCleanMessage)).toBe(true);
+        });
+
+        it('leaves a turn stored without flags outside', async () => {
+            await backgroundMemory.storeTurn('legacy-session', 1, 'Hello', 'Hi');
+
+            const context = await backgroundMemory.buildOptimisedContext('legacy-session', 'Next', 2, null, null, [], null);
+            const [question, answer] = context.filter(message => message.content !== 'Next');
+
+            expect(isCleanMessage(question)).toBe(false);
+            expect(isCleanMessage(answer)).toBe(false);
+            expect(isCleanMessage(context.at(-1))).toBe(true);
+        });
+
+        it('keeps the assistant reply outside when only the prompt was typed', async () => {
+            await backgroundMemory.storeTurn('mixed-session', 1, 'Hello', 'Hi', clean(false, true));
+
+            const context = await backgroundMemory.buildOptimisedContext('mixed-session', 'Next', 2, null, null, [], null);
+
+            expect(isCleanMessage(context.find(message => message.content === 'Hello'))).toBe(true);
+            expect(isCleanMessage(context.find(message => message.content === 'Hi'))).toBe(false);
+        });
+
+        it('marks page content and the stored page summary outside', async () => {
+            const page = 'PAGE BODY ' + 'row '.repeat(80);
+            const first = await backgroundMemory.buildOptimisedContext('page-session', 'Summarise', 1, null, page, [], 'hash', false, 3);
+            const pageBlock = first.find(message => message.content.startsWith('[PAGE CONTENT]:'));
+
+            expect(pageBlock).toBeDefined();
+            expect(isCleanMessage(pageBlock)).toBe(false);
+
+            await backgroundMemory.storeTurn('page-session', 1, 'Summarise', 'Done', clean(false, true));
+
+            const second = await backgroundMemory.buildOptimisedContext('page-session', 'And?', 2, null, null, [], null, false, 3);
+            const summary = second.find(message => message.content.includes('[PAGE SUMMARY]'));
+
+            expect(summary).toBeDefined();
+            expect(isCleanMessage(summary)).toBe(false);
+        });
+
+        it('keeps the prompt and later attachment blocks outside', async () => {
+            const attachment = { id: 'a1', type: 'file', filename: 'report.txt', content: 'File body' };
+            const first = await backgroundMemory.buildOptimisedContext('attached', 'Check this', 1, null, null, [attachment], null);
+
+            expect(isCleanMessage(first.at(-1))).toBe(false);
+
+            await backgroundMemory.storeTurn('attached', 1, 'Check this', 'Checked', clean(true));
+
+            const later = await backgroundMemory.buildOptimisedContext('attached', 'And?', 2, null, null, [], null);
+            const block = later.find(message => message.content.startsWith('[ATTACHMENT FILE]'));
+
+            expect(block).toBeDefined();
+            expect(isCleanMessage(block)).toBe(false);
+        });
+
+        it('keeps a history summary clean only when every summarised turn is clean', async () => {
+            for (const [sessionId, flag] of [['clean-history', false], ['outside-history', true]]) {
+                for (let turn = 1; turn <= 4; turn += 1) {
+                    await backgroundMemory.storeTurn(sessionId, turn, `Question ${turn}`, `Answer ${turn}`,
+                        clean(turn === 1 ? flag : false));
+                }
+            }
+
+            const cleanContext = await backgroundMemory.buildOptimisedContext('clean-history', 'Next', 5, null, null, [], null);
+            const outsideContext = await backgroundMemory.buildOptimisedContext('outside-history', 'Next', 5, null, null, [], null);
+
+            expect(isCleanMessage(history(cleanContext))).toBe(true);
+            expect(isCleanMessage(history(outsideContext))).toBe(false);
+        });
+
+        it('keeps the flags of the remaining turns when an edit truncates the session', async () => {
+            await backgroundMemory.storeTurn('edited', 1, 'Keep question', 'Keep answer', clean(false));
+            await backgroundMemory.storeTurn('edited', 2, 'Edited question', 'Removed answer', clean(true));
+            await backgroundMemory.storeTurn('edited', 3, 'Later question', 'Later answer', clean(true));
+
+            await backgroundMemory.truncateSession('edited', 2);
+
+            const turns = await backgroundMemory.getRecentTurns('edited', 5);
+            const context = await backgroundMemory.buildOptimisedContext('edited', 'Replacement', 2, null, null, [], null);
+
+            expect(turns.map(turn => turn.turnNumber)).toEqual([1]);
+            expect(context.map(message => message.content)).toEqual(['Keep question', 'Keep answer', 'Replacement']);
+            expect(context.every(isCleanMessage)).toBe(true);
         });
     });
 });

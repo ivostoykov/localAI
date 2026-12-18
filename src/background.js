@@ -1225,7 +1225,9 @@ async function fetchDataAction(request, sender) {
         }
 
         await throwIfRequestCancelled(controller, tabId);
-        let outside = scripts.length > 0 && userScriptLibrary.outside(optimisedMessages, attachments);
+        let contextOutside = typeof userScriptLibrary === 'undefined' ||
+            userScriptLibrary.outside(optimisedMessages, attachments, isCleanMessage);
+        let outside = scripts.length > 0 && contextOutside;
         // Current time is reference data below the instructions, added once per request and never persisted.
         const timeContextIndex = optimisedMessages[0]?.role === 'system' ? 1 : 0;
         optimisedMessages.splice(timeContextIndex, 0, createReferenceMessage('CURRENT TIME', new Date().toISOString()));
@@ -1336,6 +1338,7 @@ async function fetchDataAction(request, sender) {
             ? await skillRecipeRunner?.takeAttached(tabId, expectedRecipeId || undefined) : null;
         if (recipeReference) {
             outside = true;
+            contextOutside = true;
             const { label, body } = buildSkillRecipeReference(recipeReference);
             optimisedMessages.splice(skillContextIndex++, 0, createReferenceMessage(label, body));
         } else if (expectedRecipeId) {
@@ -1408,6 +1411,7 @@ async function fetchDataAction(request, sender) {
                     ask: details => askScriptConsent(details, controller.signal)
                 }) : [];
                 outside = true;
+                contextOutside = true;
                 let sessionUpdatedWithTools = false;
                 let rejectedInRound = 0;
 
@@ -1487,7 +1491,8 @@ async function fetchDataAction(request, sender) {
                     sender?.tab?.id,
                     turnNumber,
                     userInput,
-                    assistantResponse
+                    assistantResponse,
+                    { userOutside: attachments.length > 0, assistantOutside: contextOutside }
                 );
             } catch (memoryError) {
                 console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Failed to store turn in memory:`, memoryError);

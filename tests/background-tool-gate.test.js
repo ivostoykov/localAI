@@ -18,17 +18,22 @@ const gateCode = [
 ].join('\n');
 
 const memorySource = fs.readFileSync(path.join(__dirname, '../src/background-memory.js'), 'utf-8');
+const scriptsSource = fs.readFileSync(path.join(__dirname, '../src/jslib/user-scripts.js'), 'utf-8');
 const roleBoundaryCode = [
     memorySource.match(/const REFERENCE_MATERIAL_NOTICE = .*;\n/)[0],
     memorySource.match(/function formatReferenceMaterial\([\s\S]*?\n}\n/)[0],
     memorySource.match(/const REFERENCE_MESSAGES = new WeakSet\(\);\n/)[0],
     memorySource.match(/function createReferenceMessage\([\s\S]*?\n}\n/)[0],
     memorySource.match(/function isReferenceMessage\([\s\S]*?\n}\n/)[0],
+    memorySource.match(/const CLEAN_MESSAGES = new WeakSet\(\);\n/)[0],
+    memorySource.match(/function markCleanMessage\([\s\S]*?\n}\n/)[0],
+    memorySource.match(/function isCleanMessage\([\s\S]*?\n}\n/)[0],
+    scriptsSource.match(/function outside\([\s\S]*?\n    }\n/)[0],
     ...['selectSystemInstructions', 'enforceSystemRoleBoundary', 'normaliseModelReplyMessage']
         .map(name => backgroundCode.match(new RegExp(`function ${name}\\([\\s\\S]*?\\n}\\n`))[0])
 ].join('\n');
 
-const load = deps => new Function('deps', `with (deps) { ${gateCode}\n${roleBoundaryCode}\nreturn { fetchDataAction, resolveToolCalls, getOfferedToolNames }; }`)(deps);
+const load = deps => new Function('deps', `with (deps) { ${gateCode}\n${roleBoundaryCode}\nreturn { fetchDataAction, resolveToolCalls, getOfferedToolNames, markCleanMessage, outside }; }`)(deps);
 
 const skillLibrarySource = fs.readFileSync(path.join(__dirname, '../src/jslib/skill-library.js'), 'utf-8');
 const internalToolsSource = fs.readFileSync(path.join(__dirname, '../src/jslib/internal-tools.js'), 'utf-8');
@@ -124,9 +129,13 @@ function createEnv({
         handleResponse: vi.fn(async () => undefined),
         generateAndUpdateSessionTitle: vi.fn(async () => undefined),
         createNavigationSession: vi.fn(() => ({ id: 'nav' })),
-        disposeNavigationSession: vi.fn(async () => undefined)
+        disposeNavigationSession: vi.fn(async () => undefined),
+        userScriptLibrary: {},
+        sidebarFrameRegistry: { isConfirmedSender: async () => false }
     };
     const api = load(deps);
+    deps.userScriptLibrary.outside = api.outside;
+    deps.backgroundMemory.buildOptimisedContext.mockResolvedValue([api.markCleanMessage({ role: 'user', content: 'hi' })]);
     const run = (extra = {}) => api.fetchDataAction({
         action: 'fetchData', url: 'http://localhost:11434/api/chat', tools: true,
         data: { userInput: 'Do it' }, sessionId: 'session-1', ...extra
@@ -312,7 +321,8 @@ describe('Skills in chat requests (#149)', () => {
         expect(JSON.stringify(saved)).not.toContain('[SKILLS]');
         expect(env.deps.backgroundMemory.storeToolCallEmbedding).not.toHaveBeenCalled();
         expect(env.deps.backgroundMemory.storeTurnWithEmbeddings)
-            .toHaveBeenCalledWith('session-1', 1, 1, 'Do it', 'Final answer');
+            .toHaveBeenCalledWith('session-1', 1, 1, 'Do it', 'Final answer',
+                { userOutside: false, assistantOutside: true });
     });
 
     it.each([undefined, '', 'not-in-catalogue'])('returns a recoverable error for name %j', async name => {
@@ -408,7 +418,8 @@ describe('Explicitly selected skills in chat requests (#150)', () => {
         expect(saved.at(-1)).toEqual([{ role: 'user', content: userInput }, finalReply.message]);
         expect(env.deps.backgroundMemory.storeToolCallEmbedding).not.toHaveBeenCalled();
         expect(env.deps.backgroundMemory.storeTurnWithEmbeddings)
-            .toHaveBeenCalledWith('session-1', 1, 1, userInput, 'Final answer');
+            .toHaveBeenCalledWith('session-1', 1, 1, userInput, 'Final answer',
+                { userOutside: false, assistantOutside: false });
     });
 
     it('does not resolve a pasted or typed skill name without explicit selection', async () => {
@@ -713,6 +724,18 @@ describe('script tool loop (#181)', () => {
         expect(prepare.mock.calls[1][1].outside).toBe(true);
         expect(env.sentBodies[0].tools.map(t => t.function.name)).toContain('Scan_js');
         expect(env.toolMessages().map(m => m.content)).toEqual(['Result 1', 'Result 2', 'Result 3']);
+    });
+
+    it('keeps a request attachment outside even when every message is clean', async () => {
+        const env = scriptsEnv([toolsReply(call('Scan_js')), finalReply]);
+        env.deps.getSessionForRequest.mockResolvedValue({
+            id: 'session-1', messages: [], titleGenerated: true,
+            attachments: [{ id: 'a1', filename: 'report.txt', type: 'file', content: 'File body' }]
+        });
+        await env.run({ data: { userInput: '!Scan' } });
+        expect(env.deps.userScriptLibrary.prepare.mock.calls[0][1]).toMatchObject({ outside: true });
+        expect(env.deps.backgroundMemory.storeTurnWithEmbeddings).toHaveBeenCalledWith('session-1', 1, 1, '!Scan', 'Final answer',
+            { userOutside: true, assistantOutside: true });
     });
 
     it('counts read_skill as outside text without letting the model name a script', async () => {
