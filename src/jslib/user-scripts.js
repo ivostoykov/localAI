@@ -117,10 +117,10 @@ const userScriptLibrary = (() => {
         return json;
     }
 
-    // Before generated time and skill notices, only the final user turn and optional system instructions are local.
-    function outside(messages, attachments) {
-        return attachments.length > 0 || messages.some((m, i) =>
-            m.images?.length || (i !== messages.length - 1 && !(i === 0 && m.role === 'system')));
+    // Attachments, images and every message the background did not mark clean count as outside text;
+    // an unknown marker treats the message as outside (#203).
+    function outside(messages, attachments, isClean = () => false) {
+        return attachments.length > 0 || messages.some(m => m.images?.length || !isClean(m));
     }
 
     async function hash(source) {

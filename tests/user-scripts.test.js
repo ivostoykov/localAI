@@ -102,9 +102,11 @@ it('rejects unknown scripts, invalid params, refusal and oversized results', asy
     expect((await run()).error).toMatch(/unknown/i);
 });
 it('tracks context by provenance and logs user tests without storing results', async () => {
-    expect(lib.outside([{ role: 'system' }, { role: 'user' }], [])).toBe(false);
+    const clean = message => message.clean === true;
+    expect(lib.outside([{ role: 'system', clean: true }, { role: 'user', clean: true }], [], clean)).toBe(false);
+    expect(lib.outside([{ role: 'user', clean: true }, { role: 'user' }], [], clean)).toBe(true);
+    expect(lib.outside([{ role: 'user', clean: true }], [{}], clean)).toBe(true);
     expect(lib.outside([{ role: 'user' }, { role: 'user' }], [])).toBe(true);
-    expect(lib.outside([{ role: 'user' }], [{}])).toBe(true);
     await lib.test(script.name, { s: 'x'.repeat(2000) }, context);
     expect(ask).not.toHaveBeenCalled();
     const [entry] = await lib.log();

@@ -42,6 +42,20 @@ function isReferenceMessage(message) {
   return !!message && typeof message === 'object' && REFERENCE_MESSAGES.has(message);
 }
 
+// Provenance of the messages actually sent to the model. Only a message marked clean carries
+// nothing from outside the extension; reference blocks, recalled or legacy turns stay unmarked
+// and count as outside text (#203).
+const CLEAN_MESSAGES = new WeakSet();
+
+function markCleanMessage(message) {
+  CLEAN_MESSAGES.add(message);
+  return message;
+}
+
+function isCleanMessage(message) {
+  return !!message && typeof message === 'object' && CLEAN_MESSAGES.has(message);
+}
+
 function pageContextUrlIdentity(url) {
   if (typeof url !== 'string' || !url.trim()) { return null; }
   try {
@@ -164,7 +178,7 @@ class BackgroundMemory {
     return this.initPromise;
   }
 
-  async storeTurn(sessionId, turnNumber, userMessage, assistantResponse) {
+  async storeTurn(sessionId, turnNumber, userMessage, assistantResponse, provenance = {}) {
     await this.init('storeTurn');
 
     const turn = {
@@ -172,6 +186,8 @@ class BackgroundMemory {
       turnNumber,
       userMessage,
       assistantResponse,
+      userOutside: provenance.userOutside !== false,
+      assistantOutside: provenance.assistantOutside !== false,
       timestamp: Date.now(),
       tokens: this.estimateTokens(userMessage + assistantResponse),
       summary: this.generateQuickSummary(userMessage, assistantResponse)
@@ -229,7 +245,10 @@ class BackgroundMemory {
     return turns
       .sort((a, b) => a.turnNumber - b.turnNumber)
       .slice(0, -skipRecent)
-      .map(turn => turn.summary);
+      .map(turn => ({
+        summary: turn.summary,
+        outside: turn.userOutside !== false || turn.assistantOutside !== false
+      }));
   }
 
   async buildOptimisedContext(sessionId, newMessage, turnNumber, systemInstructions, pageContent, attachments, pageHash, toolsEnabled = false, tabId = null) {
@@ -242,7 +261,7 @@ class BackgroundMemory {
     const currentAttachmentIds = new Set(deduplicatedAttachments.map(att => att?.id).filter(Boolean));
 
     if (systemInstructions) {
-      context.push({ role: 'system', content: systemInstructions });
+      context.push(markCleanMessage({ role: 'system', content: systemInstructions }));
       used += this.estimateTokens(systemInstructions);
     }
 
@@ -328,10 +347,11 @@ class BackgroundMemory {
     if (turnNumber > 3) {
       const oldSummaries = await this.getTurnSummaries(sessionId, 3);
       if (oldSummaries.length > 0) {
-        const summaryText = oldSummaries.join(' ');
+        const summaryText = oldSummaries.map(item => item.summary).join(' ');
         const maxSummaryTokens = 300;
         const truncated = this.truncateToTokens(summaryText, maxSummaryTokens);
-        context.push(createReferenceMessage('HISTORY', truncated));
+        const history = createReferenceMessage('HISTORY', truncated);
+        context.push(oldSummaries.every(item => !item.outside) ? markCleanMessage(history) : history);
         used += Math.min(this.estimateTokens(summaryText), maxSummaryTokens);
       }
     }
@@ -351,16 +371,24 @@ class BackgroundMemory {
       }
 
       recentMessages.push(
-        { role: 'user', content: turn.userMessage },
-        { role: 'assistant', content: turn.assistantResponse }
+        this.storedMessage('user', turn.userMessage, turn.userOutside),
+        this.storedMessage('assistant', turn.assistantResponse, turn.assistantOutside)
       );
       recentTokens += userTokens + assistantTokens;
     }
 
     context.push(...recentMessages);
-    context.push({ role: 'user', content: this.composeFinalUserMessage(newMessage, deduplicatedAttachments) });
+    const finalMessage = { role: 'user', content: this.composeFinalUserMessage(newMessage, deduplicatedAttachments) };
+    // The prompt is only typed text; an attachment in this request is outside text in its own right.
+    context.push(deduplicatedAttachments.length === 0 ? markCleanMessage(finalMessage) : finalMessage);
 
     return context;
+  }
+
+  // A stored turn is clean only when its own flag says so; a turn stored before flags existed is outside.
+  storedMessage(role, content, outside) {
+    const message = { role, content };
+    return outside === false ? markCleanMessage(message) : message;
   }
 
   async truncateSession(sessionId, turnNumber) {
@@ -721,9 +749,9 @@ class BackgroundMemory {
     }
   }
 
-  async storeTurnWithEmbeddings(sessionId, tabId, turnNumber, userMessage, assistantResponse) {
+  async storeTurnWithEmbeddings(sessionId, tabId, turnNumber, userMessage, assistantResponse, provenance = {}) {
     try {
-      await this.storeTurn(sessionId, turnNumber, userMessage, assistantResponse);
+      await this.storeTurn(sessionId, turnNumber, userMessage, assistantResponse, provenance);
 
       const userHash = await this.hashContent(userMessage);
       const assistantHash = await this.hashContent(assistantResponse);

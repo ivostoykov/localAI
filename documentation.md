@@ -436,7 +436,7 @@ sudo systemctl daemon-reload && sudo systemctl restart ollama
 
 ## Scripts
 
-Save your own JavaScript in **Options → Scripts**. Test it directly with `/script name {"key":"value"}` on its own, or type `!name` in a prompt to request it through a tool-capable model. A test runs immediately and attaches its result to the next prompt. See the [Scripts guide](docs/scripts.md) for an example, permissions, consent and the run log.
+Save your own JavaScript in **Options → Scripts**. Test it directly with `/script name {"key":"value"}` on its own, or type `!name` in a prompt to request it through a tool-capable model. A test runs immediately and attaches its result to the next prompt. A remembered grant skips the consent dialog only while the context sent to the model holds nothing but typed prompts and their replies; page content, attachments, recipe results and tool or script output make it outside. See the [Scripts guide](docs/scripts.md) for an example, permissions, consent and the run log.
 
 ![Options → Scripts](media/options_scripts.png)
 
