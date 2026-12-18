@@ -1,5 +1,12 @@
 # Local AI - Changelog
 
+## [1.35.1] - 2026-12-18
+
+### New
+
+- Press Esc with focus in the sidebar to stop a streaming reply. If suggestions are open, the first press closes them. Holding Esc cannot close the sidebar after the abort. The button now reads `Abort (Esc)` (#204).
+- `/clear` is an alias for `/new` (#204).
+
 ## [1.35.0] - 2026-12-17
 
 ### New

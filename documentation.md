@@ -61,6 +61,8 @@ When there are more messages below, select the down arrow beside a long message 
 
 While a reply is streaming, click `Abort (Esc)` or press Esc with focus inside the sidebar to stop it. If suggestions are open, the first press closes them. Press Esc again to stop the reply.
 
+<img src="media/abort_esc.png" height="500px" alt="Abort (Esc) while a reply streams"/>
+
 Hover over an AI reply or focus it with Tab to show its actions. `Copy` copies the rendered text. `Copy as Markdown` copies the reply's original Markdown, including headings, lists, tables and code fences, without the model's thinking block. It works for new replies and for replies restored from session history, with debug logging on or off. For an aborted reply it copies the part received so far. If no Markdown source is available, for example a reply that contained only thinking, a warning is shown and the clipboard is left unchanged.
 
 # User prompts in chat history
