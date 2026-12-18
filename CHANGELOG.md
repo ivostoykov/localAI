@@ -1,5 +1,11 @@
 # Local AI - Changelog
 
+## [1.35.2] - 2026-12-18
+
+### Changes
+
+- **Scripts.** Remembered grants (This browser session, Always) now work after the first message of a session. Each stored turn records whether it came from outside text. A named script skips the dialog while the context sent to the model holds only typed prompts and their replies. Page content, attachments (including `/script` results), recipe results, and tool or script output still force the dialog, and so does every reply built on them. Messages saved before this version count as outside. Firefox still offers Allow once only (#203).
+
 ## [1.35.1] - 2026-12-18
 
 ### New
