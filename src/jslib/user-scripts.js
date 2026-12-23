@@ -103,7 +103,7 @@ const userScriptLibrary = (() => {
 
     function command(text) {
         if (!/(?:^|\s)\/script(?:\s|$)/.test(text)) return null;
-        const match = text.trim().match(/^\/script\s+([A-Za-z0-9_-]{1,61})(?:\s+([\s\S]+))?$/);
+        const match = text.trim().match(/^\/script\s+!?([A-Za-z0-9_-]{1,61})(?:\s+([\s\S]+))?$/);
         if (!match) throw Error('Use /script name {"key":"value"} on its own.');
         const params = parseJson(match[2] ?? '{}', 'params', match[1]);
         checkParams(params);

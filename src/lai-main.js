@@ -332,6 +332,13 @@ function retainSelectedSkills(text) {
 function laiGetActiveTrigger(textarea) {
     const cursor = textarea.selectionStart;
     const textBeforeCursor = textarea.value.substring(0, cursor);
+    const scriptCommand = textBeforeCursor.match(/^\s*\/script\s+([\s\S]*)$/);
+    if (scriptCommand) {
+        const name = scriptCommand[1];
+        if (!/^!?[A-Za-z0-9_-]*$/.test(name)) { return null; }
+        return { type: 'script', filter: name.replace(/^!/, ''), replaceLength: name.length };
+    }
+
     const lineStart = textBeforeCursor.lastIndexOf('\n') + 1;
     const lineBeforeCursor = textBeforeCursor.substring(lineStart);
 
@@ -370,9 +377,13 @@ function laiShowSuggestions(trigger) {
 
     let items = [];
 
-    if (trigger.type === '!') {
+    if (trigger.type === 'script' || trigger.type === '!') {
         items = composerScripts.filter(s => s.name.startsWith(trigger.filter))
-            .map(s => ({ label: '!' + s.name, description: s.description, suffix: s.name.slice(trigger.filter.length) + ' ' }));
+            .map(s => ({
+                label: trigger.type === 'script' ? s.name : '!' + s.name,
+                description: s.description,
+                suffix: (trigger.type === 'script' ? s.name : s.name.slice(trigger.filter.length)) + ' '
+            }));
     } else if (trigger.type === '$') {
         const filter = trigger.filter.toLowerCase();
         const matches = [];
@@ -428,6 +439,7 @@ function laiShowSuggestions(trigger) {
             row.dataset.filter = trigger.filter;
         } else {
             row.dataset.suffix = item.suffix;
+            if (trigger.replaceLength) { row.dataset.replaceLength = trigger.replaceLength; }
         }
         suggestionBox.appendChild(row);
     });
@@ -475,7 +487,7 @@ function laiConfirmSuggestion() {
         selectedSkillNames.add(skillName);
         textarea.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
     } else {
-        laiInsertSuggestionSuffix(suffix);
+        laiInsertSuggestionSuffix(suffix, Number(active.dataset.replaceLength ?? 0));
     }
     return true;
 }
