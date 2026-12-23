@@ -39,11 +39,116 @@ let attachedRecipeResultId = null;
 const rateLinkFirefoxUrl = 'https://addons.mozilla.org/en-GB/firefox/addon/local-ai-helper/';
 const rateLinkChromiumUrl = 'https://chromewebstore.google.com/detail/local-ai-helper/mplpnjanhjddepeecpmjbglbiccdhnfp';
 const starLinkUrl = 'https://github.com/ivostoykov/localAI/';
+const exampleScriptsUrl = 'https://github.com/ivostoykov/localAI-scripts';
+const feedbackCardStorageKey = 'laiFeedbackCard';
+const feedbackCardSuppressionMs = 7 * 24 * 60 * 60 * 1000;
+const feedbackCardSessions = new Set();
 
-function setWatermarkLinkHrefs(shadowRoot, runtimeManifest) {
+function feedbackCardUrls(runtimeManifest = manifest) {
     const isFirefox = !!runtimeManifest?.browser_specific_settings?.gecko;
-    shadowRoot.querySelector('#laiRateLink')?.setAttribute('href', isFirefox ? rateLinkFirefoxUrl : rateLinkChromiumUrl);
-    shadowRoot.querySelector('#laiStarLink')?.setAttribute('href', starLinkUrl);
+    return {
+        rate: isFirefox ? rateLinkFirefoxUrl : rateLinkChromiumUrl,
+        star: starLinkUrl,
+        scripts: exampleScriptsUrl
+    };
+}
+
+function buildFeedbackCard() {
+    const card = document.createElement('section');
+    card.className = 'lai-feedback-card';
+    card.setAttribute('aria-label', 'Feedback');
+
+    const question = document.createElement('span');
+    question.textContent = 'Finding LocalAI useful?';
+
+    const urls = feedbackCardUrls(manifest);
+    const link = (href, text) => {
+        const anchor = document.createElement('a');
+        anchor.href = href;
+        anchor.target = '_blank';
+        anchor.rel = 'noopener noreferrer';
+        anchor.textContent = text;
+        return anchor;
+    };
+    const rateLink = link(urls.rate, 'Rate this extension');
+    const starLink = link(urls.star, 'Star on GitHub');
+    const scriptsLink = link(urls.scripts, 'Example scripts');
+
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.textContent = '×';
+    dismiss.setAttribute('aria-label', 'Dismiss feedback card');
+    dismiss.title = 'Dismiss';
+    dismiss.addEventListener('click', () => {
+        card.remove();
+        void suppressFeedbackCardForSevenDays();
+    });
+
+    const follow = () => {
+        card.remove();
+        void markFeedbackCardPermanent();
+    };
+    for (const anchor of [rateLink, starLink]) {
+        anchor.addEventListener('click', e => { if (e.button === 0) { follow(); } });
+        anchor.addEventListener('auxclick', e => { if (e.button === 1) { follow(); } });
+    }
+
+    card.append(question, rateLink, starLink, scriptsLink, dismiss);
+    return card;
+}
+
+async function markFeedbackCardPermanent() {
+    try {
+        await chrome.storage.local.set({ [feedbackCardStorageKey]: true });
+    } catch (error) {
+        console.warn('Failed to save the feedback card preference.', error);
+    }
+}
+
+async function suppressFeedbackCardForSevenDays() {
+    try {
+        const stored = await chrome.storage.local.get(feedbackCardStorageKey);
+        if (stored?.[feedbackCardStorageKey] === true) { return; }
+        await chrome.storage.local.set({ [feedbackCardStorageKey]: Date.now() + feedbackCardSuppressionMs });
+    } catch (error) {
+        console.warn('Failed to save the feedback card preference.', error);
+    }
+}
+
+async function isFeedbackCardSuppressed() {
+    const stored = await chrome.storage.local.get(feedbackCardStorageKey);
+    const value = stored?.[feedbackCardStorageKey];
+    return value === true || (typeof value === 'number' && value > Date.now());
+}
+
+async function maybeShowFeedbackCard(recipient, response = {}) {
+    if (response?.action !== 'streamEnd') { return; }
+    const finalResponse = parseFinalStreamResponse(response);
+    if (!finalResponse || !isVisibleSessionMessage({ ...finalResponse.message, role: 'assistant' })) { return; }
+    if (typeof getActiveSessionId !== 'function' || typeof getActiveSessionById !== 'function') { return; }
+    if (!chrome?.storage?.local?.get || !chrome?.storage?.local?.set) { return; }
+    const sessionId = await getActiveSessionId();
+    if (!sessionId || feedbackCardSessions.has(sessionId)) { return; }
+    const viewRevision = panelViewRevision;
+    if (await getActiveSessionId() !== sessionId) { return; }
+    const session = await getActiveSessionById(sessionId);
+    if (await getActiveSessionId() !== sessionId || panelViewRevision !== viewRevision) { return; }
+    if (!session) { return; }
+    const assistantCount = getVisibleSessionMessages(session.messages).filter(message => message.role === 'assistant').length;
+    if (assistantCount !== 3 || feedbackCardSessions.has(sessionId)) { return; }
+    feedbackCardSessions.add(sessionId);
+    let suppressed = false;
+    try { suppressed = await isFeedbackCardSuppressed(); }
+    catch (error) { console.warn('Failed to read the feedback card preference.', error); }
+    if (await getActiveSessionId() !== sessionId || panelViewRevision !== viewRevision) { return; }
+    if (suppressed) { return; }
+    const shadowRoot = getShadowRoot();
+    const messageList = shadowRoot?.querySelector('#laiChatMessageList');
+    const replyCard = recipient?.closest?.('.lai-chat-history');
+    if (!messageList || !replyCard || replyCard.parentElement !== messageList || !replyCard.contains(recipient)) { return; }
+    if (messageList.querySelector('.lai-feedback-card')) { return; }
+    replyCard.after(buildFeedbackCard());
+    scrollChatHistoryContainer();
 }
 
 function initRibbonWithRetry(deadline) {
@@ -157,7 +262,6 @@ async function initSidebar(deadline) {
 
     const laiChatMessageList = shadowRoot.getElementById('laiChatMessageList');
     laiChatMessageList.dataset.watermark = `${manifest?.name ?? ''} - ${manifest.version}`;
-    setWatermarkLinkHrefs(shadowRoot, manifest);
     laiChatMessageList.addEventListener('click', hidePopups, false);
     if (typeof ResizeObserver === 'function') {
         new ResizeObserver(() => scheduleChatScrollArrows(laiChatMessageList, { measureAll: true })).observe(laiChatMessageList);
@@ -1843,8 +1947,9 @@ async function restoreTabSessionFromBackground({ reconnect = false } = {}) {
     clearAttachments();
     session.attachments?.forEach(showAttachment);
     const streaming = initialSnapshot?.status === 'streaming';
+    const pendingCards = shadowRoot.querySelectorAll('#laiChatMessageList > .lai-ai-input');
     const pendingCard = reconnectingOpenSession && streaming && previousRequestId === initialSnapshot.requestId
-        ? shadowRoot.querySelector('#laiChatMessageList > .lai-ai-input:last-child')
+        ? pendingCards[pendingCards.length - 1] ?? null
         : null;
     const terminalReplyNeedsCard = initialSnapshot && !streaming && initialSnapshot.status !== 'complete';
     const canReconcile = reconnectingOpenSession &&
@@ -2115,19 +2220,29 @@ async function messageProcessor(response) {
             break;
         case "streamAbort":
         // falls through to streamEnd to render whatever was received before the abort
-        case "streamEnd":
+        case "streamEnd": {
+            let finalised = false;
             try {
                 await finaliseStreamRecipient(recipient, response);
+                finalised = true;
             } catch (error) {
                 console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Failed to finalise streamed response`, error);
                 logDiagnostic('error', `>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Failed to finalise streamed response detail`, response);
                 showMessage(`Failed to render the response as markdown - ${error.message}`, 'warning');
+            }
+            if (finalised && response.action === 'streamEnd') {
+                try {
+                    await maybeShowFeedbackCard(recipient, response);
+                } catch (error) {
+                    console.warn(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Failed to check feedback card eligibility`, error);
+                }
             }
             activeStreamRequestId = null;
             if (shadowRoot.getElementById('laiUserInput')?.classList.contains('invisible')) {
                 laiHandleStreamActions('Reply finished', recipient);
             }
             break;
+        }
         case "streamError":
             laiHandleStreamActions("Stream Error", recipient);
             activeStreamRequestId = null;

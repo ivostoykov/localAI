@@ -231,35 +231,57 @@ local-ai *,
     text-align: center;
 }
 
-.lai-watermark-links {
-    flex: none;
+.lai-feedback-card {
+    position: relative;
+    width: 90%;
+    box-sizing: border-box;
     display: flex;
     flex-wrap: wrap;
-    justify-content: center;
-    gap: 0.25rem 1rem;
-    padding: 0.35rem 0 0.1rem;
-}
-
-.lai-fixed-parent:has(#laiChatMessageList > *) .lai-watermark-links {
-    display: none;
-}
-
-.lai-watermark-links a {
-    color: #999;
+    align-items: center;
+    gap: 0.35rem 0.75rem;
+    padding: 0.5rem 2rem 0.5rem 0.75rem;
+    border: 1px solid #bbb;
+    border-radius: 7px;
+    background-color: #f7f7f7;
+    color: #333;
     font-size: 0.9em;
+}
+
+.lai-feedback-card > span {
+    flex: 0 0 100%;
     font-weight: bold;
+}
+
+.lai-feedback-card a {
+    color: #1a5fb4;
     text-decoration: underline;
-    white-space: nowrap;
 }
 
-.lai-watermark-links a:hover,
-.lai-watermark-links a:focus {
-    color: #555;
+.lai-feedback-card a:hover {
+    color: #0b3d91;
 }
 
-.lai-watermark-links a:focus-visible {
-    outline: 2px solid #666;
+.lai-feedback-card a:focus-visible,
+.lai-feedback-card button:focus-visible {
+    outline: 2px solid #555;
     outline-offset: 2px;
+}
+
+.lai-feedback-card button {
+    position: absolute;
+    top: 0.35rem;
+    right: 0.35rem;
+    border: 0;
+    background: transparent;
+    color: #555;
+    font-size: 1.1em;
+    line-height: 1;
+    padding: 0.1rem 0.35rem;
+    cursor: pointer;
+}
+
+.lai-feedback-card button:hover {
+    color: #000;
 }
 
 .lai-chat-history {
