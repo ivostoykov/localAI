@@ -183,7 +183,7 @@ On each web page (where the tab has a valid `http` location), there is a `Local 
 
 ## Other
 
-The sidebar is pinned by default: clicking outside it and pressing Esc leave it open. Send `/pin` or `/unpin` to pin or unpin it; both commands save the setting for every tab. You can also change it with **Pin sidebar (outside clicks and Esc do not close it)** in [Options](#options).
+The sidebar is pinned by default, so clicking outside it leaves it open. Send `/pin` or `/unpin` to change this setting for every tab. You can also change it with **Pin sidebar (outside clicks do not close it)** in [Options](#options).
 
 <img src="src/img/close.svg" height="30" alt="New Session"/> - Hide the panel. Closing it does not change whether it is pinned.
 
@@ -313,7 +313,7 @@ Skills have their own section in Options; see [Skills in Options](docs/skills.md
 
 ### Pin sidebar
 
-**Pin sidebar (outside clicks and Esc do not close it)** is ticked by default. While pinned, clicking outside the panel or pressing Esc leaves it open. Untick it, or send `/unpin`, to let outside clicks and Esc close the panel; `/pin` pins it again. Esc never closes the panel while the cursor is in the prompt. The commands save the setting for every tab, and an open Options page follows them.
+**Pin sidebar (outside clicks do not close it)** is ticked by default. Untick it or send `/unpin` to let outside clicks close the panel. Send `/pin` to pin it again. Both commands save the setting for every tab and update the Options page if it is open.
 
 ### Export All / Import All
 

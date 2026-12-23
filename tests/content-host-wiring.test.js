@@ -574,33 +574,41 @@ describe('sidebar clipboard delegation', () => {
     });
 });
 
-describe('sidebar Escape dismissal', () => {
-    const loadEscape = ({ closeOnClickOut, notify }) => {
-        const deps = {
-            isElementSelectionActive: false,
-            getHostState: () => ({ open: true }),
-            getOptions: async () => ({ closeOnClickOut }),
-            setSidebarOpen: vi.fn(async () => ({ open: false })),
-            clearAllElementDecorations: vi.fn()
-        };
-        const { handleSidebarEscape } = load(functionCode('handleSidebarEscape'), ['handleSidebarEscape'])(deps);
-        return { deps, run: () => handleSidebarEscape(notify) };
-    };
+describe('sidebar Escape handling', () => {
+    const pageListener = slice("document.addEventListener('keydown'", "document.addEventListener('mouseover'");
+    const channelHandler = slice('async (action, payload) => {', '}, () => {') + '}';
 
-    it.each([
-        { closeOnClickOut: true, notify: true, closes: true },
-        { closeOnClickOut: true, notify: false, closes: true },
-        { closeOnClickOut: false, notify: true, closes: false },
-        { closeOnClickOut: false, notify: false, closes: false }
-    ])('handles Escape with closeOnClickOut=$closeOnClickOut notify=$notify', async ({ closeOnClickOut, notify, closes }) => {
-        const { deps, run } = loadEscape({ closeOnClickOut, notify });
+    describe.each(['page', 'channel'])('Escape from the %s', route => {
+        it.each([true, false])('keeps the sidebar open with closeOnClickOut=%s', async closeOnClickOut => {
+            const deps = {
+                document: new EventTarget(),
+                isElementSelectionActive: false,
+                getHostState: () => ({ open: true }),
+                getOptions: async () => ({ closeOnClickOut }),
+                setSidebarOpen: vi.fn(),
+                clearAllElementDecorations: vi.fn()
+            };
+            const { request } = load(
+                functionCode('handleSidebarEscape') + pageListener + 'const request = ' + channelHandler,
+                ['request'])(deps);
 
-        await run();
+            const escape = async () => {
+                if (route === 'page') {
+                    deps.document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+                } else {
+                    expect(await request('escape')).toEqual({ open: true });
+                }
+            };
 
-        if (closes) {
-            expect(deps.setSidebarOpen).toHaveBeenCalledExactlyOnceWith(false, true, notify);
-        } else {
+            await escape();
             expect(deps.setSidebarOpen).not.toHaveBeenCalled();
-        }
+            expect(deps.clearAllElementDecorations).not.toHaveBeenCalled();
+
+            deps.isElementSelectionActive = true;
+            await escape();
+            expect(deps.isElementSelectionActive).toBe(false);
+            expect(deps.clearAllElementDecorations).toHaveBeenCalledOnce();
+            expect(deps.setSidebarOpen).not.toHaveBeenCalled();
+        });
     });
 });
