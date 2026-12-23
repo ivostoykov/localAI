@@ -6,7 +6,7 @@ A script is a JavaScript function body you save in **Options → Scripts**. It r
 
 ![Options → Scripts](../media/options_scripts.png)
 
-1. Select **Enable scripts** and grant the optional permission. Use Chrome 135 or later with user scripts allowed in the extension details, or Firefox 153 or later. If the browser does not provide the execution API, the model receives no script tools. In Chrome the **Allow User Scripts** switch is in the extension's details page (`chrome://extensions`); reinstalling the extension turns it off again, and **Enable scripts** then switches itself off.
+1. Select **Enable scripts** and grant the optional permission. Use Chrome 135 or later with user scripts allowed in the extension details, or Firefox 153 or later. If the browser does not provide the execution API, the model receives no script tools. In Chrome the **Allow User Scripts** switch is in the extension's details page (`chrome://extensions`); reinstalling the extension turns it off again. The **Enable scripts** tick is cleared while the permission or the switch is missing, your choice is kept, and scripts work again once both are back.
 2. Select **New script**. Enter `headings` for the name and `List headings on the current page` for the description. Names are case-sensitive and take 1 to 61 ASCII letters, digits, underscores or hyphens.
 3. Paste this into **JavaScript body** and choose **Save script**.
 

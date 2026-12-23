@@ -4,6 +4,8 @@ import { vi, it, expect, beforeEach } from 'vitest';
 
 const source = readFileSync('src/jslib/user-scripts.js', 'utf8');
 const script = { name: 'Scan_1', description: 'Scan', source: 'return params;' };
+const inactiveText = 'Scripts are enabled but inactive. In Options → Scripts, tick Enable scripts to grant the permission. In Chrome, also turn on Allow User Scripts in the extension details.';
+const disabledText = 'Scripts are disabled. Turn on Enable scripts in Options → Scripts.';
 const call = (params = {}) => ({ function: { name: 'Scan_1_js', arguments: params } });
 const area = data => ({
     data, get: async () => structuredClone(data),
@@ -33,6 +35,32 @@ it('recognises exact library names outside inline and fenced code', () => {
     expect([...lib.names('!Scan_1, !other a!B `!B`\n~~~js\n!B\n~~~', [script, { name: 'B' }])]).toEqual(['Scan_1']);
     expect([...lib.names('```js\n!Scan_1\n```', [script])]).toEqual([]);
 });
+it('explains inactive and disabled scripts unchanged for preparation and /script', async () => {
+    api.permissions.contains = async () => false;
+    expect((await lib.prepare([call()], context))[0].error).toBe(inactiveText);
+    expect((await lib.test(script.name, {}, context)).error).toBe(inactiveText);
+
+    local.data.scriptsEnabled = false;
+    api.permissions.contains = async () => true;
+    expect((await lib.prepare([call()], context))[0].error).toBe(disabledText);
+    expect((await lib.test(script.name, {}, context)).error).toBe(disabledText);
+});
+
+it('detects a named library script only when scripts are enabled but unavailable', async () => {
+    api.permissions.contains = async () => false;
+    expect(await lib.namesWhenUnavailable('!Scan_1')).toBe(true);
+    expect(await lib.namesWhenUnavailable('a !Scan_1 b')).toBe(true);
+    expect(await lib.namesWhenUnavailable('`!Scan_1`')).toBe(false);
+    expect(await lib.namesWhenUnavailable('```js\n!Scan_1\n```')).toBe(false);
+    expect(await lib.namesWhenUnavailable('!Other')).toBe(false);
+
+    local.data.scriptsEnabled = false;
+    expect(await lib.namesWhenUnavailable('!Scan_1')).toBe(false);
+    local.data.scriptsEnabled = true;
+    api.permissions.contains = async () => true;
+    expect(await lib.namesWhenUnavailable('!Scan_1')).toBe(false);
+});
+
 it('accepts only whole test commands with object arguments', () => {
     expect(lib.command('/script Scan_1')).toEqual({ name: 'Scan_1', params: {} });
     expect(lib.command('/script Scan_1 {"n":2}').params.n).toBe(2);
@@ -162,6 +190,7 @@ it('does not execute parameters as source or let an unavailable switch expose to
     expect(result.content).toContain(JSON.stringify(params));
     api.userScripts.getScripts = async () => { throw Error('switch off'); };
     expect(await lib.tools()).toEqual([]);
+    expect(await lib.namesWhenUnavailable('!Scan_1')).toBe(true);
 });
 
 it('accepts a consent response only from the extension popup and expires unanswered requests', async () => {
