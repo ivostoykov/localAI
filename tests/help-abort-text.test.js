@@ -95,6 +95,28 @@ describe('showHelp rendering (#101)', () => {
         expect(document.getElementById('laiUserInput').value).toBe('prefix /demo');
     });
 
+    it('leaves the popup display to the stylesheet', () => {
+        const { document, showHelp } = setup();
+
+        showHelp();
+
+        expect(document.getElementById('helpPopup').style.display).toBe('');
+    });
+
+    it('keeps the real help template list focusable and labelled, outside the close button', () => {
+        const sidebarHtml = fs.readFileSync(path.join(__dirname, '../src/sidebar.html'), 'utf-8');
+        const dom = new JSDOM(sidebarHtml);
+        const template = dom.window.document.getElementById('helpTemplate');
+        const popup = template.content.querySelector('#helpPopup');
+        const list = popup.querySelector('#systemCommandList');
+        const close = popup.querySelector('.help-close-btn');
+
+        expect(list.getAttribute('tabindex')).toBe('0');
+        expect(list.getAttribute('aria-label')).toBeTruthy();
+        expect(list.contains(close)).toBe(false);
+        expect(close.parentElement).toBe(popup);
+    });
+
     it('suggests /clear for /cle', () => {
         const { document, laiShowSuggestions } = setup();
         laiShowSuggestions({ type: '/', filter: 'cle' });

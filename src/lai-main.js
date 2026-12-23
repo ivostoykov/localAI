@@ -2751,7 +2751,6 @@ function showHelp() {
 
     helpPopup.querySelector('.help-close-btn').addEventListener('click', (e) => { e.target.closest('div#helpPopup').remove() })
     theSidebar.appendChild(helpPopup);
-    helpPopup.style.display = 'block';
 }
 
 function isAskingForHelp(e) {
