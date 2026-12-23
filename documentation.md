@@ -237,8 +237,10 @@ As you continue typing after the trigger, the list filters to matching entries. 
 | Key | Action |
 |-----|--------|
 | `↓` / `↑` | Move selection down / up |
-| `Tab` | Append the highlighted completion to the input |
+| `Tab` or `Enter` | Insert the highlighted suggestion and close the hint box |
 | `Escape` | Dismiss the hint box |
+
+While the hint box is open, Enter never sends the prompt. Even if you type a command such as `/new` in full, press Enter once to confirm it and again to run it.
 
 **Valid trigger examples:**
 
