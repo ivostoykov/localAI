@@ -36,7 +36,8 @@ it('recognises exact library names outside inline and fenced code', () => {
 it('accepts only whole test commands with object arguments', () => {
     expect(lib.command('/script Scan_1')).toEqual({ name: 'Scan_1', params: {} });
     expect(lib.command('/script Scan_1 {"n":2}').params.n).toBe(2);
-    for (const text of ['go /script x', '/script x {} now', '/script x []']) expect(() => lib.command(text)).toThrow();
+    expect(lib.command('/script !Scan_1 {"n":2}')).toEqual({ name: 'Scan_1', params: { n: 2 } });
+    for (const text of ['/script !!x', '/script ! x', 'go /script x', '/script x {} now', '/script x []']) expect(() => lib.command(text)).toThrow();
 });
 it('validates names and only offers available scripts', async () => {
     for (const name of ['', ' a', 'a.', 'a'.repeat(62)]) expect(() => lib.validate([{ ...script, name }])).toThrow();

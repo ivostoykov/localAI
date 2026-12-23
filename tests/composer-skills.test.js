@@ -34,7 +34,7 @@ const skills = [
     { name: 'abstract', description: 'Write a summary' }
 ];
 
-describe('explicit Skills selection in the composer (#150)', () => {
+describe('composer suggestions', () => {
     let document;
     let input;
     let box;
@@ -51,6 +51,9 @@ describe('explicit Skills selection in the composer (#150)', () => {
         list = vi.fn(async () => skills);
         api = loadComposer({
             document,
+            composerScripts: [{ name: 'headings' }, { name: 'Help' }],
+            userPredefinedCmd: [{ commandName: 'script' }],
+            aiUserCommands: [],
             Event: document.defaultView.Event,
             chrome: { runtime: { sendMessage } },
             getShadowRoot: () => document,
@@ -104,6 +107,35 @@ describe('explicit Skills selection in the composer (#150)', () => {
 
     const labels = () => [...box.querySelectorAll('.lai-suggestion-label')].map(label => label.textContent);
     const sent = () => sendMessage.mock.lastCall[0];
+
+    it.each([
+        ['/script ', ['headings', 'Help']],
+        ['/script he', ['headings']],
+        ['/script !', ['headings', 'Help']],
+        ['/script !he', ['headings']]
+    ])('completes %j with a plain script name', async (text, expected) => {
+        type(text);
+        expect(labels()).toEqual(expected);
+        await key('Tab');
+        expect(input.value).toBe('/script headings ');
+    });
+
+    it('keeps slash commands and ordinary script mentions distinct', async () => {
+        type('/script');
+        expect(labels()).toEqual(['/script']);
+        type('please run /script !he');
+        expect(labels()).toEqual(['!headings']);
+        await key('Tab');
+        expect(input.value).toBe('please run /script !headings ');
+    });
+
+    it.each(['!x', '/x', '$x', '\n!he', '\n/script', '\n$dra'])('suppresses suggestions in parameters containing %j', text => {
+        type('  /script he');
+        expect(labels()).toEqual(['headings']);
+        type('  /script headings {"a":"' + text);
+        expect(api.laiGetActiveTrigger(input)).toBeNull();
+        expect(box.classList.contains('invisible')).toBe(true);
+    });
 
     it.each([
         ['$', ''],
