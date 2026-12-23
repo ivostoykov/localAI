@@ -348,6 +348,8 @@ describe('sessions.js', () => {
         it('returns default options if no options stored', async () => {
             const options = await funcs.getOptions();
 
+            expect(options).not.toHaveProperty('closeOnCopy');
+            expect(options).not.toHaveProperty('closeOnSendTo');
             expect(options).toMatchObject({
                 openPanelOnLoad: false,
                 aiUrl: '',
@@ -355,8 +357,6 @@ describe('sessions.js', () => {
                 embedUrl: '',
                 embeddingModel: '',
                 closeOnClickOut: true,
-                closeOnCopy: false,
-                closeOnSendTo: true,
                 showEmbeddedButton: false,
                 loadHistoryOnStart: false,
                 systemInstructions: 'You are a helpful assistant.',
