@@ -7,7 +7,21 @@ async function attachOptionsScripts() {
     const remember = field('rememberScripts');
     const status = field('scriptStatus');
     let scripts = [];
+    let storedEnabled = false;
     const unavailable = 'Requires the userScripts permission and Chrome 135+ or Firefox 153+. In Chrome, turn on Allow User Scripts in the extension details.';
+
+    function renderEnabled(isAvailable) {
+        enabled.checked = storedEnabled && isAvailable;
+        status.textContent = !isAvailable
+            ? (storedEnabled ? lib.inactiveText : unavailable)
+            : (storedEnabled ? 'Scripts enabled.' : 'Scripts disabled.');
+    }
+
+    async function syncEnabled() {
+        const data = await chrome.storage.local.get('scriptsEnabled');
+        storedEnabled = !!data.scriptsEnabled;
+        renderEnabled(await lib.available());
+    }
 
     function handle(fn) {
         return async event => {
@@ -34,12 +48,10 @@ async function attachOptionsScripts() {
         select.replaceChildren(new Option('New script', ''), ...scripts.map(s => new Option(s.name, s.name)));
         select.value = name;
         edit();
-        enabled.checked = !!data.scriptsEnabled;
+        storedEnabled = !!data.scriptsEnabled;
         remember.parentElement.hidden = !lib.canRemember();
         remember.checked = lib.canRemember() && !!data.rememberScripts;
-        status.textContent = await lib.available()
-            ? (enabled.checked ? 'Scripts enabled.' : 'Scripts disabled.')
-            : unavailable;
+        renderEnabled(await lib.available());
     }
 
     async function renderLog() {
@@ -51,10 +63,18 @@ async function attachOptionsScripts() {
         const requested = enabled.checked;
         if (requested) {
             const allowed = await chrome.permissions.request({ permissions: ['userScripts'] }).catch(() => false);
-            enabled.checked = allowed && await lib.available();
+            if (allowed) {
+                storedEnabled = true;
+                await chrome.storage.local.set({ scriptsEnabled: true });
+            } else {
+                await syncEnabled();
+                return;
+            }
+        } else {
+            storedEnabled = false;
+            await chrome.storage.local.set({ scriptsEnabled: false });
         }
-        await chrome.storage.local.set({ scriptsEnabled: enabled.checked });
-        status.textContent = enabled.checked ? 'Scripts enabled.' : requested ? unavailable : 'Scripts disabled.';
+        renderEnabled(await lib.available());
     });
     remember.onchange = handle(() => lib.remember(remember.checked));
     select.onchange = edit;
@@ -88,8 +108,12 @@ async function attachOptionsScripts() {
     chrome.storage.onChanged.addListener((changes, area) => {
         if (area !== 'local') return;
         if (changes.scripts) void refresh();
+        if (changes.scriptsEnabled) void syncEnabled();
         if (changes.scriptLog) void renderLog();
     });
+    chrome.permissions.onAdded?.addListener(() => void syncEnabled());
+    chrome.permissions.onRemoved?.addListener(() => void syncEnabled());
+    window.addEventListener('focus', () => void syncEnabled());
     await refresh();
     await renderLog();
     if (location.hash === '#scripts') await selectOptionsSection('scripts');

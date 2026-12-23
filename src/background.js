@@ -1153,12 +1153,16 @@ async function fetchDataAction(request, sender) {
 
         const userInput = request?.data?.userInput || "";
         delete request.data.userInput;
-        const scriptTools = toolsEnabled && typeof userScriptLibrary !== 'undefined' &&
-            await sidebarFrameRegistry.isConfirmedSender(sender)
+        const confirmedSidebar = toolsEnabled && typeof userScriptLibrary !== 'undefined' &&
+            await sidebarFrameRegistry.isConfirmedSender(sender);
+        const scriptTools = confirmedSidebar
             ? (await userScriptLibrary.tools()).filter(tool => !getInternalToolNames().includes(tool.function.name)) : [];
         const scripts = scriptTools.map(tool => ({ name: tool.function.name.slice(0, -3) }));
         const named = new Set(scripts.length ? userScriptLibrary.names(userInput, scripts) : []);
         promptTools.push(...scriptTools);
+        if (confirmedSidebar && await userScriptLibrary.namesWhenUnavailable(userInput)) {
+            await showUIMessage(userScriptLibrary.inactiveText, 'error', sender.tab);
+        }
         console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - userInput:`, userInput);
 
         let activeSession = await getSessionForRequest(request?.sessionId);

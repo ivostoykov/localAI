@@ -701,18 +701,65 @@ it.each(['Page Content', 'Page context: Private page'])('omits %s from stored at
 
 describe('script tool loop (#181)', () => {
     const scriptSource = fs.readFileSync(path.join(__dirname, '../src/jslib/user-scripts.js'), 'utf8');
-    function scriptsEnv(bodies) {
+    const inactiveText = 'Scripts are enabled but inactive. In Options → Scripts, tick Enable scripts to grant the permission. In Chrome, also turn on Allow User Scripts in the extension details.';
+    function scriptsEnv(bodies, { enabled = true, available = true, scripts = [{ name: 'Scan', description: 'Scan', source: 'return 1;' }] } = {}) {
         const env = createEnv({ bodies, skills: [{ ...skill, body: 'Use !Scan.' }] });
-        const library = new Function(scriptSource + '\nreturn userScriptLibrary;')();
+        const fakeChrome = {
+            runtime: { getURL: () => 'chrome-extension://id/' },
+            storage: { local: { get: vi.fn(async () => ({ scriptsEnabled: enabled, scripts })) } },
+            permissions: { contains: vi.fn(async () => available) },
+            userScripts: {
+                execute: vi.fn(),
+                getScripts: vi.fn(async () => { if (!available) throw Error('Allow User Scripts is off'); return []; })
+            }
+        };
+        const library = new Function('chrome', 'navigator', scriptSource + '\nreturn userScriptLibrary;')(
+            fakeChrome, { locks: { request: (_, fn) => fn() } }
+        );
         env.deps.sidebarFrameRegistry = { isConfirmedSender: async () => true };
         env.deps.userScriptLibrary = {
             ...library,
-            tools: async () => [external('Scan_js')],
+            tools: async () => enabled && available ? [external('Scan_js')] : [],
             prepare: vi.fn(async calls => calls.map(c => ({ name: 'Scan', value: c.function.arguments.n }))),
             run_script: vi.fn(async job => ({ content: 'Result ' + job.value }))
         };
         return env;
     }
+
+    it.each([
+        { label: 'enabled but unavailable', options: { enabled: true, available: false }, input: '!Scan', warn: true },
+        { label: 'scripts off', options: { enabled: false, available: true }, input: '!Scan', warn: false },
+        { label: 'active', options: { enabled: true, available: true }, input: '!Scan', warn: false },
+        { label: 'not named', options: { enabled: true, available: false }, input: 'Do it', warn: false },
+        { label: 'only inside code', options: { enabled: true, available: false }, input: '`!Scan`', warn: false },
+        { label: 'unknown script name', options: { enabled: true, available: false }, input: '!Other', warn: false },
+        { label: 'tools off', options: { enabled: true, available: false }, input: '!Scan', warn: false, tools: false }
+    ])('$label: prompt warning=$warn and the request still goes out', async ({ options, input, warn, tools = true }) => {
+        const env = scriptsEnv([finalReply], options);
+
+        expect((await env.run({ tools, data: { userInput: input } })).status).toBe('success');
+        expect(env.sentBodies).toHaveLength(1);
+        if (warn) {
+            expect(env.deps.showUIMessage).toHaveBeenCalledExactlyOnceWith(inactiveText, 'error', { id: 1, url: 'https://origin.example/' });
+        } else {
+            expect(env.deps.showUIMessage).not.toHaveBeenCalled();
+        }
+    });
+
+    it('does not warn for a script named only in a selected skill body', async () => {
+        const env = scriptsEnv([finalReply], { enabled: true, available: false });
+
+        expect((await env.run({ data: { userInput: 'Do it' }, selectedSkills: [skill.name] })).status).toBe('success');
+        expect(env.deps.showUIMessage).not.toHaveBeenCalled();
+    });
+
+    it('does not warn for an unconfirmed sidebar', async () => {
+        const env = scriptsEnv([finalReply], { enabled: true, available: false });
+        env.deps.sidebarFrameRegistry = { isConfirmedSender: async () => false };
+
+        expect((await env.run({ data: { userInput: '!Scan' } })).status).toBe('success');
+        expect(env.deps.showUIMessage).not.toHaveBeenCalled();
+    });
 
     it('offers the script, batches once and resolves in order, tracking later tool results', async () => {
         const env = scriptsEnv([toolsReply(call('Scan_js', { n: 1 }), call('Scan_js', { n: 2 })),

@@ -43,6 +43,15 @@ it('shows errors and refuses mixed commands without attaching anything', async (
     expect(env.chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
     expect(env.addAttachment).not.toHaveBeenCalled();
 });
+it.each([
+    'Scripts are enabled but inactive. In Options → Scripts, tick Enable scripts to grant the permission. In Chrome, also turn on Allow User Scripts in the extension details.',
+    'Scripts are disabled. Turn on Enable scripts in Options → Scripts.'
+])('shows the script state message unchanged: %s', async message => {
+    const env = sidebar({ error: message });
+    await env.checkCommandHandler(env.input);
+    expect(env.showMessage).toHaveBeenCalledWith(message, 'error');
+    expect(env.addAttachment).not.toHaveBeenCalled();
+});
 it('triggers autocomplete after whitespace and preserves case', () => {
     const env = sidebar();
     env.input.value = 'Check !Foo_';

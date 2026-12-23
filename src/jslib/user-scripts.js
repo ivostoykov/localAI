@@ -5,6 +5,8 @@ const userScriptLibrary = (() => {
     const bytes = text => new TextEncoder().encode(text);
     const canRemember = () => !chrome.runtime.getURL('').startsWith('moz-extension://');
     const lock = fn => navigator.locks.request('scriptLibrary', fn);
+    const inactiveText = 'Scripts are enabled but inactive. In Options → Scripts, tick Enable scripts to grant the permission. In Chrome, also turn on Allow User Scripts in the extension details.';
+    const disabledText = 'Scripts are disabled. Turn on Enable scripts in Options → Scripts.';
 
     function validate(list) {
         if (!Array.isArray(list)) throw Error('Expected a list of scripts.');
@@ -87,6 +89,11 @@ const userScriptLibrary = (() => {
         return library.map(item => item.name).filter(name => matches.has(name));
     }
 
+    async function namesWhenUnavailable(text) {
+        const { scriptsEnabled, scripts } = await chrome.storage.local.get(['scriptsEnabled', 'scripts']);
+        return !!scriptsEnabled && !await available() && names(text, scripts || []).length > 0;
+    }
+
     function parseJson(text, kind, name) {
         try {
             return JSON.parse(text);
@@ -153,7 +160,7 @@ const userScriptLibrary = (() => {
                 if (!script) throw Error('Unknown script: ' + name);
                 job.hash = await hash(script.source);
                 job.json = checkParams(fn.arguments);
-                if (!ready) throw Error('User scripts unavailable or disabled.');
+                if (!ready) throw Error(data.scriptsEnabled ? inactiveText : disabledText);
                 if (!user && granted(data, job)) job.decision = 'remembered';
             } catch (error) { job.error = error.message; }
             return job;
@@ -226,7 +233,8 @@ const userScriptLibrary = (() => {
             entry.outcome = 'success';
             return { content: label + response.result, title: 'script ' + name + ' result' };
         } catch (error) {
-            const message = name + ': ' + String(error.message).slice(0, 2048);
+            const exact = [inactiveText, disabledText].includes(job.error);
+            const message = exact ? job.error : name + ': ' + String(error.message).slice(0, 2048);
             console.warn(message);
             return { error: message, content: label + 'Error: ' + message };
         } finally {
@@ -242,5 +250,5 @@ const userScriptLibrary = (() => {
         return run_script(job);
     }
 
-    return { parseJson, validate, save, replace, remember, canRemember, available, list, tools, names, command, outside, prepare, run_script, test, log };
+    return { parseJson, validate, save, replace, remember, canRemember, available, list, tools, names, namesWhenUnavailable, inactiveText, disabledText, command, outside, prepare, run_script, test, log };
 })();
