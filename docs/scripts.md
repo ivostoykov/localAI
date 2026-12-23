@@ -2,6 +2,8 @@
 
 A script is a JavaScript function body you save in **Options → Scripts**. It runs in the top frame of the tab that started the request. It can read and change the page, including private information and forms. Review the source before running or importing a script. Only use scripts you trust.
 
+Browse [example scripts](https://github.com/ivostoykov/localAI-scripts) to see how to write and test your own. Each file starts with a comment listing the fields to fill in under **New script**. Copy the code below it into **JavaScript body**, save it and try the listed `/script` command on a supported page.
+
 ## Try a script
 
 ![Options → Scripts](../media/options_scripts.png)
