@@ -1133,12 +1133,10 @@ async function setSidebarOpen(open, restoreHistory = true, notify = true, userIn
   return state;
 }
 
-async function handleSidebarEscape(notify = true) {
+async function handleSidebarEscape() {
   if (isElementSelectionActive) {
     isElementSelectionActive = false;
     clearAllElementDecorations();
-  } else if (getHostState().open && (await getOptions())?.closeOnClickOut) {
-    return setSidebarOpen(false, true, notify);
   }
   return getHostState();
 }
@@ -1168,7 +1166,7 @@ chrome.runtime.onConnect.addListener(port => {
       case 'setOpen':
         if (typeof payload.open !== 'boolean') { throw new Error('Invalid panel state.'); }
         return setSidebarOpen(payload.open, payload.restoreHistory, false);
-      case 'escape': return handleSidebarEscape(false);
+      case 'escape': return handleSidebarEscape();
       case 'readPage': return handleContentExtractorCall({ functionName: payload.kind, argument: payload.argument });
       case 'reportVisibilityBlock': return reportSidebarVisibilityBlock(payload?.action);
       default: throw new Error('Unknown page operation.');

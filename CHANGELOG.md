@@ -1,5 +1,11 @@
 # Local AI - Changelog
 
+## [1.35.5] - 2026-12-23
+
+### Changes
+
+- Esc no longer closes the sidebar, pinned or not. It still stops a streaming reply, cancels element selection and closes suggestions, dialogs and editors. The Options label is now `Pin sidebar (outside clicks do not close it)` (#214).
+
 ## [1.35.4] - 2026-12-23
 
 ### New
