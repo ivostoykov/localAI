@@ -17,7 +17,11 @@ return Array.from(document.querySelectorAll('h1, h2'))
     .map(heading => heading.textContent.trim());
 ```
 
-Open the sidebar on a page with headings. Type `/script` followed by a space to list saved scripts. Start typing to filter the list and press Tab to insert the selected name. Parameters and schemas require strict JSON with double quotes around keys and strings. Send this command on its own.
+Open the sidebar on a page with headings. Type `/script` followed by a space to list saved scripts. Start typing to filter the list and press Tab to insert the selected name.
+
+![Script names listed after /script](../media/script_suggestions.png)
+
+Parameters and schemas require strict JSON with double quotes around keys and strings. Send this command on its own.
 
 ```text
 /script headings {"limit":3}
