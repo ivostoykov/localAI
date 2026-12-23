@@ -34,6 +34,7 @@ const getAutomaticContextWindowCode = backgroundCode.match(/async function getAu
 const applyAutomaticModelOptionsCode = backgroundCode.match(/async function applyAutomaticModelOptions\([\s\S]*?\n}\n/)[0];
 const handleResponseCode = backgroundCode.match(/async function handleResponse\([\s\S]*?\n}\n/)[0];
 const handleStreamEndCode = backgroundCode.match(/async function handleStreamEnd\([\s\S]*?\n}\n/)[0];
+const getLaiOptionsCode = backgroundCode.match(/async function getLaiOptions\([\s\S]*?\n}\n/)[0];
 
 const generateAndUpdateSessionTitleCode = backgroundCode.match(/async function generateAndUpdateSessionTitle\([\s\S]*?\n}\n/)[0];
 const normaliseGeneratedTitleCode = backgroundCode.match(/function normaliseGeneratedTitle\([\s\S]*?\n}\n/)[0];
@@ -1093,6 +1094,24 @@ describe('background.js', () => {
 
             await expect(resolveModelNameForRequest('missing-model')).rejects.toThrow('Model not found');
         });
+    });
+});
+
+describe('getLaiOptions defaults', () => {
+    const loadGetLaiOptions = getOptions => new Function('getOptions', 'manifest', 'getLineNumber',
+        `const console = { error: () => {} }; ${getLaiOptionsCode}; return getLaiOptions;`
+    )(getOptions, { name: 'Test' }, () => 'test');
+
+    it('defaults closeOnClickOut to false', async () => {
+        const getLaiOptions = loadGetLaiOptions(async () => ({}));
+
+        expect((await getLaiOptions()).closeOnClickOut).toBe(false);
+    });
+
+    it('keeps a stored closeOnClickOut true', async () => {
+        const getLaiOptions = loadGetLaiOptions(async () => ({ closeOnClickOut: true }));
+
+        expect((await getLaiOptions()).closeOnClickOut).toBe(true);
     });
 });
 

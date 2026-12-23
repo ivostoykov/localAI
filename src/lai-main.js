@@ -236,8 +236,6 @@ async function createNewSessionClicked(e, shadowRoot) {
 }
 
 async function onCloseSidebarClick(e, shadowRoot) {
-    const pinImg = getShadowRoot()?.querySelector('img[data-type="black_pushpin"]');
-    if (isPinned() && pinImg) { await laiPushpinClicked({ target: pinImg }); }
     await laiSwapSidebarWithButton(true);
 }
 
@@ -295,24 +293,6 @@ function laiShowSystemInstructions(e) {
     if (sysIntructContainer?.classList.contains('active')) {
         sysIntructInput?.focus();
     }
-}
-
-async function laiPushpinClicked(e) {
-    const el = e.target;
-    const container = el.closest('div');
-    let isPinned = false;
-
-    container.querySelectorAll('img').forEach(img => {
-        img.classList.toggle('invisible');
-        if (img.getAttribute('data-type') === 'black_pushpin') {
-            isPinned = !img.classList.contains('invisible');
-        }
-    });
-
-    await sidebarChannel.request('setPinned', { pinned: isPinned });
-    const shadowRoot = getShadowRoot();
-    if (!shadowRoot) { return; }
-    shadowRoot.getElementById('laiUserInput')?.focus();
 }
 
 async function loadComposerSkills() {
@@ -2613,10 +2593,25 @@ async function checkCommandHandler(userInput) {
                 res = true;
                 break;
             case 'pin':
-                shadowRoot?.querySelector('#laiPinned img:not(.invisible)')?.click();
+            case 'unpin': {
                 continueLoop = false;
+                const pinned = cmd === 'pin';
+                try {
+                    const stored = await chrome.storage.sync.get(storageOptionKey);
+                    await chrome.storage.sync.set({
+                        [storageOptionKey]: {
+                            ...(stored?.[storageOptionKey] || {}),
+                            closeOnClickOut: !pinned
+                        }
+                    });
+                    showMessage(pinned ? 'Sidebar pinned.' : 'Sidebar unpinned.', 'success');
+                } catch (err) {
+                    console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Failed to save the pin setting: ${err.message}`, err);
+                    showMessage('Failed to save the pin setting.', 'error');
+                }
                 res = true;
                 break;
+            }
             default:
                 if (isSystemCommandName(cmd)) { res = false; break; }
                 const idx = aiUserCommands.findIndex(el => el.commandName.toLowerCase() === cmd);

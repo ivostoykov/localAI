@@ -101,7 +101,7 @@ describe('/new and /delete parsing (#142)', () => {
         }
     );
 
-    it.each(['options', 'option', 'opt', 'OPTIONS'])('treats %s as a system command name', name => {
+    it.each(['options', 'option', 'opt', 'OPTIONS', 'unpin', 'UNPIN'])('treats %s as a system command name', name => {
         expect(isSystemCommandName(name)).toBe(true);
     });
 });
@@ -111,7 +111,8 @@ describe('session command handling (#142)', () => {
         userCommands = [],
         shadowRoot = {},
         toggleDebug = vi.fn(async () => undefined),
-        dumpLastRawResponse = vi.fn(() => '')
+        dumpLastRawResponse = vi.fn(() => ''),
+        chrome = { storage: { sync: { get: vi.fn(async () => ({})), set: vi.fn(async () => {}) } } }
     } = {}) => {
         const code = [
             extractFunction(laiMainCode, 'parseSessionSystemCommand'),
@@ -127,10 +128,12 @@ describe('session command handling (#142)', () => {
             onCloseSidebarClick,
             toggleDebug,
             dumpLastRawResponse,
+            chrome,
             handler: new Function(
                 'runSessionSystemCommand', 'showMessage', 'laiHideSuggestions',
                 'manifest', 'getLineNumber', 'getShadowRoot', 'aiUserCommands', 'getRegExpMatches',
                 'isSystemCommandName', 'onCloseSidebarClick', 'toggleDebug', 'dumpLastRawResponse',
+                'chrome', 'storageOptionKey',
                 `${code}
 return checkCommandHandler;`
             )(
@@ -145,7 +148,9 @@ return checkCommandHandler;`
                 isSystemCommandName,
                 onCloseSidebarClick,
                 toggleDebug,
-                dumpLastRawResponse
+                dumpLastRawResponse,
+                chrome,
+                'laiOptions'
             )
         };
     };
@@ -303,6 +308,80 @@ return checkCommandHandler;`
 
         expect(toggleDebug).toHaveBeenCalledWith(expected);
         expect(showMessage).toHaveBeenCalledWith(expected ? 'Debug is on.' : 'Debug is off.', 'info');
+    });
+
+    it.each([
+        ['/pin', true, false, 'Sidebar pinned.'],
+        ['/pin', false, false, 'Sidebar pinned.'],
+        ['/unpin', true, true, 'Sidebar unpinned.'],
+        ['/unpin', false, true, 'Sidebar unpinned.']
+    ])('%s stores closeOnClickOut=%s from starting value %s', async (command, starting, expected, message) => {
+        const stored = { closeOnClickOut: starting, aiModel: 'keep-me', debug: true };
+        const sync = {
+            get: vi.fn(async () => ({ laiOptions: { ...stored } })),
+            set: vi.fn(async value => { Object.assign(stored, value.laiOptions); })
+        };
+        const { handler, showMessage } = loadHandler(vi.fn(), {
+            chrome: { storage: { sync }, runtime: { sendMessage: vi.fn() } }
+        });
+        const userInput = { value: command };
+
+        expect(await handler(userInput)).toBe(true);
+
+        expect(sync.set).toHaveBeenCalledExactlyOnceWith({
+            laiOptions: { closeOnClickOut: expected, aiModel: 'keep-me', debug: true }
+        });
+        expect(stored).toEqual({ closeOnClickOut: expected, aiModel: 'keep-me', debug: true });
+        expect(showMessage).toHaveBeenCalledExactlyOnceWith(message, 'success');
+        expect(userInput.value).toBe('');
+    });
+
+    it('removes /pin from anywhere in the prompt and stops processing', async () => {
+        const sync = { get: vi.fn(async () => ({ laiOptions: { closeOnClickOut: true } })), set: vi.fn(async () => {}) };
+        const { handler, showMessage } = loadHandler(vi.fn(), {
+            chrome: { storage: { sync }, runtime: { sendMessage: vi.fn() } }
+        });
+        const userInput = { value: 'please /pin now' };
+
+        expect(await handler(userInput)).toBe(true);
+
+        expect(userInput.value).toBe('please now');
+        expect(showMessage).toHaveBeenCalledWith('Sidebar pinned.', 'success');
+    });
+
+    it('reports a storage failure for /pin without a success message', async () => {
+        const sync = {
+            get: vi.fn(async () => ({ laiOptions: { closeOnClickOut: true } })),
+            set: vi.fn(async () => { throw new Error('quota exceeded'); })
+        };
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const { handler, showMessage } = loadHandler(vi.fn(), {
+                chrome: { storage: { sync }, runtime: { sendMessage: vi.fn() } }
+            });
+
+            expect(await handler({ value: '/pin' })).toBe(true);
+
+            expect(sync.set).toHaveBeenCalledOnce();
+            expect(showMessage).toHaveBeenCalledExactlyOnceWith('Failed to save the pin setting.', 'error');
+            expect(showMessage).not.toHaveBeenCalledWith('Sidebar pinned.', 'success');
+        } finally {
+            error.mockRestore();
+        }
+    });
+
+    it('closes the panel from the close button without changing the pin option', async () => {
+        const laiSwapSidebarWithButton = vi.fn(async () => undefined);
+        const chrome = { storage: { sync: { get: vi.fn(), set: vi.fn() } } };
+        const onCloseSidebarClick = new Function('laiSwapSidebarWithButton', 'chrome',
+            `${extractFunction(laiMainCode, 'onCloseSidebarClick')}; return onCloseSidebarClick;`
+        )(laiSwapSidebarWithButton, chrome);
+
+        await onCloseSidebarClick({}, {});
+
+        expect(laiSwapSidebarWithButton).toHaveBeenCalledExactlyOnceWith(true);
+        expect(chrome.storage.sync.get).not.toHaveBeenCalled();
+        expect(chrome.storage.sync.set).not.toHaveBeenCalled();
     });
 
     it('writes the last raw response to the console with /dump', async () => {

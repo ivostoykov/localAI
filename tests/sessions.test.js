@@ -345,6 +345,13 @@ describe('sessions.js', () => {
             expect(options.temperature).toBe(0.7);
         });
 
+        it('keeps a stored closeOnClickOut true', async () => {
+            await fakeBrowser.storage.sync.set({ [storageOptionKey]: { closeOnClickOut: true } });
+            const options = await funcs.getOptions();
+
+            expect(options.closeOnClickOut).toBe(true);
+        });
+
         it('returns default options if no options stored', async () => {
             const options = await funcs.getOptions();
 
@@ -356,7 +363,7 @@ describe('sessions.js', () => {
                 aiModel: '',
                 embedUrl: '',
                 embeddingModel: '',
-                closeOnClickOut: true,
+                closeOnClickOut: false,
                 showEmbeddedButton: false,
                 loadHistoryOnStart: false,
                 systemInstructions: 'You are a helpful assistant.',

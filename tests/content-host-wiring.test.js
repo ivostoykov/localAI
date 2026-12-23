@@ -38,7 +38,6 @@ function panelDeps(container, overrides = {}) {
         isSidebarFrameUrl: () => true,
         getOptions: async () => ({}),
         getMainButton: () => null,
-        sidebarPinned: false,
         getHostState: () => ({ open: true }),
         sidebarReady: false,
         sendToSidebar: vi.fn(async () => { }),
@@ -313,8 +312,7 @@ describe('content host guard wiring', () => {
             isSidebarFrameUrl: () => true,
             getOptions: async () => ({}),
             getMainButton: () => null,
-            sidebarPinned: false,
-            getHostState: () => ({ open: true, pinned: false, url: 'https://example.com', title: 't' }),
+                getHostState: () => ({ open: true, url: 'https://example.com', title: 't' }),
             sidebarReady: false,
             sendToSidebar: vi.fn(async () => { }),
             clearSidebarBlockedBadge: vi.fn()
@@ -332,7 +330,7 @@ describe('content host guard wiring', () => {
             sidebarOpen: true,
             getShadowRoot: () => null,
             start: vi.fn(),
-            getHostState: () => ({ open: false, pinned: false, url: 'https://example.com', title: 't' })
+            getHostState: () => ({ open: false, url: 'https://example.com', title: 't' })
         };
         const { setSidebarOpen } = load(functionCode('setSidebarOpen'), ['setSidebarOpen'])(deps);
 
@@ -372,8 +370,7 @@ describe('content host guard wiring', () => {
             isSidebarFrameUrl: () => true,
             getOptions: async () => ({}),
             getMainButton: () => null,
-            sidebarPinned: false,
-            getHostState: () => ({ open: true, pinned: false, url: 'https://example.com', title: 't' }),
+                getHostState: () => ({ open: true, url: 'https://example.com', title: 't' }),
             sidebarReady: false,
             sendToSidebar: vi.fn(async () => { }),
             clearSidebarBlockedBadge: vi.fn()
@@ -446,8 +443,7 @@ describe('content host guard wiring', () => {
             hidePanelFromTopLayer: vi.fn(),
             getOptions: async () => ({}),
             getMainButton: () => null,
-            sidebarPinned: false,
-            getHostState: () => ({ open: false }),
+                getHostState: () => ({ open: false }),
             sidebarReady: false,
             sendToSidebar: vi.fn(async () => { }),
             clearSidebarBlockedBadge: vi.fn()
@@ -575,5 +571,36 @@ describe('sidebar clipboard delegation', () => {
         await mountSidebarFrame(container, false);
 
         expect(container.append).toHaveBeenCalledWith(expect.objectContaining({ src, allow }));
+    });
+});
+
+describe('sidebar Escape dismissal', () => {
+    const loadEscape = ({ closeOnClickOut, notify }) => {
+        const deps = {
+            isElementSelectionActive: false,
+            getHostState: () => ({ open: true }),
+            getOptions: async () => ({ closeOnClickOut }),
+            setSidebarOpen: vi.fn(async () => ({ open: false })),
+            clearAllElementDecorations: vi.fn()
+        };
+        const { handleSidebarEscape } = load(functionCode('handleSidebarEscape'), ['handleSidebarEscape'])(deps);
+        return { deps, run: () => handleSidebarEscape(notify) };
+    };
+
+    it.each([
+        { closeOnClickOut: true, notify: true, closes: true },
+        { closeOnClickOut: true, notify: false, closes: true },
+        { closeOnClickOut: false, notify: true, closes: false },
+        { closeOnClickOut: false, notify: false, closes: false }
+    ])('handles Escape with closeOnClickOut=$closeOnClickOut notify=$notify', async ({ closeOnClickOut, notify, closes }) => {
+        const { deps, run } = loadEscape({ closeOnClickOut, notify });
+
+        await run();
+
+        if (closes) {
+            expect(deps.setSidebarOpen).toHaveBeenCalledExactlyOnceWith(false, true, notify);
+        } else {
+            expect(deps.setSidebarOpen).not.toHaveBeenCalled();
+        }
     });
 });

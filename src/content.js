@@ -225,7 +225,7 @@ async function allDOMContentLoaded(e) {
       if (!sideBar?.classList.contains('active')) { return; }
 
       const options = await getOptions()
-      if (!options?.closeOnClickOut || sidebarPinned || !sideBar.classList.contains('active')) { return; }
+      if (!options?.closeOnClickOut || !sideBar.classList.contains('active')) { return; }
       await setSidebarOpen(false);
     }, true);
 
@@ -941,7 +941,6 @@ let hostGuardSuspended = false;
 let sidebarPort;
 let sidebarPortRetryTimer;
 let sidebarChannel;
-let sidebarPinned = false;
 let sidebarReady = false;
 let sidebarMount;
 let sidebarFrameTimer;
@@ -1021,7 +1020,6 @@ async function clearSidebarBlockedBadge() {
 function getHostState() {
   return {
     open: getSideBar()?.classList.contains('active') ?? false,
-    pinned: sidebarPinned,
     url: location.href,
     title: document.title
   };
@@ -1139,7 +1137,7 @@ async function handleSidebarEscape(notify = true) {
   if (isElementSelectionActive) {
     isElementSelectionActive = false;
     clearAllElementDecorations();
-  } else if (getHostState().open && (await getOptions())?.closeOnClickOut && !sidebarPinned) {
+  } else if (getHostState().open && (await getOptions())?.closeOnClickOut) {
     return setSidebarOpen(false, true, notify);
   }
   return getHostState();
@@ -1170,10 +1168,6 @@ chrome.runtime.onConnect.addListener(port => {
       case 'setOpen':
         if (typeof payload.open !== 'boolean') { throw new Error('Invalid panel state.'); }
         return setSidebarOpen(payload.open, payload.restoreHistory, false);
-      case 'setPinned':
-        if (typeof payload.pinned !== 'boolean') { throw new Error('Invalid pin state.'); }
-        sidebarPinned = payload.pinned;
-        return getHostState();
       case 'escape': return handleSidebarEscape(false);
       case 'readPage': return handleContentExtractorCall({ functionName: payload.kind, argument: payload.argument });
       case 'reportVisibilityBlock': return reportSidebarVisibilityBlock(payload?.action);

@@ -30,6 +30,10 @@ function changeDebug({ document, listeners }, oldValue, newValue) {
     listeners.forEach(listener => listener({ laiOptions: { oldValue, newValue } }, 'sync'));
 }
 
+function changeOptions(page, oldValue, newValue) {
+    page.listeners.forEach(listener => listener({ laiOptions: { oldValue, newValue } }, 'sync'));
+}
+
 describe('Options page follows settings changed elsewhere', () => {
     it('checks the Debug box when /debug enables it in the sidebar', () => {
         const page = loadOptionsPage();
@@ -65,6 +69,48 @@ describe('Options page follows settings changed elsewhere', () => {
         debug.checked = true;
 
         changeDebug(page, { debug: false, systemInstructions: 'Old' }, { debug: false, systemInstructions: 'New' });
+
+        expect(debug.checked).toBe(true);
+    });
+
+    it('follows /unpin by unchecking the Pin sidebar box', () => {
+        const page = loadOptionsPage();
+        const pin = page.document.getElementById('closeOnClickOut');
+        pin.checked = true;
+
+        changeOptions(page, { closeOnClickOut: false }, { closeOnClickOut: true });
+
+        expect(pin.checked).toBe(false);
+    });
+
+    it('follows /pin by checking the Pin sidebar box', () => {
+        const page = loadOptionsPage();
+        const pin = page.document.getElementById('closeOnClickOut');
+        pin.checked = false;
+
+        changeOptions(page, { closeOnClickOut: true }, { closeOnClickOut: false });
+
+        expect(pin.checked).toBe(true);
+    });
+
+    it('leaves unsaved edits to other fields alone when pin flips', () => {
+        const page = loadOptionsPage();
+        const instructions = page.document.getElementById('systemInstructions');
+        instructions.value = 'Unsaved instructions';
+
+        changeOptions(page,
+            { closeOnClickOut: true, systemInstructions: 'Stored instructions' },
+            { closeOnClickOut: false, systemInstructions: 'Stored instructions' });
+
+        expect(instructions.value).toBe('Unsaved instructions');
+    });
+
+    it('does not touch the Debug box when only pin changes', () => {
+        const page = loadOptionsPage();
+        const debug = page.document.getElementById('debug');
+        debug.checked = true;
+
+        changeOptions(page, { debug: false, closeOnClickOut: true }, { debug: false, closeOnClickOut: false });
 
         expect(debug.checked).toBe(true);
     });

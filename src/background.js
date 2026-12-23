@@ -1671,7 +1671,7 @@ async function getLaiOptions() {
         "aiModel": "",
         "embedUrl": "",
         "embeddingModel": "",
-        "closeOnClickOut": true,
+        "closeOnClickOut": false,
         "showEmbeddedButton": false,
         "loadHistoryOnStart": false,
         "systemInstructions": 'You are a helpful assistant.',
