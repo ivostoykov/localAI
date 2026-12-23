@@ -808,6 +808,10 @@ local-ai *,
 #helpPopup {
     /* display: none; */
     position: absolute;
+    display: flex;
+    flex-direction: column;
+    max-height: 50%;
+    box-sizing: border-box;
     background-color: #e5e5e5;
     border: 1px solid #aaa;
     padding: 10px;
@@ -816,6 +820,23 @@ local-ai *,
     bottom: 15%;
     transform: translateX(50%);
     width: 90%;
+}
+
+#helpPopup > p,
+#helpPopup > h3 {
+    padding-right: 24px;
+}
+
+#systemCommandList {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+#systemCommandList:focus-visible {
+    outline: 2px solid #005fcc;
+    outline-offset: 2px;
 }
 
 #helpPopup li:hover {
