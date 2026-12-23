@@ -827,6 +827,11 @@ local-ai *,
     padding-right: 24px;
 }
 
+#helpPopup > h3,
+#systemCommandList {
+    margin-top: 0;
+}
+
 #systemCommandList {
     flex: 1 1 auto;
     min-height: 0;
