@@ -15,7 +15,7 @@ If you value privacy but still want the power of LLMs, LocalAI is for you. There
 
 ### Key Benefits:
 
-* **Local Control:** Your data stays on your device—no sharing or storing of your actions. You control what to keep or delete.
+* **Local Control:** Conversations, settings, skills and scripts are stored only in your browser, and you can delete any session or all of them. Prompts and page content go to the AI endpoint you configure. They go elsewhere only if you use cloud models, web search, links, a document converter or dictation.
 * **Isolated Sidebar:** Chat history and prompt typing stay inside the extension frame. See [The panel](documentation.md#the-panel) for recovery and browser differences.
 * **Task Assistance:** Need summaries or quick insights? LocalAI helps with tasks using the information in your active tab.
 * **Attach Images:** Right-click an image and choose **Local AI → Attach Image** to attach a screenshot of its visible area. Only the viewport is captured at screen resolution; iframe images and off-screen portions are not included.
@@ -49,7 +49,7 @@ The model picker loads two catalogues:
 * **Local** models are fetched from your configured Ollama endpoint `/api/tags`.
 * **Cloud** models are fetched from `https://ollama.com/api/tags`.
 
-If Ollama Cloud access is a concern in your environment, note that refreshing the model catalogue will make that external request for the cloud tab.
+If Ollama Cloud access is a concern in your environment, note that opening the model list in the sidebar, or refreshing the models in Options, makes that external request. It sends no prompts or page content.
 
 The same local daemon can back other AI tools you already use — [Claude Code](https://docs.ollama.com/integrations/claude-code) (`ollama launch claude`) and [Codex CLI](https://docs.ollama.com/integrations/codex) (`ollama launch codex`, or `codex --oss`) — so one local setup serves all of them.
 
