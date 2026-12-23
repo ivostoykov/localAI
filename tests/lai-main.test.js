@@ -106,7 +106,7 @@ describe('lai-main.js', () => {
 
     describe('stream scroll following', () => {
         let chatList, recipient, scrollHeight, clientHeight, scrollChatHistoryContainer, getUserScrolled;
-        let sidebar, sidebarCode, frames, onResize;
+        let sidebar, sidebarCode, frames, onResize, sendMessage;
 
         function flushFrame() {
             for (const callback of frames.splice(0)) { callback(0); }
@@ -149,13 +149,14 @@ describe('lai-main.js', () => {
                 }
             });
 
+            sendMessage = vi.fn(async () => ({ scripts: [] }));
             const stubs = {
                 getOptions: async () => ({}),
                 getRootElement: () => sidebar,
                 getShadowRoot: () => sidebar,
                 getRibbon: () => sidebar,
                 getLineNumber: () => 'test:1',
-                chrome: { runtime: { id: 'test', getURL: path => path } },
+                chrome: { runtime: { id: 'test', getURL: path => path, sendMessage } },
                 checkExtensionState: () => true,
                 ResizeObserver: class {
                     constructor(callback) { onResize = callback; }
@@ -349,6 +350,19 @@ describe('lai-main.js', () => {
             scrollHeight = 600;
             recipient.dispatchEvent(new window.Event('renderComplete'));
             expect(chatList.scrollTop).toBe(250);
+        });
+
+        it('refreshes the composer script list when the prompt gets focus', async () => {
+            const previous = global.getAttachments;
+            global.getAttachments = vi.fn(async () => []);
+            try {
+                sendMessage.mockClear();
+                sidebar.querySelector('#laiUserInput').dispatchEvent(new window.Event('focus'));
+
+                await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledWith({ action: 'listUserScripts' }));
+            } finally {
+                if (previous === undefined) { delete global.getAttachments; } else { global.getAttachments = previous; }
+            }
         });
     });
 
