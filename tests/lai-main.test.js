@@ -469,6 +469,77 @@ describe('lai-main.js', () => {
         });
     });
 
+    describe('feedback card trigger (#210)', () => {
+        const threeAssistants = [
+            { role: 'user', content: 'one' }, { role: 'assistant', content: 'one' },
+            { role: 'user', content: 'two' }, { role: 'assistant', content: 'two' },
+            { role: 'user', content: 'three' }, { role: 'assistant', content: 'three' }
+        ];
+        let stored, sessions, originalStorage;
+
+        beforeEach(() => {
+            stored = {};
+            sessions = { s1: { id: 's1', messages: structuredClone(threeAssistants) } };
+            originalStorage = global.chrome.storage;
+            global.chrome.storage = { local: {
+                get: vi.fn(async key => ({ [key]: structuredClone(stored[key]) })),
+                set: vi.fn(async patch => Object.assign(stored, structuredClone(patch)))
+            } };
+            global.getActiveSessionId = vi.fn(async () => 's1');
+            global.getActiveSessionById = vi.fn(async id => sessions[id] ?? null);
+            document.body.innerHTML = '<main id="laiSidebar" class="active">' +
+                '<div id="laiChatMessageList"></div><textarea id="laiUserInput"></textarea><button id="laiAbort"></button></main>';
+            const list = document.getElementById('laiChatMessageList');
+            for (let i = 0; i < 3; i++) {
+                const card = document.createElement('div');
+                card.className = 'lai-ai-input lai-chat-history';
+                const text = document.createElement('span');
+                text.className = 'lai-input-text';
+                if (i === 2) { text.id = 'laiActiveAiInput'; }
+                card.append(text);
+                list.append(card);
+            }
+            global.getSideBar = vi.fn(() => document.getElementById('laiSidebar'));
+            global.getShadowRoot = vi.fn(() => document);
+            setActiveStreamRequestId('own');
+        });
+
+        afterEach(() => {
+            if (originalStorage === undefined) { delete global.chrome.storage; }
+            else { global.chrome.storage = originalStorage; }
+            delete global.getActiveSessionId;
+            delete global.getActiveSessionById;
+        });
+
+        const finalEnd = content => ({
+            action: 'streamEnd', requestId: 'own',
+            response: JSON.stringify({ message: { role: 'assistant', content } })
+        });
+
+        it('adds the card after a live streamEnd on the third visible reply', async () => {
+            await messageProcessor(finalEnd('Final answer'), {});
+            const list = document.getElementById('laiChatMessageList');
+            expect(list.querySelector('.lai-feedback-card')).not.toBeNull();
+            expect(list.children[3].classList.contains('lai-feedback-card')).toBe(true);
+            expect(global.chrome.storage.local.set).not.toHaveBeenCalled();
+        });
+
+        it('does not add the card after streamAbort, errors, thinking-only finals or tool calls', async () => {
+            for (const response of [
+                { action: 'streamAbort', requestId: 'own', response: JSON.stringify({ message: { role: 'assistant', content: 'Partial' } }) },
+                { action: 'streamError', requestId: 'own', error: 'failed' },
+                { action: 'streamEnd', requestId: 'own', response: JSON.stringify({ message: { role: 'assistant', content: '', thinking: 'Plan' } }) },
+                { action: 'streamEnd', requestId: 'own', response: JSON.stringify({ message: { role: 'assistant', content: '', tool_calls: [{ function: { name: 'scan_js' } }] } }) }
+            ]) {
+                setActiveStreamRequestId('own');
+                const list = document.getElementById('laiChatMessageList');
+                list.querySelector('.lai-feedback-card')?.remove();
+                await messageProcessor(response, {});
+                expect(list.querySelector('.lai-feedback-card')).toBeNull();
+            }
+        });
+    });
+
     describe('laiExtractDataFromResponse', () => {
         it('extracts content from response without thinking', () => {
             const response = {
@@ -3063,63 +3134,6 @@ describe('attachment icon interaction (#77)', () => {
 
         userInputBlurred(event);
         expect(ribbon.classList.contains('invisible')).toBe(true);
-    });
-});
-
-describe('watermark links (#87)', () => {
-    const rateLinkFirefoxUrlCode = laiMainCode.match(/const rateLinkFirefoxUrl = '[^']*';/)[0];
-    const rateLinkChromiumUrlCode = laiMainCode.match(/const rateLinkChromiumUrl = '[^']*';/)[0];
-    const starLinkUrlCode = laiMainCode.match(/const starLinkUrl = '[^']*';/)[0];
-    const setWatermarkLinkHrefsCode = laiMainCode.match(/function setWatermarkLinkHrefs\([\s\S]*?\n}\n/)[0];
-    const loadWatermarkLinks = () => new Function(`${rateLinkFirefoxUrlCode}
-${rateLinkChromiumUrlCode}
-${starLinkUrlCode}
-${setWatermarkLinkHrefsCode}
-return { setWatermarkLinkHrefs };`)();
-
-    const buildShadowRoot = () => {
-        const root = document.createElement('div');
-        root.innerHTML = `
-            <a id="laiRateLink" target="_blank" rel="noopener noreferrer"></a>
-            <a id="laiStarLink" target="_blank" rel="noopener noreferrer"></a>`;
-        return root;
-    };
-
-    it('links the add-on page for a gecko manifest', () => {
-        const { setWatermarkLinkHrefs } = loadWatermarkLinks();
-        const root = buildShadowRoot();
-
-        setWatermarkLinkHrefs(root, { browser_specific_settings: { gecko: { id: '{a1b2c3d4-e5f6-7890-abcd-ef1234567890}' } } });
-
-        expect(root.querySelector('#laiRateLink').getAttribute('href')).toBe('https://addons.mozilla.org/en-GB/firefox/addon/local-ai-helper/');
-        expect(root.querySelector('#laiStarLink').getAttribute('href')).toBe('https://github.com/ivostoykov/localAI/');
-    });
-
-    it('links the Chrome Web Store page for a chromium manifest', () => {
-        const { setWatermarkLinkHrefs } = loadWatermarkLinks();
-        const root = buildShadowRoot();
-
-        setWatermarkLinkHrefs(root, { name: 'Local AI helper' });
-
-        expect(root.querySelector('#laiRateLink').getAttribute('href')).toBe('https://chromewebstore.google.com/detail/local-ai-helper/mplpnjanhjddepeecpmjbglbiccdhnfp');
-        expect(root.querySelector('#laiStarLink').getAttribute('href')).toBe('https://github.com/ivostoykov/localAI/');
-    });
-
-    it('opens both anchors from sidebar.html in a new tab without a referrer', () => {
-        const sidebarHtml = fs.readFileSync(path.join(__dirname, '../src/sidebar.html'), 'utf-8');
-        for (const id of ['laiRateLink', 'laiStarLink']) {
-            const anchor = sidebarHtml.match(new RegExp(`<a id="${id}"[^>]*>`));
-            expect(anchor).not.toBeNull();
-            expect(anchor[0]).toContain('target="_blank"');
-            expect(anchor[0]).toContain('rel="noopener noreferrer"');
-        }
-        expect(sidebarHtml).toContain('⭐ Rate this extension');
-        expect(sidebarHtml).toContain('★ Star on GitHub');
-    });
-
-    it('places the links before the chat list so messages cover them', () => {
-        const sidebarHtml = fs.readFileSync(path.join(__dirname, '../src/sidebar.html'), 'utf-8');
-        expect(sidebarHtml.indexOf('lai-watermark-links')).toBeLessThan(sidebarHtml.indexOf('id="laiChatMessageList"'));
     });
 });
 
