@@ -232,13 +232,14 @@ local-ai *,
 }
 
 .lai-feedback-card {
+    position: relative;
     width: 90%;
     box-sizing: border-box;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.35rem 0.75rem;
-    padding: 0.5rem 0.75rem;
+    padding: 0.5rem 2rem 0.5rem 0.75rem;
     border: 1px solid #bbb;
     border-radius: 7px;
     background-color: #f7f7f7;
@@ -247,6 +248,7 @@ local-ai *,
 }
 
 .lai-feedback-card > span {
+    flex: 0 0 100%;
     font-weight: bold;
 }
 
@@ -266,7 +268,9 @@ local-ai *,
 }
 
 .lai-feedback-card button {
-    margin-left: auto;
+    position: absolute;
+    top: 0.35rem;
+    right: 0.35rem;
     border: 0;
     background: transparent;
     color: #555;
