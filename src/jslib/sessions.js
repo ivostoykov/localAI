@@ -472,8 +472,6 @@ async function getOptions() {
         "embedUrl": "",
         "embeddingModel": "",
         "closeOnClickOut": true,
-        "closeOnCopy": false,
-        "closeOnSendTo": true,
         "showEmbeddedButton": false,
         "loadHistoryOnStart": false,
         "systemInstructions": 'You are a helpful assistant.',

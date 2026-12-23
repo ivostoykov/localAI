@@ -28,7 +28,7 @@ function loadOptions(backgroundResponder) {
     window.eval(`${read('src/jslib/constants.js')}
 ${read('src/jslib/skill-library.js')}
 ${read('src/options-skills.js')}
-${source}\n;window.__api = { getOptions, getDecisionModelDefaults, saveSettings, attachDataListListeners };`);
+${source}\n;window.__api = { loadSettings, getOptions, getDecisionModelDefaults, saveSettings, attachDataListListeners };`);
     return { window, document: window.document, api: window.__api, sendMessage };
 }
 
@@ -73,6 +73,21 @@ describe('decision-model options', () => {
             decisionModelUrl: 'http://localhost:11434/v1/systemone',
             decisionModel: 'clef:27b-cloud'
         });
+    });
+
+    it('ignores obsolete close options when loading saved settings', async () => {
+        await fakeBrowser.storage.sync.set({ laiOptions: {
+            closeOnCopy: true, closeOnSendTo: false, closeOnClickOut: true, loadHistoryOnStart: true
+        } });
+        const { window, document, api } = loadOptions();
+        const error = vi.spyOn(window.console, 'error');
+
+        await api.loadSettings();
+
+        expect(error).not.toHaveBeenCalled();
+        expect(document.querySelector('#closeOnCopy, #closeOnSendTo')).toBeNull();
+        expect(document.getElementById('closeOnClickOut').checked).toBe(true);
+        expect(document.getElementById('loadHistoryOnStart').checked).toBe(true);
     });
 
     it('preserves legacy link permission until the web access checkbox is changed and saved', async () => {

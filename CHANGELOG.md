@@ -1,5 +1,11 @@
 # Local AI - Changelog
 
+## [1.35.3] - 2026-12-23
+
+### Removed
+
+- The `Close after Send To` and `Close Sidebar after copy` checkboxes in Options. Neither had any effect. Values saved by earlier versions are ignored (#209).
+
 ## [1.35.2] - 2026-12-18
 
 ### Changes
