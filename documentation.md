@@ -313,7 +313,7 @@ Skills have their own section in Options; see [Skills in Options](docs/skills.md
 
 ### Pin sidebar
 
-**Pin sidebar (outside clicks and Esc do not close it)** is ticked by default. While pinned, clicking outside the panel or pressing Esc leaves it open. Untick it, or send `/unpin`, to let outside clicks and Esc close the panel; `/pin` pins it again. The commands save the setting for every tab, and an open Options page follows them.
+**Pin sidebar (outside clicks and Esc do not close it)** is ticked by default. While pinned, clicking outside the panel or pressing Esc leaves it open. Untick it, or send `/unpin`, to let outside clicks and Esc close the panel; `/pin` pins it again. Esc never closes the panel while the cursor is in the prompt. The commands save the setting for every tab, and an open Options page follows them.
 
 ### Export All / Import All
 

@@ -312,7 +312,7 @@ describe('content host guard wiring', () => {
             isSidebarFrameUrl: () => true,
             getOptions: async () => ({}),
             getMainButton: () => null,
-                getHostState: () => ({ open: true, url: 'https://example.com', title: 't' }),
+            getHostState: () => ({ open: true, url: 'https://example.com', title: 't' }),
             sidebarReady: false,
             sendToSidebar: vi.fn(async () => { }),
             clearSidebarBlockedBadge: vi.fn()
@@ -370,7 +370,7 @@ describe('content host guard wiring', () => {
             isSidebarFrameUrl: () => true,
             getOptions: async () => ({}),
             getMainButton: () => null,
-                getHostState: () => ({ open: true, url: 'https://example.com', title: 't' }),
+            getHostState: () => ({ open: true, url: 'https://example.com', title: 't' }),
             sidebarReady: false,
             sendToSidebar: vi.fn(async () => { }),
             clearSidebarBlockedBadge: vi.fn()
@@ -443,7 +443,7 @@ describe('content host guard wiring', () => {
             hidePanelFromTopLayer: vi.fn(),
             getOptions: async () => ({}),
             getMainButton: () => null,
-                getHostState: () => ({ open: false }),
+            getHostState: () => ({ open: false }),
             sidebarReady: false,
             sendToSidebar: vi.fn(async () => { }),
             clearSidebarBlockedBadge: vi.fn()
