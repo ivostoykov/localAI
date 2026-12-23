@@ -1,5 +1,11 @@
 # Local AI - Changelog
 
+## [1.35.8] - 2026-12-23
+
+### Fixes
+
+- Firefox: the sidebar lists your scripts after `!` and `/script`. The list was always empty. In both browsers it now also refreshes when you click into the prompt (#221).
+
 ## [1.35.7] - 2026-12-23
 
 ### Changes
