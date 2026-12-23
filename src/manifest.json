@@ -2,7 +2,7 @@
     "manifest_version": 3,
     "name": "Local AI helper",
     "short_name": "localAI",
-    "version": "1.35.10",
+    "version": "1.35.11",
     "options_page": "options.html",
     "optional_permissions": ["userScripts"],
     "permissions": [

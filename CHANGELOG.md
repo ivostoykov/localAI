@@ -1,5 +1,12 @@
 # Local AI - Changelog
 
+## [1.35.11] - 2026-12-23
+
+### Changes
+
+- The rating and GitHub links at the top of the chat are gone. A small card with them appears once, below the third successful reply in a session. × hides it for seven days; following either link hides it for good (#210).
+- The card and **Options → Scripts** link to the [example scripts](https://github.com/ivostoykov/localAI-scripts) (#211).
+
 ## [1.35.10] - 2026-12-23
 
 ### Changes
