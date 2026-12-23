@@ -740,7 +740,7 @@ describe('script tool loop (#181)', () => {
         expect((await env.run({ tools, data: { userInput: input } })).status).toBe('success');
         expect(env.sentBodies).toHaveLength(1);
         if (warn) {
-            expect(env.deps.showUIMessage).toHaveBeenCalledExactlyOnceWith(inactiveText, 'warning', { id: 1, url: 'https://origin.example/' });
+            expect(env.deps.showUIMessage).toHaveBeenCalledExactlyOnceWith(inactiveText, 'error', { id: 1, url: 'https://origin.example/' });
         } else {
             expect(env.deps.showUIMessage).not.toHaveBeenCalled();
         }

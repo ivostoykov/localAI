@@ -1161,7 +1161,7 @@ async function fetchDataAction(request, sender) {
         const named = new Set(scripts.length ? userScriptLibrary.names(userInput, scripts) : []);
         promptTools.push(...scriptTools);
         if (confirmedSidebar && await userScriptLibrary.namesWhenUnavailable(userInput)) {
-            await showUIMessage(userScriptLibrary.inactiveText, 'warning', sender.tab);
+            await showUIMessage(userScriptLibrary.inactiveText, 'error', sender.tab);
         }
         console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - userInput:`, userInput);
 
