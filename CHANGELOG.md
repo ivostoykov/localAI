@@ -1,5 +1,11 @@
 # Local AI - Changelog
 
+## [1.35.9] - 2026-12-23
+
+### Changes
+
+- While the hint box is open, Enter inserts the highlighted item, like Tab, and no longer sends the prompt. A command typed in full takes two Enters: one to confirm it and one to run it (#217).
+
 ## [1.35.8] - 2026-12-23
 
 ### Fixes
