@@ -1,5 +1,11 @@
 # Local AI - Changelog
 
+## [1.35.7] - 2026-12-23
+
+### Changes
+
+- Typing `/script` and a space lists your scripts; Tab inserts the name. `/script !name` now works like `/script name`, and no suggestions open while you type the parameters (#216).
+
 ## [1.35.6] - 2026-12-23
 
 ### Fixes
