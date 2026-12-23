@@ -9,14 +9,31 @@ const ignoredForeignRequestIds = new Set();
 const selectedSkillNames = new Set();
 let composerSkills = [];
 let composerScripts = [];
+let composerScriptsRequest = 0;
+let composerSuggestionsDismissed = false;
+
+function refreshComposerScriptSuggestions() {
+    const input = getShadowRoot()?.activeElement;
+    if (input?.id !== 'laiUserInput') { return; }
+    const trigger = laiGetActiveTrigger(input);
+    if (trigger?.type === 'script' || trigger?.type === '!') {
+        laiUpdateSuggestions(input, true);
+    }
+}
 
 async function loadComposerScripts() {
+    const request = ++composerScriptsRequest;
     try {
-        composerScripts = await userScriptLibrary.list();
+        const response = await chrome.runtime.sendMessage({ action: 'listUserScripts' });
+        if (response?.error) { throw new Error(response.error); }
+        if (request !== composerScriptsRequest) { return; }
+        composerScripts = Array.isArray(response?.scripts) ? response.scripts : [];
     } catch (error) {
+        if (request !== composerScriptsRequest) { return; }
         composerScripts = [];
         console.warn('Failed to load scripts for the composer.', error);
     }
+    refreshComposerScriptSuggestions();
 }
 let attachedRecipeResultId = null;
 const rateLinkFirefoxUrl = 'https://addons.mozilla.org/en-GB/firefox/addon/local-ai-helper/';
@@ -104,7 +121,10 @@ async function initSidebar(deadline) {
     document.defaultView?.addEventListener('resize', () => adjustHeight(userInput));
     userInput?.addEventListener('click', userInputClicked);
     userInput?.addEventListener('click', e => laiUpdateSuggestions(e.target));
-    userInput?.addEventListener('focus', async e => await userInputFocused(e));
+    userInput?.addEventListener('focus', async e => {
+        void loadComposerScripts();
+        await userInputFocused(e);
+    });
     userInput?.addEventListener('blur', userInputBlurred, { capture: false });
     userInput?.addEventListener('paste', async e => await onImagePaste(e));
 
@@ -492,13 +512,15 @@ function laiConfirmSuggestion() {
     return true;
 }
 
-function laiUpdateSuggestions(textarea) {
+function laiUpdateSuggestions(textarea, preserveDismissed = false) {
+    if (!preserveDismissed) { composerSuggestionsDismissed = false; }
     retainSelectedSkills(textarea.value);
     const trigger = laiGetActiveTrigger(textarea);
     if (!trigger) {
         laiHideSuggestions();
         return;
     }
+    if (preserveDismissed && composerSuggestionsDismissed) { return; }
     laiShowSuggestions(trigger);
 }
 
@@ -701,6 +723,7 @@ function onSuggestionBoxKeyDown(e) {
     }
     if (e.key === 'Escape') {
         e.preventDefault();
+        composerSuggestionsDismissed = true;
         laiHideSuggestions();
         return true;
     }

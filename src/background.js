@@ -189,6 +189,11 @@ async function handleRuntimeMessage(request, sender) {
         case 'testUserScript':
             if (!await sidebarFrameRegistry.isConfirmedSender(sender)) return { error: 'Unconfirmed sidebar.' };
             return userScriptLibrary.test(request.name, request.params, { tab: sender.tab, sessionId: request.sessionId });
+        case 'listUserScripts':
+            if (!await sidebarFrameRegistry.isConfirmedSender(sender)) return { error: 'Unconfirmed sidebar.' };
+            return {
+                scripts: (await userScriptLibrary.list()).map(({ name, description }) => ({ name, description }))
+            };
 
         case 'speechAvailability':
         case 'startSpeech':

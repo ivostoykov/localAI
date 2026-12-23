@@ -5,9 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mainSource = readFileSync('src/lai-main.js', 'utf8');
 const sidebarSource = readFileSync('src/sidebar.html', 'utf8');
 const ribbonSource = readFileSync('src/jslib/user_input_ribbon.js', 'utf8');
-const bindings = mainSource.match(/^(?:const selectedSkillNames|let composerSkills|let attachedRecipeResultId).*$/gm).join('\n');
+const bindings = mainSource.match(/^(?:const selectedSkillNames|let composerSkills|let composerScriptsRequest|let composerSuggestionsDismissed|let attachedRecipeResultId).*$/gm).join('\n');
 const functions = [
     'adjustHeight',
+    'refreshComposerScriptSuggestions', 'loadComposerScripts',
     'loadComposerSkills', 'onComposerSkillsChanged', 'clearSelectedSkills', 'retainSelectedSkills',
     'laiGetActiveTrigger', 'laiInsertSuggestionSuffix', 'laiShowSuggestions', 'laiHideSuggestions',
     'laiMoveSuggestionSelection', 'laiConfirmSuggestion', 'laiUpdateSuggestions', 'onSuggestionBoxKeyDown',
@@ -22,7 +23,7 @@ const loadComposer = new Function('deps', `
         ${code}
         ${extract(ribbonSource, 'eraseUserInputArea')}
         return {
-            loadComposerSkills, onComposerSkillsChanged, laiGetActiveTrigger,
+            loadComposerScripts, loadComposerSkills, onComposerSkillsChanged, laiGetActiveTrigger,
             laiUpdateSuggestions, onPromptTextAreaKeyDown, createNewSessionClicked, eraseUserInputArea
         };
     }
@@ -161,6 +162,86 @@ describe('composer suggestions', () => {
         await key('Enter');
 
         expect(sent()).toMatchObject({ action: 'fetchData', data: { userInput: 'Summarise @{{page}}' } });
+    });
+
+    it.each(['!', '/script '])('lists background scripts for %j without sidebar userScripts APIs', async trigger => {
+        sendMessage.mockResolvedValueOnce({
+            scripts: [
+                { name: 'alpha', description: 'First script' },
+                { name: 'beta', description: 'Second script' }
+            ]
+        });
+
+        await api.loadComposerScripts();
+        type(trigger);
+
+        expect(sendMessage).toHaveBeenCalledWith({ action: 'listUserScripts' });
+        expect(labels()).toEqual(trigger === '!' ? ['!alpha', '!beta'] : ['alpha', 'beta']);
+    });
+
+    it('refreshes open script suggestions when a list arrives', async () => {
+        let resolve;
+        sendMessage.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+        input.focus();
+        type('!');
+
+        const pending = api.loadComposerScripts();
+        resolve({ scripts: [{ name: 'fresh', description: 'Fresh script' }] });
+        await pending;
+
+        expect(labels()).toEqual(['!fresh']);
+    });
+
+    it.each([
+        ['error response', () => Promise.resolve({ error: 'Unconfirmed sidebar.' })],
+        ['rejected message', () => Promise.reject(new Error('no receiver'))]
+    ])('clears the script list on a %s', async (_, reply) => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            sendMessage.mockImplementationOnce(reply);
+
+            await api.loadComposerScripts();
+            type('!');
+
+            expect(box.classList.contains('invisible')).toBe(true);
+            expect(labels()).toEqual([]);
+            expect(warn).toHaveBeenCalledWith('Failed to load scripts for the composer.', expect.any(Error));
+        } finally {
+            warn.mockRestore();
+        }
+    });
+
+    it('ignores a stale script list answer', async () => {
+        let resolveOld, resolveNew;
+        sendMessage
+            .mockImplementationOnce(() => new Promise(done => { resolveOld = done; }))
+            .mockImplementationOnce(() => new Promise(done => { resolveNew = done; }));
+
+        const old = api.loadComposerScripts();
+        const latest = api.loadComposerScripts();
+        resolveNew({ scripts: [{ name: 'new', description: 'New script' }] });
+        await latest;
+        resolveOld({ scripts: [{ name: 'old', description: 'Old script' }] });
+        await old;
+
+        type('!');
+        expect(labels()).toEqual(['!new']);
+    });
+
+    it('does not reopen script suggestions closed with Esc when the list arrives', async () => {
+        let resolve;
+        sendMessage.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+        input.focus();
+        type('!');
+        await key('Escape');
+        expect(box.classList.contains('invisible')).toBe(true);
+
+        const pending = api.loadComposerScripts();
+        resolve({ scripts: [{ name: 'fresh', description: 'Fresh script' }] });
+        await pending;
+
+        expect(box.classList.contains('invisible')).toBe(true);
+        expect(labels()).toEqual([]);
     });
 
     it('re-filters synchronously by prefix, name and description without rereading storage', () => {
