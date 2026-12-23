@@ -40,7 +40,7 @@ Type `$` at the start of a line or after a space. A list of saved skills appears
 
 ![Skill suggestions in the prompt](../media/skills/composer-skill-suggestions.png)
 
-Use the arrow keys to move through the list, then press Tab to insert the skill as `$name `. Escape dismisses the list without changing the prompt. Enter sends the prompt; only Tab confirms a suggestion, so a half-typed filter is not a selection.
+Use the arrow keys to highlight a skill and press Tab or Enter to insert it as `$name `. While the list is open, Enter never sends the prompt. After inserting a skill or pressing Escape to dismiss the list, press Enter to send.
 
 Delete the `$name` token to deselect the skill. The extension drops any selection whose token is no longer in the prompt when you send it.
 

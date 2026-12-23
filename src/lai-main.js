@@ -717,7 +717,12 @@ function onSuggestionBoxKeyDown(e) {
         laiMoveSuggestionSelection(-1);
         return true;
     }
-    if (e.key === 'Tab' && laiConfirmSuggestion()) {
+    const enter = e.key === 'Enter' && e.code !== 'NumpadEnter' && !e.shiftKey;
+    if (enter || e.key === 'Tab') {
+        if (!laiConfirmSuggestion()) {
+            if (!enter) { return false; }
+            laiHideSuggestions();
+        }
         e.preventDefault();
         return true;
     }

@@ -42,6 +42,7 @@ describe('composer suggestions', () => {
     let api;
     let sendMessage;
     let list;
+    let checkCommandHandler;
 
     beforeEach(async () => {
         ({ document } = new JSDOM(sidebarSource).window);
@@ -50,18 +51,20 @@ describe('composer suggestions', () => {
         document.defaultView.HTMLElement.prototype.scrollIntoView = vi.fn();
         sendMessage = vi.fn(async () => ({ status: 'success' }));
         list = vi.fn(async () => skills);
+        checkCommandHandler = vi.fn(async input => input.value.startsWith('/'));
         api = loadComposer({
             document,
             composerScripts: [{ name: 'headings' }, { name: 'Help' }],
-            userPredefinedCmd: [{ commandName: 'script' }],
-            aiUserCommands: [],
+            userPredefinedCmd: [{ commandName: 'script' }, { commandName: 'new' }],
+            aiUserCommands: [{ commandName: 'rewrite' }],
+            getShadowedCommandSuffix: () => '',
             Event: document.defaultView.Event,
             chrome: { runtime: { sendMessage } },
             getShadowRoot: () => document,
             createSkillLibrary: () => ({ list }),
             storageSkillsKey: 'aiSkills',
             isAskingForHelp: () => false,
-            checkCommandHandler: async () => false,
+            checkCommandHandler,
             sidebarActionAllowed: () => true,
             renderUserPromptCard: vi.fn(),
             addInputCardToUIChatHistory: vi.fn(),
@@ -93,10 +96,11 @@ describe('composer suggestions', () => {
         input.dispatchEvent(new document.defaultView.Event('input', { bubbles: true }));
     }
 
-    async function key(key) {
+    async function key(key, overrides = {}) {
         const event = {
             key,
             code: key,
+            ...overrides,
             target: input,
             preventDefault: vi.fn(),
             stopPropagation: vi.fn(),
@@ -108,6 +112,53 @@ describe('composer suggestions', () => {
 
     const labels = () => [...box.querySelectorAll('.lai-suggestion-label')].map(label => label.textContent);
     const sent = () => sendMessage.mock.lastCall[0];
+
+    it.each([
+        ['/', '/new'],
+        ['!', '!Help '],
+        ['/script ', '/script Help '],
+        ['$', '$draft-review '],
+        ['/rew', '/rewrite'],
+        ['/new', '/new']
+    ])('confirms %j with Enter before handling the prompt', async (text, completed) => {
+        type(text);
+        if (labels().length > 1) { await key('ArrowDown'); }
+        expect((await key('Enter')).preventDefault).toHaveBeenCalledOnce();
+        expect(input.value).toBe(completed);
+        expect(box.classList.contains('invisible')).toBe(true);
+        expect(checkCommandHandler).not.toHaveBeenCalled();
+        expect(sendMessage).not.toHaveBeenCalled();
+
+        await key('Enter');
+        expect(checkCommandHandler).toHaveBeenCalledOnce();
+        if (completed.startsWith('/')) {
+            expect(sendMessage).not.toHaveBeenCalled();
+        } else {
+            expect(sent()).toMatchObject({
+                action: 'fetchData',
+                data: { userInput: completed.trim() },
+                selectedSkills: text === '$' ? ['draft-review'] : []
+            });
+        }
+    });
+
+    it('consumes Enter when the skill filter has changed', async () => {
+        type('$dra');
+        input.value = '$other';
+        expect((await key('Enter')).preventDefault).toHaveBeenCalledOnce();
+        expect(input.value).toBe('$other');
+        expect(box.classList.contains('invisible')).toBe(true);
+        expect(checkCommandHandler).not.toHaveBeenCalled();
+        expect(sendMessage).not.toHaveBeenCalled();
+    });
+
+    it.each([{ shiftKey: true }, { code: 'NumpadEnter' }])('leaves newline entry to the browser for %j', async overrides => {
+        type('$dra');
+        expect((await key('Enter', overrides)).preventDefault).not.toHaveBeenCalled();
+        expect(input.value).toBe('$dra');
+        expect(checkCommandHandler).not.toHaveBeenCalled();
+        expect(sendMessage).not.toHaveBeenCalled();
+    });
 
     it.each([
         ['/script ', ['headings', 'Help']],
@@ -228,6 +279,22 @@ describe('composer suggestions', () => {
         expect(labels()).toEqual(['!new']);
     });
 
+    it.each(['/new', '!he', '/script he'])('keeps %j confirmed when scripts arrive late', async text => {
+        let resolve;
+        sendMessage.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+        input.focus();
+        type(text);
+        const pending = api.loadComposerScripts();
+        await key('Enter');
+        resolve({ scripts: [{ name: 'headings' }] });
+        await pending;
+
+        expect(box.classList.contains('invisible')).toBe(true);
+        expect(checkCommandHandler).not.toHaveBeenCalled();
+        await key('Enter');
+        expect(checkCommandHandler).toHaveBeenCalledOnce();
+    });
+
     it('does not reopen script suggestions closed with Esc when the list arrives', async () => {
         let resolve;
         sendMessage.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
@@ -287,6 +354,7 @@ describe('composer suggestions', () => {
             selectedSkills: ['quality-check']
         });
         type('Next $quality-check');
+        await key('Escape');
         await key('Enter');
         expect(sent().selectedSkills).toEqual([]);
     });
@@ -314,6 +382,7 @@ describe('composer suggestions', () => {
         await key('Tab');
         type('');
         type('$draft-review');
+        await key('Escape');
         await key('Enter');
         expect(sent().selectedSkills).toEqual([]);
     });
@@ -336,6 +405,7 @@ describe('composer suggestions', () => {
             await clear();
             expect(input.value).toBe('');
             type('$draft-review');
+            await key('Escape');
             await key('Enter');
             expect(sent().selectedSkills).toEqual([]);
         }
@@ -345,7 +415,7 @@ describe('composer suggestions', () => {
         const listPanel = document.getElementById('commandListContainer');
         const helpPanel = document.getElementById('helpTemplate').content;
         for (const panel of [listPanel, helpPanel]) {
-            expect(panel.querySelector('p').textContent).toContain('Type $ in the prompt and press Tab');
+            expect(panel.querySelector('p').textContent).toContain('Type $ in the prompt and press Tab or Enter');
         }
     });
 });
