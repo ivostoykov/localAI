@@ -1,5 +1,11 @@
 # Local AI - Changelog
 
+## [1.35.12] - 2026-12-23
+
+### Fixes
+
+- The version watermark no longer shows through prompts and replies in the chat (#226).
+
 ## [1.35.11] - 2026-12-23
 
 ### Changes

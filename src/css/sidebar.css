@@ -286,6 +286,7 @@ local-ai *,
 
 .lai-chat-history {
     width: 90%;
+    background-color: #fff;
     border: 1px solid gray;
     border-radius: 7px;
     min-height: fit-content;
