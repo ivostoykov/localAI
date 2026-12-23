@@ -1,5 +1,11 @@
 # Local AI - Changelog
 
+## [1.35.6] - 2026-12-23
+
+### Fixes
+
+- The `/help` popup takes at most half the sidebar height and its command list scrolls, with the mouse or the keyboard. Its top and close button are no longer cut off (#215).
+
 ## [1.35.5] - 2026-12-23
 
 ### Changes
