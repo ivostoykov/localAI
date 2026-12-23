@@ -4,6 +4,7 @@ document.getElementById('pageTitle').textContent = `${manifest?.name ?? ''} - ${
 async function getOptions() {
     const stored = await chrome.storage.sync.get('laiOptions');
     return {
+        closeOnClickOut: false,
         ...getDecisionModelDefaults(),
         ...(stored.laiOptions || {})
     };
@@ -34,9 +35,14 @@ document.addEventListener('DOMContentLoaded', async (e) => {
 chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'sync' || !changes[storageOptionKey]) { return; }
     const { oldValue, newValue } = changes[storageOptionKey];
-    if (newValue?.debug === undefined || newValue.debug === oldValue?.debug) { return; }
-    const debug = document.getElementById('debug');
-    if (debug) { debug.checked = !!newValue.debug; }
+    if (newValue?.debug !== oldValue?.debug) {
+        const debug = document.getElementById('debug');
+        if (debug) { debug.checked = !!newValue?.debug; }
+    }
+    if (newValue?.closeOnClickOut !== oldValue?.closeOnClickOut) {
+        const pin = document.getElementById('closeOnClickOut');
+        if (pin) { pin.checked = !newValue?.closeOnClickOut; }
+    }
 });
 
 document.addEventListener('keydown', (e) => {
@@ -181,7 +187,8 @@ async function loadSettings(e) {
             console.debug(`[${getLineNumber()}]: ${key}: ${element?.id} is ${element?.type}; formData: ${formData?.[key]} is ${typeof formData?.[key]}`);
             if (!element) {  return;  }
             if (element.type === 'checkbox') {
-                element.checked = formData[key];
+                const checked = !!formData[key];
+                element.checked = element.hasAttribute('data-inverted') ? !checked : checked;
             } else {
                 element.value = formData[key];
             }
@@ -223,9 +230,11 @@ async function saveSettings(e) {
             }
 
             switch (element.type) {
-                case 'checkbox':
-                    optionsData[element.id || i] = element?.checked || false;
+                case 'checkbox': {
+                    const checked = element?.checked || false;
+                    optionsData[element.id || i] = element.hasAttribute('data-inverted') ? !checked : checked;
                     break;
+                }
                 case 'number':
                 case 'range':
                     optionsData[element.id || i] = element.value ? Number(element.value) : null;

@@ -1,5 +1,21 @@
 # Local AI - Changelog
 
+## [1.35.4] - 2026-12-23
+
+### New
+
+- `/unpin` lets outside clicks and Esc close the sidebar. `/pin` now always pins it instead of toggling (#208).
+
+### Changes
+
+- Pinning is now one saved setting for every tab. The Options checkbox `Close Sidebar when clicking outside` is now `Pin sidebar (outside clicks and Esc do not close it)`, with the opposite meaning. Your saved choice is kept, and `/pin` and `/unpin` change the same setting (#208).
+- The sidebar is pinned by default. This applies only where no choice has been saved (#208).
+- The close button no longer unpins the sidebar (#208).
+
+### Removed
+
+- The pin button on the ribbon and the temporary pinned state behind it (#208).
+
 ## [1.35.3] - 2026-12-23
 
 ### Removed

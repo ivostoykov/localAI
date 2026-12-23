@@ -166,10 +166,6 @@ async function initRibbon() {
     const sysIntructInput = shadowRoot?.querySelector('#laiSysIntructInput');
     sysIntructInput.value = laiOptions.systemInstructions || '';
 
-    shadowRoot?.getElementById('laiPinned').querySelectorAll('img').forEach(el => {
-        el.addEventListener('click', async e => await laiPushpinClicked(e));
-    });
-
 }
 
 function scheduleModelCapabilityRefresh(attempt = 0) {
@@ -1057,12 +1053,6 @@ async function renderSessionNameLabel() {
         deleteButton.title = accessibleName;
         deleteButton.setAttribute('aria-label', accessibleName);
     }
-}
-
-function isPinned() {
-    const pinned = getShadowRoot()?.getElementById('laiPinned');
-    const pinImg = pinned?.querySelector('img[data-type="black_pushpin"]');
-    return !pinImg?.classList.contains('invisible');
 }
 
 async function restoreHistorySessionClicked(e = null, sessionIdx = null, { silent = false } = {}) {

@@ -57,6 +57,7 @@ describe('decision-model options', () => {
     it('uses and persists the contracted defaults', async () => {
         const { document, api } = loadOptions();
         expect(await api.getOptions()).toMatchObject({
+            closeOnClickOut: false,
             decisionModelEnabled: false,
             decisionModelUrl: '',
             decisionModel: 'clef:27b-cloud'
@@ -86,7 +87,7 @@ describe('decision-model options', () => {
 
         expect(error).not.toHaveBeenCalled();
         expect(document.querySelector('#closeOnCopy, #closeOnSendTo')).toBeNull();
-        expect(document.getElementById('closeOnClickOut').checked).toBe(true);
+        expect(document.getElementById('closeOnClickOut').checked).toBe(false);
         expect(document.getElementById('loadHistoryOnStart').checked).toBe(true);
     });
 
@@ -186,5 +187,50 @@ describe('decision-model options', () => {
 
         expect(sendMessage).toHaveBeenCalledWith({ action: 'getDecisionModels', forceRefresh: true, endpoint: unsaved, decisionModelUrl: decisionUrl });
         expect(document.getElementById('decisionModelStatus').textContent).toBe('Ollama is unreachable.');
+    });
+});
+
+describe('pin sidebar option', () => {
+    beforeEach(async () => {
+        await fakeBrowser.storage.sync.clear();
+    });
+
+    it.each([
+        [true, false],
+        [false, true]
+    ])('loads stored closeOnClickOut=%s as checkbox ticked=%s', async (stored, ticked) => {
+        await fakeBrowser.storage.sync.set({ laiOptions: { closeOnClickOut: stored } });
+        const { document, api } = loadOptions();
+
+        await api.loadSettings();
+
+        const pin = document.getElementById('closeOnClickOut');
+        expect(pin.hasAttribute('data-inverted')).toBe(true);
+        expect(pin.checked).toBe(ticked);
+    });
+
+    it('shows an unset pin checkbox ticked and saves closeOnClickOut false', async () => {
+        const { document, api } = loadOptions();
+
+        await api.loadSettings();
+        const pin = document.getElementById('closeOnClickOut');
+        expect(pin.checked).toBe(true);
+
+        await api.saveSettings({ preventDefault() {}, target: document.getElementById('laiOptionsForm') });
+
+        expect((await fakeBrowser.storage.sync.get('laiOptions')).laiOptions.closeOnClickOut).toBe(false);
+    });
+
+    it.each([
+        [true, false],
+        [false, true]
+    ])('saves checkbox ticked=%s as closeOnClickOut=%s', async (ticked, stored) => {
+        const { document, api } = loadOptions();
+        const pin = document.getElementById('closeOnClickOut');
+        pin.checked = ticked;
+
+        await api.saveSettings({ preventDefault() {}, target: document.getElementById('laiOptionsForm') });
+
+        expect((await fakeBrowser.storage.sync.get('laiOptions')).laiOptions.closeOnClickOut).toBe(stored);
     });
 });

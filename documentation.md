@@ -45,7 +45,7 @@ The red cross near the ear allows temporarily hiding the head—only for the cur
 
 Click the icon to open the main UI.
 
-The panel runs inside an extension frame that keeps chat history and prompt keystrokes separate from the host page. Closing the panel clears its rendered history. Reopening it restores the saved session. Clicking inside the panel can dismiss an open menu while keeping the panel open. Clicking the page dismisses the menu and also closes the panel if click-out closing is enabled and the panel is unpinned.
+The panel runs inside an extension frame that keeps chat history and prompt keystrokes separate from the host page. Closing the panel clears its rendered history. Reopening it restores the saved session. Clicking inside the panel can dismiss an open menu while keeping the panel open. Clicking the page dismisses the menu and also closes the panel if the panel is not pinned.
 
 If a page removes or hides the panel, Local AI tries to recreate it and restores your unsent prompt. Repeated removals delay retries. A `!` on the toolbar icon means automatic retries have stopped. Click the toolbar icon to reopen the panel.
 
@@ -183,16 +183,9 @@ On each web page (where the tab has a valid `http` location), there is a `Local 
 
 ## Other
 
-Click <img src="src/img/pushpin.svg" height="30" alt="New Session"/> to pin panel.
+The sidebar is pinned by default: clicking outside it and pressing Esc leave it open. Send `/pin` or `/unpin` to pin or unpin it; both commands save the setting for every tab. You can also change it with **Pin sidebar (outside clicks and Esc do not close it)** in [Options](#options).
 
-Click <img src="src/img/black_pushpin.svg" height="30" alt="New Session"/> to unpin panel.
-
-If the pannel is not pinned (default) then clicking outside the panel will hide it. This behaviour can be changed from the [Options](#options) page.
-
-<img src="src/img/close.svg" height="30" alt="New Session"/> - Hide the panel.
-
-> [!Note]
-> Clicking the hide button will unpin the panel first, then close it. This means it won’t be pinned the next time you open it.
+<img src="src/img/close.svg" height="30" alt="New Session"/> - Hide the panel. Closing it does not change whether it is pinned.
 
 ## User Input (Prompt Area)
 
@@ -271,7 +264,7 @@ To list all available commands type `/list` and press `Enter`.
 
 On the top of the list there are two buttons: `Close` (<img src="src/img/remove-all.svg" height="26" alt="Close"/>) on the right and `New` (<img src="src/img/new.svg" height="26" alt="New"/>) on the left. Custom commands could be imported (<img src="src/img/import.svg" height="26" alt="Close"/>) and exported (<img src="src/img/export.svg" height="26" alt="Close"/>) from here.
 
-Built-in commands include `/add`, `/list`, `/error`, `/dump` (writes the last reply's raw model response to the browser console for the page where the sidebar is open; a reply keeps its raw response only while Debug was on), `/debug` and `/nodebug` (switch Debug logging, the same setting as the Options checkbox), `/session` (opens the [sessions dialog](#session)), `/new` or `/clear` (starts a new session and keeps the current one saved), `/delete` or `/del` (deletes the current session and starts a new one), `/skills` or `/skill` (opens the [Skills panel](#skills)), and `/options` (aliases `/option` and `/opt`) to open the [Options](#options) page.
+Built-in commands include `/add`, `/list`, `/error`, `/dump` (writes the last reply's raw model response to the browser console for the page where the sidebar is open; a reply keeps its raw response only while Debug was on), `/debug` and `/nodebug` (switch Debug logging, the same setting as the Options checkbox), `/pin` and `/unpin` (pin or unpin the sidebar for every tab, the same setting as the Options checkbox), `/session` (opens the [sessions dialog](#session)), `/new` or `/clear` (starts a new session and keeps the current one saved), `/delete` or `/del` (deletes the current session and starts a new one), `/skills` or `/skill` (opens the [Skills panel](#skills)), and `/options` (aliases `/option` and `/opt`) to open the [Options](#options) page.
 
 Send `/close` on its own to hide the panel, just as the ribbon close button does. Capitalisation and surrounding whitespace are ignored. A reply already in progress continues in the background. Prompts such as `/close foo` and `please /close` are sent as ordinary text.
 
@@ -317,6 +310,10 @@ A custom command is a saved prompt. For example, name it `summarise` and give it
 Skills have their own section in Options; see [Skills in Options](docs/skills.md#skills-in-options).
 
 <img src="media/default_temp.png" width="250" alt="Temperature" title="Temperature"/> Use temperature slider to set default temperature, adjustable anytime from the [Ribbon](#ribbon). The short description is: the lower the value, the stricter the response; conversely, a higher value allows for a more relaxed and creative outcome. If you're interested in learning more about temperature, here is a [helpful article](https://www.hopsworks.ai/dictionary/llm-temperature), or you can simply Google it.
+
+### Pin sidebar
+
+**Pin sidebar (outside clicks and Esc do not close it)** is ticked by default. While pinned, clicking outside the panel or pressing Esc leaves it open. Untick it, or send `/unpin`, to let outside clicks and Esc close the panel; `/pin` pins it again. Esc never closes the panel while the cursor is in the prompt. The commands save the setting for every tab, and an open Options page follows them.
 
 ### Export All / Import All
 

@@ -22,7 +22,7 @@ ${init}; return { getRootElement, getShadowRoot, build: init }; }`)({
       sidebarHostCss: ''
     });
   const buildSidebar = vi.fn(build);
-  const deps = { isElementSelectionActive: false, document, window, history: window.history, Event: window.Event, getShadowRoot, getRootElement, closeQuickPromptListMenu: vi.fn(), closeSessionListOnOutsideClick: vi.fn(), closeAllDropDownRibbonMenus: vi.fn(), getSideBar: vi.fn(), getOptions: vi.fn(async () => ({})), isPinned: vi.fn(), laiSwapSidebarWithButton: vi.fn(), clearAllElementDecorations: vi.fn(), attachElementSelectionListenersToFrames: vi.fn(), clearElementOverDecoration: vi.fn(), highlightElementOverDecoration: vi.fn(), removeLocalStorageObject: vi.fn(), getMyTabId: vi.fn(), getAiUserCommands: vi.fn(), init: buildSidebar, chrome: { runtime: { sendMessage: vi.fn() } }, notifySidebar: vi.fn(), sidebarPinned: false, setSidebarOpen: vi.fn(), manifest: {}, getLineNumber: () => 0, laiFetchStyles: () => [], console, setTimeout };
+  const deps = { isElementSelectionActive: false, document, window, history: window.history, Event: window.Event, getShadowRoot, getRootElement, closeQuickPromptListMenu: vi.fn(), closeSessionListOnOutsideClick: vi.fn(), closeAllDropDownRibbonMenus: vi.fn(), getSideBar: vi.fn(), getOptions: vi.fn(async () => ({})), laiSwapSidebarWithButton: vi.fn(), clearAllElementDecorations: vi.fn(), attachElementSelectionListenersToFrames: vi.fn(), clearElementOverDecoration: vi.fn(), highlightElementOverDecoration: vi.fn(), removeLocalStorageObject: vi.fn(), getMyTabId: vi.fn(), getAiUserCommands: vi.fn(), init: buildSidebar, chrome: { runtime: { sendMessage: vi.fn() } }, notifySidebar: vi.fn(), handleSidebarEscape: vi.fn(), setSidebarOpen: vi.fn(), manifest: {}, getLineNumber: () => 0, laiFetchStyles: () => [], console, setTimeout };
   const start = new Function('deps', `with (deps) { ${contextMenuHandler}\n${startup}\n${storage}\nreturn start; }`)(deps);
   return { window, document, listeners, build: buildSidebar, start, getShadowRoot, deps };
 }
@@ -64,17 +64,15 @@ describe('content start-up', () => {
   });
 
   it.each([
-    { closeOnClickOut: true, pinned: false, closes: true },
-    { closeOnClickOut: true, pinned: true, closes: false },
-    { closeOnClickOut: false, pinned: false, closes: false }
-  ])('dismisses page-click menus with closeOnClickOut=$closeOnClickOut and pinned=$pinned', async ({ closeOnClickOut, pinned, closes }) => {
+    { closeOnClickOut: true, closes: true },
+    { closeOnClickOut: false, closes: false }
+  ])('dismisses page-click menus with closeOnClickOut=$closeOnClickOut', async ({ closeOnClickOut, closes }) => {
     const { document, start, deps } = setup();
     await start();
     const sidebar = document.createElement('div');
     sidebar.classList.add('active');
     deps.getSideBar.mockReturnValue(sidebar);
     deps.getOptions.mockResolvedValue({ closeOnClickOut });
-    deps.sidebarPinned = pinned;
 
     document.body.click();
     await new Promise(resolve => setTimeout(resolve, 0));
@@ -85,6 +83,15 @@ describe('content start-up', () => {
     } else {
       expect(deps.setSidebarOpen).not.toHaveBeenCalled();
     }
+  });
+
+  it('leaves Escape to the sidebar escape handler', async () => {
+    const { document, window, start, deps } = setup();
+    await start();
+
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }));
+
+    expect(deps.handleSidebarEscape).toHaveBeenCalledOnce();
   });
 
   it('leaves the panel closed when it closes during the page-click options lookup', async () => {
