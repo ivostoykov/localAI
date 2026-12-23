@@ -1,5 +1,11 @@
 # Local AI - Changelog
 
+## [1.35.10] - 2026-12-23
+
+### Changes
+
+- Scripts that are enabled but cannot run, because the browser permission or **Allow User Scripts** is missing, now say so in Options, after `/script` and when a prompt names a script. Your choice is kept, and scripts work again once both are back (#207).
+
 ## [1.35.9] - 2026-12-23
 
 ### Changes
