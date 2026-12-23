@@ -1,0 +1,74 @@
+# Privacy Policy for Local AI helper
+
+Effective date: 23 December 2026
+
+This policy covers the Local AI helper browser extension (localAI) for Chrome, Firefox and browsers based on them.
+
+## In short
+
+- The developer receives no data from the extension. It has no accounts, analytics, advertising or tracking.
+- Your conversations stay in your browser until you delete them.
+- Your prompts, and any page content used with them, go to the AI endpoint you configure. Other services receive data only in the cases listed below.
+
+## What is stored, and where
+
+**Only in your browser** (extension storage and IndexedDB):
+
+- conversations, including page content, attachments and tool results used in them, and the addresses and titles of the pages
+- text captured from the current page, kept while its tab is open
+- data derived from your conversations to help the model find earlier parts of them (embeddings and summaries)
+- custom prompts, skills and scripts
+- the script run log: up to 1,000 entries for up to 90 days, with the site, time, script name, decision, outcome and up to 1 KiB of parameters, but not the results
+- cached model lists and small interface preferences
+
+**In the browser's sync storage:** the settings from the Options page, such as endpoint addresses, model names, system instructions, personal information you enter there and page filters. If you are signed in to your browser and sync is on, the browser may copy these settings to your Google, Mozilla or other browser account, under that provider's terms.
+
+The extension does not encrypt the data it stores. Anyone with access to your browser profile may be able to read it.
+
+## What leaves your browser
+
+| When | What is sent | To whom |
+|---|---|---|
+| You send a prompt | The prompt, the conversation, your instructions, and page content, attachments, skills or results used with it | The AI endpoint you configure |
+| Session titles, memory and optional decision requests | The text needed for that request | The AI endpoint, or the separate endpoint you configure for that feature |
+| You choose a cloud model | The same data as for a prompt | Ollama Cloud, through your Ollama |
+| You open the model list in the sidebar or refresh the models in Options | A request for the public list of cloud models, without prompts or page content | ollama.com |
+| The model searches the web and you allow it | The search query | The search provider you choose |
+| The model opens a link and you allow it | A normal page visit | The website |
+| You attach a document that needs converting | The document | The document converter you configure |
+| You dictate a prompt (Chrome) | Your voice, which the browser may process online | The browser's speech service |
+| You run a script | Whatever the script itself sends, if anything | Decided by the script you saved |
+
+The endpoint is normally on your own computer. If you set one elsewhere, its operator receives the data. As with any web request, a service you contact can see your IP address. Its own privacy policy applies.
+
+Web searches and links ask for your permission first, unless you chose **Always allow**. You can turn that off in Options. Searches and links open in a normal browser tab, so the site can use the cookies you already have there.
+
+## Permissions
+
+- **Access to websites, active tab and scripting:** to show the sidebar, read the page when you ask about it or a tool-capable model needs it, and read pages you allowed the model to open.
+- **Tabs (Chrome):** to run allowed searches, open allowed links and read other tabs that share a conversation.
+- **Context menus:** for the right-click actions.
+- **Storage:** for the data described above.
+- **Offscreen document (Chrome) and microphone:** for dictation, only after you grant microphone access.
+- **User scripts (optional):** to run the scripts you saved. Requested only when you enable scripts.
+
+## Use of data
+
+The extension uses data only to provide the features described here. The developer does not collect, sell or share it, and does not use it for advertising, profiling or creditworthiness. The use of information complies with the [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq), including the Limited Use requirements.
+
+## Your control
+
+- Delete one conversation or all of them in the sessions dialog.
+- Delete prompts, skills and scripts, and clear the script run log, in Options.
+- Export your settings, prompts, skills and scripts with **Export All**.
+- Removing the extension removes the data it stored in that browser. Settings already copied to a browser account are managed there.
+
+Data already sent to an endpoint or service has to be deleted there.
+
+## Changes
+
+Changes to this policy are published on this page with a new effective date. Earlier versions remain in the repository history.
+
+## Contact
+
+Questions and concerns: [localAI issues](https://github.com/ivostoykov/localAI/issues). Issues are public, so please do not include personal data.

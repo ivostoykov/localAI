@@ -15,7 +15,7 @@ If you value privacy but still want the power of LLMs, LocalAI is for you. There
 
 ### Key Benefits:
 
-* **Local Control:** Conversations, settings, skills and scripts are stored only in your browser, and you can delete any session or all of them. Prompts and page content go to the AI endpoint you configure. They go elsewhere only if you use cloud models, web search, links, a document converter or dictation.
+* **Local Control:** Conversations, custom prompts, skills and scripts are stored only in your browser, and you can delete any session or all of them. Settings use the browser's sync storage, so your browser account may hold a copy if sync is on. Prompts and page content go to the AI endpoint you configure. They go elsewhere only if you use cloud models, web search, links, a document converter or dictation. See the [privacy policy](privacy.md).
 * **Isolated Sidebar:** Chat history and prompt typing stay inside the extension frame. See [The panel](documentation.md#the-panel) for recovery and browser differences.
 * **Task Assistance:** Need summaries or quick insights? LocalAI helps with tasks using the information in your active tab.
 * **Attach Images:** Right-click an image and choose **Local AI → Attach Image** to attach a screenshot of its visible area. Only the viewport is captured at screen resolution; iframe images and off-screen portions are not included.
