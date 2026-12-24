@@ -25,6 +25,7 @@ const helperNames = [
     'removeAllExtensionInjectedElements',
     'removeElementsBySelectors',
     'removeHiddenContentFromClone',
+    'isScreenReaderOnly',
     'normaliseAriaText',
     'accessibleCandidates',
     'hasAriaCopy',
@@ -36,7 +37,8 @@ const helperNames = [
 
 let filterConfig;
 const helperConstants = [
-    'CLONED_ARIA_VISIBILITY', 'CLONED_ICON_FONT', 'CLONED_ELEMENT_DISPLAY', 'HIDDEN_ELEMENT_TEXT_ATTRIBUTES'
+    'CLONED_ARIA_VISIBILITY', 'CLONED_ICON_FONT', 'CLONED_SCREEN_READER_ONLY',
+    'CLONED_ELEMENT_DISPLAY', 'HIDDEN_ELEMENT_TEXT_ATTRIBUTES'
 ];
 const helpers = new Function(
     'loadFilteringConfig', 'isAriaTextVisible',
@@ -306,6 +308,36 @@ describe('visible aria-hidden text', () => {
         expect(document.body.innerHTML).toBe(before);
         return result;
     }
+
+    it.each([
+        ['system-ui, "Segoe UI Emoji", "Segoe UI Symbol"', false],
+        ['"Material Symbols Outlined", sans-serif', true]
+    ])('classifies only the first family in %s', async (stack, icon) => {
+        const root = await read(`<span aria-hidden="true" style='font-family: ${stack}'>Title</span>`);
+        expect(window.getComputedStyle(document.querySelector('span')).fontFamily).toBe(stack);
+        expect(root.firstElementChild.hasAttribute('aria-hidden')).toBe(icon);
+    });
+
+    it('keeps only the accessible badge count beside a screen-reader label', async () => {
+        const root = await read('<span title="56 gold badges" aria-hidden="true"><span></span><span>56</span></span><span class="v-visible-sr" style="position:absolute;overflow:hidden;width:1px">56 gold badges</span>');
+        expect(root.textContent).toBe('56 gold badges');
+    });
+
+    it.each(['position:fixed;clip-path:inset(50%)', 'position:absolute;clip:rect(0px, 0px, 0px, 0px)', 'position:absolute;overflow:clip;height:0px'])('matches short words in a preceding label with %s', async style => {
+        const root = await read(`<span style="${style}">Go now</span><span aria-hidden="true">Go</span>`);
+        expect(root.textContent).toBe('Go now');
+    });
+
+    it.each([
+        ['position:absolute;overflow:hidden;width:1px', '13 days ago'],
+        ['position:absolute;overflow:hidden;width:2px', '3 days ago'],
+        ['overflow:hidden;width:1px', '3 days ago'],
+        ['position:absolute', '3 days ago']
+    ])('keeps 3 beside %s containing %s', async (style, label) => {
+        const root = await read(`<span aria-hidden="true">3</span><span style="${style}">${label}</span>`);
+        expect(root.firstElementChild.textContent).toBe('3');
+        expect(root.firstElementChild.hasAttribute('aria-hidden')).toBe(false);
+    });
 
     it('keeps a unique title after filters and extension elements are removed', async () => {
         const root = await read('<p><span class="ad">Founding Software Engineer</span><local-ai>Founding Software Engineer</local-ai><span aria-hidden="true">Founding Software Engineer</span></p>');

@@ -460,6 +460,16 @@ async function removeElementsBySelectors() {
 
 const CLONED_ARIA_VISIBILITY = new WeakMap();
 const CLONED_ICON_FONT = new WeakSet();
+const CLONED_SCREEN_READER_ONLY = new WeakSet();
+
+function isScreenReaderOnly(style) {
+  if (style?.position !== 'absolute' && style?.position !== 'fixed') return false;
+  if (style.clip && style.clip !== 'auto') return true;
+  if (style.clipPath && style.clipPath !== 'none') return true;
+  return (style.overflow === 'hidden' || style.overflow === 'clip') &&
+    (parseFloat(style.width) <= 1 || parseFloat(style.height) <= 1);
+}
+
 const CLONED_ELEMENT_DISPLAY = new WeakMap();
 const HIDDEN_ELEMENT_TEXT_ATTRIBUTES = ['alt', 'title', 'aria-label', 'aria-labelledby', 'aria-describedby', 'aria-description'];
 
@@ -487,7 +497,9 @@ function removeHiddenContentFromClone(liveRoot, cloneRoot, getStyle = el => wind
     if (typeof style?.display === 'string' && style.display) {
       CLONED_ELEMENT_DISPLAY.set(copy, style.display);
     }
-    if (/icon|symbol|awesome|glyph/i.test(style?.fontFamily)) CLONED_ICON_FONT.add(copy);
+    const firstFamily = style?.fontFamily?.split(',', 1)[0].replace(/["']/g, '');
+    if (/icon|symbol|awesome|glyph/i.test(firstFamily)) CLONED_ICON_FONT.add(copy);
+    if (isScreenReaderOnly(style)) CLONED_SCREEN_READER_ONLY.add(copy);
     if (live.getAttribute('aria-hidden') === 'true') {
       CLONED_ARIA_VISIBILITY.set(copy, isVisible(live, getStyle));
     }
@@ -584,6 +596,7 @@ function accessibleCandidates(scope) {
   const text = new Map();
   const compact = new Set();
   const phrases = new Set();
+  const labels = new Map();
   for (const element of elements.reverse()) {
     let value = '';
     for (const child of element.childNodes) {
@@ -593,21 +606,28 @@ function accessibleCandidates(scope) {
     const candidate = normaliseAriaText(value);
     if (!candidate) continue;
     compact.add(candidate.replaceAll(' ', ''));
-    phrases.add(' ' + candidate + ' ');
+    const phrase = ' ' + candidate + ' ';
+    phrases.add(phrase);
+    if (CLONED_SCREEN_READER_ONLY.has(element)) labels.set(element, phrase);
   }
-  return { compact, phrases: [...phrases].join('\n') };
+  return { compact, labels, phrases: [...phrases].join('\n') };
 }
 
 function hasAriaCopy(element, value, cache) {
   const target = normaliseAriaText(value);
   const compact = target.replaceAll(' ', '');
   const matchWords = /\p{L}/u.test(target) && (target.match(/[\p{L}\p{N}]/gu) || []).length >= 3;
+  const phrase = ' ' + target + ' ';
   let scope = element.parentElement;
   for (let depth = 0; scope && depth < 3; depth++, scope = scope.parentElement) {
     if (!cache.has(scope)) cache.set(scope, accessibleCandidates(scope));
     const candidates = cache.get(scope);
     if (candidates.compact.has(compact)) return true;
-    if (matchWords && candidates.phrases.includes(' ' + target + ' ')) return true;
+    if (matchWords && candidates.phrases.includes(phrase)) return true;
+    if (!matchWords && depth === 0) {
+      if (candidates.labels.get(element.previousElementSibling)?.includes(phrase) ||
+          candidates.labels.get(element.nextElementSibling)?.includes(phrase)) return true;
+    }
     if (candidates.compact.size || scope.matches('li,tr,article,section,main,body')) break;
   }
   return false;
