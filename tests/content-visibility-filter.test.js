@@ -38,7 +38,7 @@ const helperNames = [
 let filterConfig;
 const helperConstants = [
     'CLONED_ARIA_VISIBILITY', 'CLONED_ICON_FONT', 'CLONED_SCREEN_READER_ONLY',
-    'CLONED_ELEMENT_DISPLAY', 'HIDDEN_ELEMENT_TEXT_ATTRIBUTES'
+    'CLONED_TRANSPARENT', 'CLONED_ELEMENT_DISPLAY', 'HIDDEN_ELEMENT_TEXT_ATTRIBUTES'
 ];
 const helpers = new Function(
     'loadFilteringConfig', 'isAriaTextVisible',
@@ -339,6 +339,19 @@ describe('visible aria-hidden text', () => {
         expect(root.firstElementChild.hasAttribute('aria-hidden')).toBe(false);
     });
 
+    it('reads the visible rating once without transparent fallback text', async () => {
+        document.body.innerHTML = '<main><span aria-hidden="true">4.4</span><i aria-hidden="true"><span style="opacity:0;position:absolute;clip-path:circle(0px)">4.4 out of 5 stars</span></i></main>';
+        const output = await extractor.getEnhancedPageContent();
+        expect(output.match(/4\.4/g)).toHaveLength(1);
+        expect(output).not.toContain('out of 5 stars');
+    });
+
+    it.each(['opacity:0', 'position:absolute;overflow:hidden;height:1px'])('removes nested fallback text under %s when keeping the title', async style => {
+        const root = await read(`<span aria-hidden="true">Title<i style="${style}"><b>Fallback</b></i></span>`);
+        expect(root.textContent).toBe('Title');
+        expect(root.firstElementChild.hasAttribute('aria-hidden')).toBe(false);
+    });
+
     it('keeps a unique title after filters and extension elements are removed', async () => {
         const root = await read('<p><span class="ad">Founding Software Engineer</span><local-ai>Founding Software Engineer</local-ai><span aria-hidden="true">Founding Software Engineer</span></p>');
         expect(root.querySelector('[aria-hidden]')).toBeNull();
@@ -392,6 +405,35 @@ describe('visible aria-hidden text', () => {
 
 describe('aria-hidden geometry', () => {
     const visible = new Function(`${sliceFunction(contentCode, 'isAriaTextVisible')}\nreturn isAriaTextVisible;`)();
+
+    it.each([
+        ['below the fold', 0, 100, 10, 300, 0, true],
+        ['collapsed parent', 0, 0, 10, 300, 0, false],
+        ['off-screen drawer', -500, 100, 10, 300, 0, false],
+        ['before the horizontal origin', 0, 100, -9999, 20, 0, false],
+        ['above the scrolled viewport', 0, 100, 10, -200, 300, true],
+        ['before the vertical origin', 0, 100, 10, -200, 100, false]
+    ])('checks scroll reachability for a title %s', (_, x, height, left, top, scrollTop, expected) => {
+        document.body.innerHTML = '<div><section><span>Title</span></section></div>';
+        const title = document.querySelector('span');
+        const list = title.parentElement;
+        const panel = list.parentElement;
+        title.checkVisibility = () => true;
+        list.scrollTop = scrollTop;
+        list.getBoundingClientRect = () => ({ left: x, right: x + 200, top: 0, bottom: 100 });
+        panel.getBoundingClientRect = () => ({ ...list.getBoundingClientRect(), bottom: height });
+        const range = document.createRange();
+        range.getBoundingClientRect = () => ({ left: x + left, right: x + left + 50, top, bottom: top + 20 });
+        const createRange = vi.spyOn(document, 'createRange').mockReturnValue(range);
+        try {
+            expect(visible(title, node => {
+                const overflow = node === panel ? 'hidden' : node === list ? 'auto' : 'visible';
+                return { overflowX: overflow, overflowY: overflow };
+            })).toBe(expected);
+        } finally {
+            createRange.mockRestore();
+        }
+    });
 
     it('distinguishes auto-skipped content from genuinely empty ranges', () => {
         const element = document.createElement('span');
