@@ -1,16 +1,15 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ceCode = fs.readFileSync(path.join(__dirname, '../src/jslib/content-extractor.js'), 'utf-8');
-const liCode = fs.readFileSync(path.join(__dirname, '../src/jslib/li-extractor.js'), 'utf-8');
 
-function load({ linkedin = false, filter = root => root } = {}) {
+function load({ filter = root => root } = {}) {
   return new Function(
     'window', 'getDocumentContentFiltered', 'hasVisibleText', 'getARIAContext',
-    `${linkedin ? liCode : ''}\n${ceCode}\nreturn { countTextCharacters, getVisiblePageCharacters, getEnhancedPageContent, getMainContentOnly, formatEnhancedPageContent, getPageMetadataFormatted, getPageStructureSummary };`
+    `${ceCode}\nreturn { countTextCharacters, getVisiblePageCharacters, getEnhancedPageContent, getMainContentOnly, formatEnhancedPageContent, getPageMetadataFormatted, getPageStructureSummary };`
   )({ location: { hostname: 'www.linkedin.com', pathname: '/jobs/view/123/' } },
     () => filter(document.body.cloneNode(true)), node => /\S/.test(node.nodeValue), () => '');
 }
@@ -129,15 +128,26 @@ describe('page extraction coverage', () => {
     expect(coverageLines(output)).toEqual([scope, 'Coverage: 4 of 4 visible page characters (100%)']);
   });
 
-  it('reports site-specific LinkedIn job scope without a ratio', async () => {
+  it('reports generic main-region coverage on a LinkedIn job page', async () => {
     document.body.innerHTML = `<main><div data-component-type="LazyColumn">
       <div id="JobDetails_ManageJobBanner_1"></div>
       <div><p>Company</p><p>Developer</p></div>
       <div id="JobDetails_AboutTheJob_1"><h2>About the job</h2><p>Build applications.</p></div>
     </div></main>`;
-    expect(coverageLines(await load({ linkedin: true }).getEnhancedPageContent())).toEqual([
-      'Content scope: site-specific extraction (LinkedIn job advert)'
+    const output = await load().getEnhancedPageContent();
+    expect(coverageLines(output)).toEqual([
+      'Content scope: main content region (<main>)',
+      'Coverage: 48 of 48 visible page characters (100%)'
     ]);
+    expect(output).toContain('Build applications.');
+  });
+
+  it('reads page content without clicking controls', async () => {
+    document.body.innerHTML = '<main><button>Show more</button><p>Article</p></main>';
+    const onClick = vi.fn();
+    document.querySelector('button').addEventListener('click', onClick);
+    await load().getEnhancedPageContent();
+    expect(onClick).not.toHaveBeenCalled();
   });
 
   it('keeps formatter output byte-identical without coverage', () => {

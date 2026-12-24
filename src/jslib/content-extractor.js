@@ -18,43 +18,11 @@
 async function getEnhancedPageContent() {
   const metadata = extractPageMetadata();
 
-  const jobContent = getLinkedInJobContentSafely();
-  if (jobContent) {
-    metadata.coverage = { scope: 'site-specific extraction (LinkedIn job advert)' };
-    return formatEnhancedPageContent([{
-      title: '', images: [], content: [jobContent], lists: [], tables: [], codeBlocks: []
-    }], metadata);
-  }
-
   const cleanedDOM = await getDocumentContentFiltered();
   const mainContent = detectMainContent(cleanedDOM);
   metadata.coverage = buildCoverage(describeContentScope(mainContent), mainContent || cleanedDOM);
   const structure = extractEnhancedTextStructure(mainContent || cleanedDOM);
-  let result = formatEnhancedPageContent(structure, metadata);
-
-  if (typeof replaceLinkedInExperienceSection === 'function' && isLinkedInProfilePage()) {
-    result = replaceLinkedInExperienceSection(result);
-  }
-
-  return result;
-}
-
-/**
- * Returns the focused LinkedIn job advert, or null to use generic extraction
- * (not a jobs page, helper not loaded, core content missing, or helper error).
- */
-function getLinkedInJobContentSafely() {
-  if (typeof extractLinkedInJobContent !== 'function' ||
-      typeof isLinkedInJobsPage !== 'function' ||
-      !isLinkedInJobsPage()) {
-    return null;
-  }
-  try {
-    return extractLinkedInJobContent() || null;
-  } catch (err) {
-    console.warn(`>>> ${manifest?.name ?? ''} - LinkedIn job extraction failed; using generic extraction:`, err);
-    return null;
-  }
+  return formatEnhancedPageContent(structure, metadata);
 }
 
 /**
