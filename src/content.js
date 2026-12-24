@@ -399,6 +399,7 @@ async function init() {
 async function getDocumentContentFiltered() {
   const domClone = await removeElementsBySelectors();
   removeAllExtensionInjectedElements(domClone);
+  resolveAriaHiddenText(domClone);
   return domClone;
 }
 
@@ -457,12 +458,25 @@ async function removeElementsBySelectors() {
   return domClone;
 }
 
+const CLONED_ARIA_VISIBILITY = new WeakMap();
+const CLONED_TRANSPARENT = new WeakSet();
+const CLONED_ICON_FONT = new WeakSet();
+const CLONED_SCREEN_READER_ONLY = new WeakSet();
+
+function isScreenReaderOnly(style) {
+  if (style?.position !== 'absolute' && style?.position !== 'fixed') return false;
+  if (style.clip && style.clip !== 'auto') return true;
+  if (style.clipPath && style.clipPath !== 'none') return true;
+  return (style.overflow === 'hidden' || style.overflow === 'clip') &&
+    (parseFloat(style.width) <= 1 || parseFloat(style.height) <= 1);
+}
+
 const CLONED_ELEMENT_DISPLAY = new WeakMap();
 const HIDDEN_ELEMENT_TEXT_ATTRIBUTES = ['alt', 'title', 'aria-label', 'aria-labelledby', 'aria-describedby', 'aria-description'];
 
 // Must run synchronously straight after cloneNode(): it pairs live and clone nodes by
 // position, and computed styles are only meaningful on the connected live DOM.
-function removeHiddenContentFromClone(liveRoot, cloneRoot, getStyle = el => window.getComputedStyle(el)) {
+function removeHiddenContentFromClone(liveRoot, cloneRoot, getStyle = el => window.getComputedStyle(el), isVisible = isAriaTextVisible) {
   if (!liveRoot || !cloneRoot) {  return;  }
 
   const hiddenNodes = [];
@@ -483,6 +497,13 @@ function removeHiddenContentFromClone(liveRoot, cloneRoot, getStyle = el => wind
     if (style?.display === 'none') {  return 'remove';  }
     if (typeof style?.display === 'string' && style.display) {
       CLONED_ELEMENT_DISPLAY.set(copy, style.display);
+    }
+    const firstFamily = style?.fontFamily?.split(',', 1)[0].replace(/["']/g, '');
+    if (/icon|symbol|awesome|glyph/i.test(firstFamily)) CLONED_ICON_FONT.add(copy);
+    if (style?.opacity === '0') CLONED_TRANSPARENT.add(copy);
+    if (isScreenReaderOnly(style)) CLONED_SCREEN_READER_ONLY.add(copy);
+    if (live.getAttribute('aria-hidden') === 'true') {
+      CLONED_ARIA_VISIBILITY.set(copy, isVisible(live, getStyle));
     }
     if (isVisibilityHidden(live)) {  hiddenAttributeHosts.push(copy);  }
     if (style?.contentVisibility === 'hidden' && style.display !== 'contents' && style.display !== 'inline') {
@@ -530,6 +551,134 @@ function removeHiddenContentFromClone(liveRoot, cloneRoot, getStyle = el => wind
   hiddenNodes.forEach(node => node.remove());
   hiddenContentHosts.forEach(host => host.replaceChildren());
   console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Visibility filtering removed ${hiddenNodes.length} node(s), emptied ${hiddenContentHosts.length} element(s) and stripped text attributes from ${hiddenAttributeHosts.length} visibility:hidden element(s)`);
+}
+
+function isAriaTextVisible(element, getStyle) {
+  if (!element.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  let { left, right, top, bottom } = range.getBoundingClientRect();
+  // Firefox reports an empty range for descendants skipped by content-visibility:auto.
+  if (left === right && top === bottom && !element.checkVisibility({ contentVisibilityAuto: true })) {
+    return true;
+  }
+  if (right - left <= 1 || bottom - top <= 1) return false;
+  const scrolls = overflow => overflow === 'auto' || overflow === 'scroll';
+  const clips = overflow => overflow === 'hidden' || overflow === 'clip';
+  for (let node = element; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
+    const { overflowX, overflowY } = getStyle(node);
+    if (!clips(overflowX) && !clips(overflowY) && !scrolls(overflowX) && !scrolls(overflowY)) continue;
+    // Outer ancestors clip the scrollport, even when the text can move within it.
+    const box = node.getBoundingClientRect();
+    if (clips(overflowX)) {
+      left = Math.max(left, box.left);
+      right = Math.min(right, box.right);
+    } else if (scrolls(overflowX)) {
+      if (right + node.scrollLeft <= box.left) return false;
+      left = box.left;
+      right = box.right;
+    }
+    if (clips(overflowY)) {
+      top = Math.max(top, box.top);
+      bottom = Math.min(bottom, box.bottom);
+    } else if (scrolls(overflowY)) {
+      if (bottom + node.scrollTop <= box.top) return false;
+      top = box.top;
+      bottom = box.bottom;
+    }
+    if (right - left <= 1 || bottom - top <= 1) return false;
+  }
+  return right + window.scrollX > 0 && bottom + window.scrollY > 0;
+}
+
+function normaliseAriaText(text) {
+  return text.toLowerCase().replace(/\p{P}/gu, ' ').replace(/\s+/gu, ' ').trim();
+}
+
+// Build each scope once. Promoted siblings were not accessible copies in the source.
+function accessibleCandidates(scope) {
+  const elements = [scope];
+  const walker = document.createTreeWalker(scope, NodeFilter.SHOW_ELEMENT, {
+    acceptNode(node) {
+      return CLONED_ARIA_VISIBILITY.has(node) || node.matches('script,style,noscript,template')
+        ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+    }
+  });
+  while (walker.nextNode()) elements.push(walker.currentNode);
+
+  const text = new Map();
+  const compact = new Set();
+  const phrases = new Set();
+  const labels = new Map();
+  for (const element of elements.reverse()) {
+    let value = '';
+    for (const child of element.childNodes) {
+      value += child.nodeType === Node.TEXT_NODE ? child.data : text.get(child) || '';
+    }
+    text.set(element, value);
+    const candidate = normaliseAriaText(value);
+    if (!candidate) continue;
+    compact.add(candidate.replaceAll(' ', ''));
+    const phrase = ' ' + candidate + ' ';
+    phrases.add(phrase);
+    if (CLONED_SCREEN_READER_ONLY.has(element)) labels.set(element, phrase);
+  }
+  return { compact, labels, phrases: [...phrases].join('\n') };
+}
+
+function hasAriaCopy(element, value, cache) {
+  const target = normaliseAriaText(value);
+  const compact = target.replaceAll(' ', '');
+  const matchWords = /\p{L}/u.test(target) && (target.match(/[\p{L}\p{N}]/gu) || []).length >= 3;
+  const phrase = ' ' + target + ' ';
+  let scope = element.parentElement;
+  for (let depth = 0; scope && depth < 3; depth++, scope = scope.parentElement) {
+    if (!cache.has(scope)) cache.set(scope, accessibleCandidates(scope));
+    const candidates = cache.get(scope);
+    if (candidates.compact.has(compact)) return true;
+    if (matchWords && candidates.phrases.includes(phrase)) return true;
+    if (!matchWords && depth === 0) {
+      if (candidates.labels.get(element.previousElementSibling)?.includes(phrase) ||
+          candidates.labels.get(element.nextElementSibling)?.includes(phrase)) return true;
+    }
+    if (candidates.compact.size || scope.matches('li,tr,article,section,main,body')) break;
+  }
+  return false;
+}
+
+function resolveAriaHiddenText(root) {
+  const cache = new WeakMap();
+  const selector = '[aria-hidden="true"]';
+  const elements = [...root.querySelectorAll(selector)];
+  if (root.matches(selector)) elements.unshift(root);
+  for (const element of elements) {
+    if (!CLONED_ARIA_VISIBILITY.get(element) || element.parentElement?.closest(selector)) continue;
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    const excluded = [];
+    let value = '';
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      let parent = node.parentElement;
+      while (parent !== element && !CLONED_TRANSPARENT.has(parent) && !CLONED_SCREEN_READER_ONLY.has(parent)) {
+        parent = parent.parentElement;
+      }
+      if (parent !== element || CLONED_ICON_FONT.has(node.parentElement)) {
+        excluded.push(node);
+      } else {
+        nodes.push(node);
+        value += node.data;
+      }
+    }
+    if (!/[\p{L}\p{N}]/u.test(value)) continue;
+    if (hasAriaCopy(element, value, cache)) {
+      for (const node of nodes) node.remove();
+    } else {
+      element.removeAttribute('aria-hidden');
+    }
+    for (const node of excluded) node.remove();
+  }
 }
 
 function getClonedElementDisplay(element) {
