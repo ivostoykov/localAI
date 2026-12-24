@@ -1,5 +1,15 @@
 # Local AI - Changelog
 
+## [1.35.14] - 2026-12-24
+
+### Fixes
+
+- Text that a page shows but hides from screen readers is no longer lost when the page is read, for example job titles in a LinkedIn search. Where the page also has a copy for screen readers, the text appears once (#231).
+
+### Changes
+
+- Links in the page text no longer carry known tracking parameters, so they take less of the model's context. They still open the same page (#231).
+
 ## [1.35.13] - 2026-12-24
 
 ### Changes
