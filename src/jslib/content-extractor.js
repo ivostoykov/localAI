@@ -235,6 +235,68 @@ function getBlockContainer(node, root) {
   return ancestor || root;
 }
 
+const TRACKING_PARAMETER_NAMES = new Set([
+  'gclid', 'gclsrc', 'dclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'yclid',
+  'twclid', 'ttclid', 'igshid', 'mc_cid', 'mc_eid', '_hsenc', '_hsmi', 'mkt_tok',
+  'vero_id', 'trk', 'trkInfo', 'lipi', 'eBP', 'at_medium', 'at_campaign',
+  'at_campaign_type', 'at_objective', 'at_link_origin', 'at_ptr_name', 'at_ptr_type',
+  'at_bbc_team', 'at_format'
+]);
+const SIGNATURE_PARAMETER_PATTERN = /^(x-amz-|x-goog-)?(signature|sig|hmac)$/i;
+const OPAQUE_TRACKING_ID_PATTERN = /^[A-Za-z0-9+/_-]{22}==$/;
+
+function isTrackingParameter(name, value) {
+  if (name.startsWith('utm_') || TRACKING_PARAMETER_NAMES.has(name)) return true;
+  if (name !== 'trackingId' && name !== 'refId') return false;
+  let decoded;
+  try {
+    decoded = decodeURIComponent(value);
+  } catch {
+    return false;
+  }
+  return OPAQUE_TRACKING_ID_PATTERN.test(decoded);
+}
+
+function formatLinkAddress(href) {
+  let url;
+  try {
+    url = new URL(href, document.location.href);
+  } catch {
+    return href;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return url.href;
+  const rawHref = url.href;
+  const queryIndex = rawHref.indexOf('?');
+  const hashIndex = rawHref.indexOf('#');
+  const search = queryIndex !== -1 && (hashIndex === -1 || queryIndex < hashIndex)
+    ? rawHref.slice(queryIndex, hashIndex === -1 ? undefined : hashIndex)
+    : '';
+  const pairs = search.length > 1 ? search.slice(1).split('&') : [];
+  const names = pairs.map(pair => {
+    const equals = pair.indexOf('=');
+    return equals === -1 ? pair : pair.slice(0, equals);
+  });
+  if (names.some(name => SIGNATURE_PARAMETER_PATTERN.test(name))) return rawHref;
+  const kept = pairs.filter((pair, index) => {
+    const equals = pair.indexOf('=');
+    const value = equals === -1 ? '' : pair.slice(equals + 1);
+    return !isTrackingParameter(names[index], value);
+  });
+  const queryChanged = kept.length !== pairs.length;
+  let fragment = '';
+  if (hashIndex !== -1) {
+    const hash = rawHref.slice(hashIndex);
+    const directive = hash.indexOf(':~:text=');
+    if (directive === -1) fragment = hash;
+    else if (directive > 1) fragment = hash.slice(0, directive);
+  }
+  const fragmentChanged = fragment !== (hashIndex === -1 ? '' : rawHref.slice(hashIndex));
+  if (!queryChanged && !fragmentChanged) return rawHref;
+  const query = queryChanged ? (kept.length ? `?${kept.join('&')}` : '') : search;
+  const prefixEnd = queryIndex !== -1 ? queryIndex : (hashIndex === -1 ? rawHref.length : hashIndex);
+  return rawHref.slice(0, prefixEnd) + query + fragment;
+}
+
 function renderInlineLine(segments) {
   const wrap = (text, render) => {
     const trimmed = text.trim();
@@ -261,7 +323,7 @@ function renderInlineLine(segments) {
       while (i + 1 < pieces.length && pieces[i + 1].anchor === anchor) {
         text += pieces[++i].text;
       }
-      text = wrap(text, value => `[${value}](${new URL(anchor.getAttribute('href'), document.location.href).href})`);
+      text = wrap(text, value => `[${value}](${formatLinkAddress(anchor.getAttribute('href'))})`);
     }
     rendered.push(text);
   }
