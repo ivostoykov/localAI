@@ -1,5 +1,11 @@
 # Local AI - Changelog
 
+## [1.35.13] - 2026-12-24
+
+### Changes
+
+- The built-in LinkedIn parser is gone: it no longer matched LinkedIn's pages. LinkedIn is now read like any other site. For structured job or profile data, use a script such as `li-job` or `li-profile` from the [example scripts](https://github.com/ivostoykov/localAI-scripts) (#230).
+
 ## [1.35.12] - 2026-12-23
 
 ### Fixes
