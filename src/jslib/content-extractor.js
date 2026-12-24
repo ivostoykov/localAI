@@ -266,11 +266,11 @@ function formatLinkAddress(href) {
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return url.href;
   const rawHref = url.href;
-  const queryIndex = rawHref.indexOf('?');
   const hashIndex = rawHref.indexOf('#');
-  const search = queryIndex !== -1 && (hashIndex === -1 || queryIndex < hashIndex)
-    ? rawHref.slice(queryIndex, hashIndex === -1 ? undefined : hashIndex)
-    : '';
+  const beforeHash = hashIndex === -1 ? rawHref : rawHref.slice(0, hashIndex);
+  const hash = hashIndex === -1 ? '' : rawHref.slice(hashIndex);
+  const queryIndex = beforeHash.indexOf('?');
+  const search = queryIndex === -1 ? '' : beforeHash.slice(queryIndex);
   const pairs = search.length > 1 ? search.slice(1).split('&') : [];
   const names = pairs.map(pair => {
     const equals = pair.indexOf('=');
@@ -282,19 +282,14 @@ function formatLinkAddress(href) {
     const value = equals === -1 ? '' : pair.slice(equals + 1);
     return !isTrackingParameter(names[index], value);
   });
-  const queryChanged = kept.length !== pairs.length;
-  let fragment = '';
-  if (hashIndex !== -1) {
-    const hash = rawHref.slice(hashIndex);
-    const directive = hash.indexOf(':~:text=');
-    if (directive === -1) fragment = hash;
-    else if (directive > 1) fragment = hash.slice(0, directive);
-  }
-  const fragmentChanged = fragment !== (hashIndex === -1 ? '' : rawHref.slice(hashIndex));
-  if (!queryChanged && !fragmentChanged) return rawHref;
-  const query = queryChanged ? (kept.length ? `?${kept.join('&')}` : '') : search;
-  const prefixEnd = queryIndex !== -1 ? queryIndex : (hashIndex === -1 ? rawHref.length : hashIndex);
-  return rawHref.slice(0, prefixEnd) + query + fragment;
+  const query = kept.length !== pairs.length
+    ? (kept.length ? `?${kept.join('&')}` : '')
+    : search;
+  const directive = hash.indexOf(':~:text=');
+  const fragment = directive === -1 ? hash : (directive > 1 ? hash.slice(0, directive) : '');
+  if (query === search && fragment === hash) return rawHref;
+  const path = queryIndex === -1 ? beforeHash : beforeHash.slice(0, queryIndex) + query;
+  return path + fragment;
 }
 
 function renderInlineLine(segments) {

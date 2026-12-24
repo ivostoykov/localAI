@@ -97,6 +97,20 @@ describe('inline page extraction link addresses', () => {
       .toBe('[link](https://example.test/p)\n\n');
   });
 
+  it('treats a ? inside the fragment as part of the fragment', async () => {
+    expect(await link('https://example.test/p#/route?x=1:~:text=foo'))
+      .toBe('[link](https://example.test/p#/route?x=1)\n\n');
+    expect(await link('https://example.test/p#/route?utm_source=x'))
+      .toBe('[link](https://example.test/p#/route?utm_source=x)\n\n');
+    expect(await link('https://example.test/p?utm_source=a#/r?x=1:~:text=foo'))
+      .toBe('[link](https://example.test/p#/r?x=1)\n\n');
+  });
+
+  it('keeps a bare trailing question mark', async () => {
+    expect(await link('https://example.test/p?'))
+      .toBe('[link](https://example.test/p?)\n\n');
+  });
+
   it('leaves a signed address untouched', async () => {
     for (const name of ['X-Amz-Signature', 'X-Goog-Signature', 'Signature', 'sig', 'HMAC']) {
       const href = `https://example.test/file?${name}=abc&utm_source=x#section:~:text=hello`;
