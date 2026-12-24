@@ -25,16 +25,25 @@ const helperNames = [
     'removeAllExtensionInjectedElements',
     'removeElementsBySelectors',
     'removeHiddenContentFromClone',
+    'normaliseAriaText',
+    'accessibleCandidates',
+    'hasAriaCopy',
+    'resolveAriaHiddenText',
     'getClonedElementDisplay',
     'hasVisibleText',
     'getARIAContext'
 ];
 
 let filterConfig;
+const helperConstants = [
+    'CLONED_ARIA_VISIBILITY', 'CLONED_ICON_FONT', 'CLONED_ELEMENT_DISPLAY', 'HIDDEN_ELEMENT_TEXT_ATTRIBUTES'
+];
 const helpers = new Function(
-    'loadFilteringConfig',
-    `${sliceConst(contentCode, 'CLONED_ELEMENT_DISPLAY')}\n${sliceConst(contentCode, 'HIDDEN_ELEMENT_TEXT_ATTRIBUTES')}\n${helperNames.map(n => sliceFunction(contentCode, n)).join('\n')}\nreturn { ${helperNames.join(', ')} };`
-)(async () => filterConfig);
+    'loadFilteringConfig', 'isAriaTextVisible',
+    `${helperConstants.map(n => sliceConst(contentCode, n)).join('\n')}
+     ${helperNames.map(n => sliceFunction(contentCode, n)).join('\n')}
+     return { ${helperNames.join(', ')} };`
+)(async () => filterConfig, el => !el.matches('.invisible'));
 
 const extractor = new Function(
     'getDocumentContentFiltered', 'hasVisibleText', 'getARIAContext', 'getClonedElementDisplay',
@@ -282,5 +291,96 @@ describe('getDocumentContentFiltered', () => {
         document.body.innerHTML = '<p>Visible</p><p style="display:none">Hidden</p>';
         const filtered = await helpers.getDocumentContentFiltered();
         expect(words(filtered)).toEqual(['Visible']);
+    });
+});
+
+describe('visible aria-hidden text', () => {
+    beforeEach(() => {
+        filterConfig = { enabled: true, selectors: ['.ad'] };
+    });
+
+    async function read(html) {
+        document.body.innerHTML = html;
+        const before = document.body.innerHTML;
+        const result = await helpers.getDocumentContentFiltered();
+        expect(document.body.innerHTML).toBe(before);
+        return result;
+    }
+
+    it('keeps a unique title after filters and extension elements are removed', async () => {
+        const root = await read('<p><span class="ad">Founding Software Engineer</span><local-ai>Founding Software Engineer</local-ai><span aria-hidden="true">Founding Software Engineer</span></p>');
+        expect(root.querySelector('[aria-hidden]')).toBeNull();
+        expect(root.textContent).toBe('Founding Software Engineer');
+    });
+
+    it.each(['p', 'li', 'td'])('removes only duplicate text inside %s', async tag => {
+        const pair = '<span>Posted 6 days ago</span><span aria-hidden="true"><b>6 DAYS ago!</b></span>';
+        const root = await read(tag === 'td' ? `<table><tr><td>${pair}</td></tr></table>` : `<${tag}>${pair}</${tag}>`);
+        expect(root.textContent).toBe('Posted 6 days ago');
+        expect(root.querySelector('[aria-hidden] b')).not.toBeNull();
+    });
+
+    it('matches descendant counts and prices split across spans', async () => {
+        const root = await read('<span>Fork<span aria-hidden="true"><span>4</span></span><span>&nbsp;(<span>4</span>)</span></span><p>£12.50<span aria-hidden="true">£12 <sup>50</sup></span></p>');
+        expect(words(root.firstChild)).toEqual(['Fork', '(4)']);
+        expect(root.querySelector('p').textContent).toBe('£12.50');
+    });
+
+    it.each([['3', '3 days ago'], ['cat', 'category'], ['Go', 'Go now'], ['one', 'someone']])('keeps %s without a qualifying copy', async (text, accessible) => {
+        const root = await read(`<p>${accessible}<span aria-hidden="true">${text}</span></p>`);
+        expect(root.querySelector('[aria-hidden]')).toBeNull();
+        expect(root.querySelector('span').textContent).toBe(text);
+    });
+
+    it('stops at the nearest text, semantic boundary or third ancestor', async () => {
+        const root = await read('Title<p>Other<span aria-hidden="true">Title</span></p><article><span aria-hidden="true">Title</span></article><div><div><div><span aria-hidden="true">Title</span></div></div></div>');
+        expect(root.querySelectorAll('[aria-hidden]')).toHaveLength(0);
+        expect(root.textContent.match(/Title/g)).toHaveLength(4);
+    });
+
+    it('keeps link text once even with an aria-label', async () => {
+        document.body.innerHTML = '<main><a aria-label="Foo" href="/x"><span aria-hidden="true">Foo</span></a></main>';
+        const output = await extractor.getEnhancedPageContent();
+        expect(output.match(/Foo/g)).toHaveLength(1);
+        expect(output).toContain('[Foo](');
+    });
+
+    it('evaluates nested copies and icon fonts inside a visible application root', async () => {
+        const root = await read('<main aria-hidden="true">App<p>Résumé<span aria-hidden="true">résumé</span></p><span aria-hidden="true"><i style="font-family:Material Icons">arrow</i>東京</span></main>');
+        expect(root.textContent).toBe('AppRésumé東京');
+        expect(root.querySelectorAll('[aria-hidden]')).toHaveLength(1);
+    });
+
+    it('leaves punctuation, invisible subtrees and decorative icons alone', async () => {
+        const html = '<kbd aria-hidden="true">/</kbd><b aria-hidden="true">·</b><div class="invisible" aria-hidden="true"><span aria-hidden="true">Tip</span></div><gf-icon aria-hidden="true"><mat-icon aria-hidden="true" style="font-family:Material Symbols">arrow_forward_ios</mat-icon></gf-icon>';
+        const root = await read(html);
+        expect(root.innerHTML).toBe(html);
+    });
+});
+
+describe('aria-hidden geometry', () => {
+    const visible = new Function(`${sliceFunction(contentCode, 'isAriaTextVisible')}\nreturn isAriaTextVisible;`)();
+
+    it('distinguishes auto-skipped content from genuinely empty ranges', () => {
+        const element = document.createElement('span');
+        const range = document.createRange();
+        range.getBoundingClientRect = () => ({ left: 0, right: 0, top: 5000, bottom: 5000 });
+        const createRange = vi.spyOn(document, 'createRange').mockReturnValue(range);
+        try {
+            element.checkVisibility = options => !options.contentVisibilityAuto;
+            expect(visible(element, declaredStyle)).toBe(true);
+            element.checkVisibility = () => true;
+            expect(visible(element, declaredStyle)).toBe(false);
+        } finally {
+            createRange.mockRestore();
+        }
+    });
+
+    it('only measures elements marked aria-hidden', () => {
+        document.body.innerHTML = '<div><span aria-hidden="true">Title</span><p>Body</p></div>';
+        const measure = vi.fn(() => true);
+        helpers.removeHiddenContentFromClone(document.body, document.body.cloneNode(true), declaredStyle, measure);
+        expect(measure).toHaveBeenCalledTimes(1);
+        expect(measure).toHaveBeenCalledWith(document.querySelector('span'), declaredStyle);
     });
 });
