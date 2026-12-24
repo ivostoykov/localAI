@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Local AI helper",
-    "version": "1.35.12",
+    "version": "1.35.13",
   "options_page": "options.html",
   "optional_permissions": ["userScripts"],
   "permissions": [
@@ -48,7 +48,6 @@
         "jslib/sessions.js",
         "jslib/log.js",
         "jslib/content-cleaner.js",
-        "jslib/li-extractor.js",
         "jslib/content-extractor.js",
         "jslib/host-guard.js",
         "jslib/page-snapshot.js",
