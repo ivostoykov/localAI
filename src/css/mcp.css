@@ -54,3 +54,4 @@
 .mcp-server-tools ul { padding-left: 1.25rem; }
 .mcp-server-tools li { margin: .35rem 0; overflow-wrap: anywhere; }
 .mcp-server-tools p { margin: .15rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+#mcpSaveStatus { align-self: center; overflow-wrap: anywhere; }

@@ -385,11 +385,12 @@
               <option value="bearer">Bearer token</option>
             </select></label>
             <label id="mcpTokenRow" hidden>Bearer token<input form="optionsMcpForm" type="password" id="mcpToken" autocomplete="off"> <span id="mcpTokenSaved" hidden>Token saved.</span></label>
-            <p class="help-text">Leave the token blank to keep a saved one. Disconnect deletes the token.</p>
+            <p class="help-text">Leave the token blank to keep a saved one. Disconnecting, or changing the URL or authentication, deletes it.</p>
             <label><input form="optionsMcpForm" type="checkbox" id="mcpOmitOrigin"> Connect without the Origin header</label>
             <p class="help-text">Some servers refuse browser extensions. This hides from that server that the request comes from an extension. Use it only for servers you trust.</p>
             <div class="mcp-form-actions">
               <button form="optionsMcpForm" type="button" id="mcpSave">Save server</button>
+              <span id="mcpSaveStatus" role="status"></span>
               <button form="optionsMcpForm" type="button" id="mcpCancelEdit" hidden>Cancel edit</button>
             </div>
           </div>
@@ -405,11 +406,11 @@
     <li class="mcp-server">
       <div class="mcp-server-head">
         <strong class="mcp-server-name"></strong>
-        <span class="mcp-server-status" role="status"></span>
+        <span class="mcp-server-status"></span>
       </div>
       <p class="mcp-server-url"></p>
       <p class="mcp-server-meta"></p>
-      <p class="mcp-server-error" role="status" hidden></p>
+      <p class="mcp-server-error" hidden></p>
       <div class="mcp-server-actions"></div>
       <details class="mcp-server-tools">
         <summary></summary>

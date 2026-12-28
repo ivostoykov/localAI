@@ -467,7 +467,7 @@ Product Hunt's MCP server is `https://mcp.producthunt.com/mcp` and needs no auth
 
 ### Authentication
 
-Choose **None** or **Bearer token**. A bearer token is allowed only with an `https:` URL. The token is stored in the extension's background IndexedDB and is never shown again after saving; the form shows **Token saved** when one is present. Leaving the token field blank while editing keeps the saved token. **Disconnect** deletes the token. Changing the URL or authentication method deletes the token, session and cached tool list.
+Choose **None** or **Bearer token**. A bearer token is allowed only with an `https:` URL. The token is stored in the extension's background IndexedDB and is never shown again after saving; the form shows **Token saved** when one is present. Leaving the token field blank while editing keeps the saved token. Disconnecting, or changing the URL or authentication method, deletes it along with the session and cached tool list.
 
 ### Connect without the Origin header
 
@@ -483,7 +483,7 @@ The client uses MCP Streamable HTTP. It tries protocol version 2026-07-28 first 
 
 ### Troubleshooting
 
-| Message | What to do |
+| Code | What to do |
 |---|---|
 | `invalid-name` | Enter a name for the server. |
 | `invalid-url` | Use an `https:` URL, or an `http:` URL on `localhost`, `127.0.0.0/8` or `[::1]`. Remove any user name, password or fragment. |

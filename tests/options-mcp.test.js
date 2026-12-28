@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -8,6 +8,10 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf-8');
 const MCP_SOURCE = read('src/options-mcp.js').split("document.addEventListener('DOMContentLoaded'")[0];
 let activeDocument;
+const openWindows = [];
+afterEach(() => {
+    while (openWindows.length) { openWindows.pop().close(); }
+});
 
 function deferred() {
     let resolve;
@@ -22,8 +26,9 @@ const serverView = overrides => ({
 });
 
 async function loadPage(reply = async () => ({ servers: [] })) {
-    const dom = new JSDOM(read('src/options.html'), { runScripts: 'outside-only' });
+    const dom = new JSDOM(read('src/options.html'), { runScripts: 'outside-only', url: 'https://options.example.test/' });
     const { window } = dom;
+    openWindows.push(window);
     const calls = [];
     let respond = reply;
     window.chrome = {
@@ -72,9 +77,9 @@ describe('Options MCP Servers', () => {
         expect(actionLabels(failed)).toEqual(['Connect', 'Refresh tools', 'Disconnect', 'Edit', 'Remove']);
         expect(field('mcpEmpty').hidden).toBe(true);
         expect(connected.querySelector('.mcp-server-status').textContent).toBe('Connected');
-        expect(connected.querySelector('.mcp-server-status').getAttribute('role')).toBe('status');
-        expect(failed.querySelector('.mcp-server-error').textContent).toBe('The server could not be reached.');
-        expect(failed.querySelector('.mcp-server-error').getAttribute('role')).toBe('status');
+        expect(connected.querySelector('.mcp-server-status').getAttribute('role')).toBeNull();
+        expect(failed.querySelector('.mcp-server-error').textContent).toBe('The server could not be reached. (unreachable)');
+        expect(failed.querySelector('.mcp-server-error').getAttribute('role')).toBeNull();
     });
 
     it('runs Connect, Refresh tools and Disconnect and shows the returned server', async () => {
@@ -188,7 +193,7 @@ describe('Options MCP Servers', () => {
         button(rows(env.document)[0], 'Connect').click();
         await vi.waitFor(() => expect(rows(env.document)[0].querySelector('.mcp-server-status').textContent).toBe('Error'));
         expect(field('mcpStatus').getAttribute('role')).toBe('status');
-        expect(field('mcpStatus').textContent).toContain('The server rejected the extension Origin header.');
+        expect(field('mcpStatus').textContent).toContain('The server rejected the extension Origin header. (origin-rejected)');
         expect(field('mcpStatus').textContent).toContain('Connect without the Origin header');
         expect(rows(env.document)[0].querySelector('.mcp-server-error').textContent).toContain('Connect without the Origin header');
         expect(field('mcpOmitOrigin').checked).toBe(false);
@@ -197,7 +202,10 @@ describe('Options MCP Servers', () => {
         field('mcpUrl').value = 'ftp://bad';
         field('mcpToken').value = 'secret';
         field('mcpSave').click();
-        await vi.waitFor(() => expect(field('mcpStatus').textContent).toContain('Enter an HTTPS URL'));
+        await vi.waitFor(() => expect(field('mcpSaveStatus').textContent).toContain('Enter an HTTPS URL'));
+        expect(field('mcpSaveStatus').textContent).toContain('(invalid-url)');
+        expect(field('mcpStatus').textContent).toContain('(origin-rejected)');
+        expect(field('mcpStatus').textContent).not.toContain('Enter an HTTPS URL');
         expect(field('mcpToken').value).toBe('');
     });
 
@@ -350,5 +358,198 @@ describe('Options MCP Servers', () => {
         expect(downloaded.name).toMatch(/^localAI_full_export_/);
         expect(Object.keys(downloaded.json.data).filter(key => /mcp/i.test(key))).toEqual([]);
         expect(JSON.stringify(downloaded.json)).not.toContain('secret-token');
+    });
+
+    it('keeps keyboard focus after Connect and Disconnect, and moves it after Remove', async () => {
+        const env = await loadPage(async message => {
+            if (message.action === 'mcpList') {
+                return { servers: [serverView({ id: 'a', name: 'A' }), serverView({ id: 'b', name: 'B' })] };
+            }
+            if (message.action === 'mcpConnect') {
+                return { server: serverView({ id: message.id, name: message.id.toUpperCase(), status: 'connected', tools: [] }) };
+            }
+            if (message.action === 'mcpDisconnect') {
+                return { server: serverView({ id: message.id, name: message.id.toUpperCase(), status: 'disconnected' }) };
+            }
+            return { removed: true };
+        });
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(2));
+        const rowA = rows(env.document)[0];
+        const rowB = rows(env.document)[1];
+
+        const connect = button(rowA, 'Connect');
+        connect.focus();
+        connect.click();
+        await vi.waitFor(() => expect(rows(env.document)[0].querySelector('.mcp-server-status').textContent).toBe('Connected'));
+        expect(env.document.activeElement).toBe(button(rows(env.document)[0], 'Refresh tools'));
+
+        const disconnect = button(rows(env.document)[0], 'Disconnect');
+        disconnect.focus();
+        disconnect.click();
+        await vi.waitFor(() => expect(rows(env.document)[0].querySelector('.mcp-server-status').textContent).toBe('Disconnected'));
+        expect(env.document.activeElement).toBe(button(rows(env.document)[0], 'Connect'));
+
+        const removeA = button(rows(env.document)[0], 'Remove');
+        removeA.focus();
+        removeA.click();
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(1));
+        expect(env.document.activeElement).toBe(button(rows(env.document)[0], 'Connect'));
+
+        const removeB = button(rows(env.document)[0], 'Remove');
+        removeB.focus();
+        removeB.click();
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(0));
+        expect(env.document.activeElement).toBe(field('mcpName'));
+        expect(rowB).toBeTruthy();
+    });
+
+    it('does not move focus if the user moved it elsewhere while an action was pending', async () => {
+        const pending = deferred();
+        const env = await loadPage(async message => {
+            if (message.action === 'mcpList') { return { servers: [serverView()] }; }
+            return pending.promise;
+        });
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(1));
+        const connect = button(rows(env.document)[0], 'Connect');
+        connect.focus();
+        connect.click();
+        await vi.waitFor(() => expect(rows(env.document)[0].querySelector('.mcp-server-status').textContent).toBe('Connecting…'));
+        field('mcpName').focus();
+        pending.resolve({ server: serverView({ status: 'connected' }) });
+        await vi.waitFor(() => expect(rows(env.document)[0].querySelector('.mcp-server-status').textContent).toBe('Connected'));
+        expect(env.document.activeElement).toBe(field('mcpName'));
+    });
+
+    it('keeps an open tool list on another server across actions and visibility reloads', async () => {
+        const tools = [{ name: 'lookup_company', title: 'Lookup company', description: 'Find a company.' }];
+        const env = await loadPage(async message => {
+            if (message.action === 'mcpConnect') {
+                return { server: serverView({ id: 'a', name: 'A', status: 'connected' }) };
+            }
+            return {
+                servers: [
+                    serverView({ id: 'a', name: 'A', status: 'disconnected' }),
+                    serverView({ id: 'b', name: 'B', status: 'connected', tools })
+                ]
+            };
+        });
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(2));
+        const detailsB = rows(env.document)[1].querySelector('.mcp-server-tools');
+        detailsB.open = true;
+        button(rows(env.document)[0], 'Connect').click();
+        await vi.waitFor(() => expect(rows(env.document)[0].querySelector('.mcp-server-status').textContent).toBe('Connected'));
+        expect(rows(env.document)[1].querySelector('.mcp-server-tools').open).toBe(true);
+
+        Object.defineProperty(env.document, 'visibilityState', { configurable: true, get: () => 'visible' });
+        env.document.dispatchEvent(new env.window.Event('visibilitychange'));
+        await vi.waitFor(() => expect(env.calls.filter(call => call.action === 'mcpList')).toHaveLength(2));
+        expect(rows(env.document)[1].querySelector('.mcp-server-tools').open).toBe(true);
+    });
+
+    it('ignores a stale list reply after Remove, Connect and a new save', async () => {
+        for (const scenario of ['remove', 'connect', 'save']) {
+            const stale = deferred();
+            let phase = 'initial';
+            const saved = serverView({ id: 'new', name: 'Saved', status: 'disconnected' });
+            const env = await loadPage(message => {
+                if (message.action === 'mcpList') {
+                    if (phase === 'initial') {
+                        return Promise.resolve({ servers: scenario === 'save' ? [] : [serverView()] });
+                    }
+                    if (phase === 'stale') { return stale.promise; }
+                    if (scenario === 'remove') { return Promise.resolve({ servers: [] }); }
+                    return Promise.resolve({
+                        servers: scenario === 'save' ? [saved] : [serverView({ status: 'connected' })]
+                    });
+                }
+                if (message.action === 'mcpConnect') {
+                    return Promise.resolve({ server: serverView({ status: 'connected' }) });
+                }
+                if (message.action === 'mcpSave') {
+                    return Promise.resolve({ server: saved });
+                }
+                return Promise.resolve({ removed: true });
+            });
+            await vi.waitFor(() => expect(env.calls.filter(call => call.action === 'mcpList')).toHaveLength(1));
+            await new Promise(resolve => setTimeout(resolve, 0));
+            phase = 'stale';
+            Object.defineProperty(env.document, 'visibilityState', { configurable: true, get: () => 'visible' });
+            env.document.dispatchEvent(new env.window.Event('visibilitychange'));
+            await vi.waitFor(() => expect(env.calls.filter(call => call.action === 'mcpList')).toHaveLength(2));
+            phase = 'fresh';
+
+            if (scenario === 'remove') {
+                await vi.waitFor(() => expect(rows(env.document)).toHaveLength(1));
+                button(rows(env.document)[0], 'Remove').click();
+                await vi.waitFor(() => expect(rows(env.document)).toHaveLength(0));
+            } else if (scenario === 'connect') {
+                await vi.waitFor(() => expect(rows(env.document)).toHaveLength(1));
+                button(rows(env.document)[0], 'Connect').click();
+                await vi.waitFor(() => expect(rows(env.document)[0].querySelector('.mcp-server-status').textContent).toBe('Connected'));
+            } else {
+                field('mcpName').value = 'Saved';
+                field('mcpUrl').value = 'https://saved.example.test/mcp';
+                field('mcpSave').click();
+                await vi.waitFor(() => expect(rows(env.document)).toHaveLength(1));
+            }
+
+            stale.resolve({ servers: scenario === 'save' ? [] : [serverView()] });
+            await vi.waitFor(() => expect(env.calls.filter(call => call.action === 'mcpList')).toHaveLength(3));
+            await new Promise(resolve => setTimeout(resolve, 0));
+            if (scenario === 'remove') {
+                expect(rows(env.document)).toHaveLength(0);
+            } else if (scenario === 'connect') {
+                expect(rows(env.document)[0].querySelector('.mcp-server-status').textContent).toBe('Connected');
+            } else {
+                expect(rows(env.document)).toHaveLength(1);
+                expect(rows(env.document)[0].querySelector('.mcp-server-name').textContent).toBe('Saved');
+            }
+        }
+    });
+
+    it('disables the save form, Cancel edit and Edit buttons while a save is pending', async () => {
+        const pending = deferred();
+        const env = await loadPage(async message => {
+            if (message.action === 'mcpList') { return { servers: [serverView()] }; }
+            return pending.promise;
+        });
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(1));
+        button(rows(env.document)[0], 'Edit').click();
+        field('mcpName').value = 'Changed';
+        field('mcpSave').click();
+        await vi.waitFor(() => expect(field('mcpName').disabled).toBe(true));
+        for (const id of ['mcpName', 'mcpUrl', 'mcpAuth', 'mcpToken', 'mcpOmitOrigin', 'mcpCancelEdit', 'mcpSave']) {
+            expect(field(id).disabled, id).toBe(true);
+        }
+        expect(button(rows(env.document)[0], 'Edit').disabled).toBe(true);
+        expect(button(rows(env.document)[0], 'Connect').disabled).toBe(false);
+        pending.resolve({ server: serverView({ name: 'Changed' }) });
+        await vi.waitFor(() => expect(field('mcpName').disabled).toBe(false));
+        expect(button(rows(env.document)[0], 'Edit').disabled).toBe(false);
+    });
+
+    it('reloads the list every 2 seconds while a listed server is connecting without a pending action', async () => {
+        vi.useFakeTimers();
+        try {
+            let listCalls = 0;
+            const env = await loadPage(async () => {
+                listCalls += 1;
+                if (listCalls <= 2) { return { servers: [serverView({ status: 'connecting' })] }; }
+                return { servers: [serverView({ status: 'error', error: { code: 'cancelled', message: 'The connection was cancelled.' } })] };
+            });
+            await vi.advanceTimersByTimeAsync(0);
+            expect(rows(env.document)).toHaveLength(1);
+            expect(env.calls.filter(call => call.action === 'mcpList')).toHaveLength(1);
+
+            await vi.advanceTimersByTimeAsync(2000);
+            expect(env.calls.filter(call => call.action === 'mcpList')).toHaveLength(2);
+            await vi.advanceTimersByTimeAsync(2000);
+            expect(env.calls.filter(call => call.action === 'mcpList')).toHaveLength(3);
+            expect(rows(env.document)[0].querySelector('.mcp-server-status').textContent).toBe('Error');
+            await vi.advanceTimersByTimeAsync(4000);
+            expect(env.calls.filter(call => call.action === 'mcpList')).toHaveLength(3);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });
