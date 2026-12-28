@@ -1290,9 +1290,9 @@ var mcpSidebarRenderSeq = 0;
 var mcpSidebarPendingMutations = [];
 var mcpSidebarMutationQueue = Promise.resolve();
 
-function reportMcpSidebarError(message, detail) {
+function reportMcpSidebarError(message, detail, reportToUser = false) {
     console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ${message}`, detail);
-    showMessage(message, 'error');
+    if (reportToUser) { showMessage(message, 'error'); }
 }
 
 function closeMcpServersMenu(shadowRoot = getShadowRoot()) {
@@ -1362,17 +1362,19 @@ function renderMcpServersMenu(shadowRoot, menu, button, servers) {
     button.setAttribute('aria-label', `MCP servers for this conversation, ${totalTools} ${totalTools === 1 ? 'tool' : 'tools'} offered`);
 }
 
-async function refreshMcpServersControl() {
+async function refreshMcpServersControl(options = {}) {
+    const reportToUser = options?.reportErrors === true;
+    const seq = ++mcpSidebarRenderSeq;
     const shadowRoot = getShadowRoot();
     if (!shadowRoot) {
-        reportMcpSidebarError('The MCP server list is not available.');
+        reportMcpSidebarError('The MCP server list is not available.', undefined, reportToUser);
         return;
     }
     const control = shadowRoot.querySelector('#mcpServersControl');
     const menu = shadowRoot.querySelector('#mcpServersMenu');
     const button = shadowRoot.querySelector('#mcpServersBtn');
     if (!control || !menu || !button) {
-        reportMcpSidebarError('The MCP server list is not available.', { control, menu, button });
+        reportMcpSidebarError('The MCP server list is not available.', { control, menu, button }, reportToUser);
         return;
     }
     const toolsButton = shadowRoot.querySelector('#toolFunctions');
@@ -1382,12 +1384,11 @@ async function refreshMcpServersControl() {
         mcpSidebarServers = [];
         return;
     }
-    const seq = ++mcpSidebarRenderSeq;
     let sessionId;
     try {
         sessionId = await getActiveSessionId();
     } catch (error) {
-        reportMcpSidebarError('The MCP server list is not available.', error);
+        reportMcpSidebarError('The MCP server list is not available.', error, reportToUser);
         return;
     }
     let reply;
@@ -1395,13 +1396,13 @@ async function refreshMcpServersControl() {
         reply = await chrome.runtime.sendMessage({ action: 'mcpSessionList', sessionId });
     } catch (error) {
         if (seq !== mcpSidebarRenderSeq) { return; }
-        reportMcpSidebarError('Could not load MCP servers for this conversation.', error);
+        reportMcpSidebarError('Could not load MCP servers for this conversation.', error, reportToUser);
         return;
     }
     if (seq !== mcpSidebarRenderSeq) { return; }
     if (reply?.error) {
         const code = reply.error.code ? ` (${reply.error.code})` : '';
-        reportMcpSidebarError(`${reply.error.message || 'Could not load MCP servers for this conversation.'}${code}`, reply.error);
+        reportMcpSidebarError(`${reply.error.message || 'Could not load MCP servers for this conversation.'}${code}`, reply.error, reportToUser);
         control.hidden = true;
         closeMcpServersMenu(shadowRoot);
         return;
@@ -1422,29 +1423,46 @@ async function refreshMcpServersControl() {
 function setMcpSidebarServerActive(id, active) {
     const shadowRoot = getShadowRoot();
     if (!shadowRoot) {
-        reportMcpSidebarError('The MCP server list is not available.');
+        reportMcpSidebarError('The MCP server list is not available.', undefined, true);
         return Promise.resolve();
     }
     const menu = shadowRoot.querySelector('#mcpServersMenu');
     const button = shadowRoot.querySelector('#mcpServersBtn');
     const server = mcpSidebarServers.find(entry => entry.id === id);
     if (!menu || !button || !server) {
-        reportMcpSidebarError('The MCP server is not available for this conversation.', { id });
+        reportMcpSidebarError('The MCP server is not available for this conversation.', { id }, true);
         return Promise.resolve();
     }
-    const sessionId = mcpSidebarSessionId;
     const mutation = { id, active: active === true };
     mcpSidebarPendingMutations.push(mutation);
     server.active = mutation.active;
     renderMcpServersMenu(shadowRoot, menu, button, mcpSidebarServers);
     mcpSidebarMutationQueue = mcpSidebarMutationQueue.then(async () => {
+        let sessionId = mcpSidebarSessionId;
+        if (!sessionId) {
+            try {
+                sessionId = await getOrCreateActiveSessionId();
+            } catch (error) {
+                const pendingIndex = mcpSidebarPendingMutations.indexOf(mutation);
+                if (pendingIndex >= 0) { mcpSidebarPendingMutations.splice(pendingIndex, 1); }
+                reportMcpSidebarError('Could not update the MCP server for this conversation.', error, true);
+                return;
+            }
+            if (!sessionId) {
+                const pendingIndex = mcpSidebarPendingMutations.indexOf(mutation);
+                if (pendingIndex >= 0) { mcpSidebarPendingMutations.splice(pendingIndex, 1); }
+                reportMcpSidebarError('Could not update the MCP server for this conversation.', undefined, true);
+                return;
+            }
+            mcpSidebarSessionId = sessionId;
+        }
         let reply;
         try {
             reply = await chrome.runtime.sendMessage({ action: 'mcpSessionSet', sessionId, id, active: mutation.active });
         } catch (error) {
             const index = mcpSidebarPendingMutations.indexOf(mutation);
             if (index >= 0) { mcpSidebarPendingMutations.splice(index, 1); }
-            reportMcpSidebarError('Could not update the MCP server for this conversation.', error);
+            reportMcpSidebarError('Could not update the MCP server for this conversation.', error, true);
             return;
         }
         const index = mcpSidebarPendingMutations.indexOf(mutation);
@@ -1452,7 +1470,7 @@ function setMcpSidebarServerActive(id, active) {
         if (mcpSidebarSessionId !== sessionId) { return; }
         if (reply?.error) {
             const code = reply.error.code ? ` (${reply.error.code})` : '';
-            reportMcpSidebarError(`${reply.error.message || 'Could not update the MCP server for this conversation.'}${code}`, reply.error);
+            reportMcpSidebarError(`${reply.error.message || 'Could not update the MCP server for this conversation.'}${code}`, reply.error, true);
         }
         if (Array.isArray(reply?.servers)) {
             const updated = reply.servers.map(entry => ({ ...entry }));
@@ -1465,7 +1483,7 @@ function setMcpSidebarServerActive(id, active) {
             void refreshMcpServersControl();
             return;
         } else {
-            reportMcpSidebarError('The MCP server list could not be updated.', reply);
+            reportMcpSidebarError('The MCP server list could not be updated.', reply, true);
             return;
         }
         const currentRoot = getShadowRoot();
@@ -1477,7 +1495,7 @@ function setMcpSidebarServerActive(id, active) {
     }).catch(error => {
         const index = mcpSidebarPendingMutations.indexOf(mutation);
         if (index >= 0) { mcpSidebarPendingMutations.splice(index, 1); }
-        reportMcpSidebarError('Could not update the MCP server for this conversation.', error);
+        reportMcpSidebarError('Could not update the MCP server for this conversation.', error, true);
     });
     return mcpSidebarMutationQueue;
 }
@@ -1490,7 +1508,7 @@ async function mcpServersBtnClicked(e) {
     const menu = shadowRoot?.querySelector('#mcpServersMenu');
     const control = shadowRoot?.querySelector('#mcpServersControl');
     if (!shadowRoot || !button || !menu || !control) {
-        reportMcpSidebarError('The MCP server list is not available.');
+        reportMcpSidebarError('The MCP server list is not available.', undefined, true);
         return;
     }
     if (typeof closeQuickPromptListMenu === 'function') { closeQuickPromptListMenu(); }
@@ -1499,7 +1517,7 @@ async function mcpServersBtnClicked(e) {
         menu.classList.remove('invisible');
         button.classList.add('js-menu-is-open');
         button.setAttribute('aria-expanded', 'true');
-        await refreshMcpServersControl();
+        await refreshMcpServersControl({ reportErrors: true });
     } else {
         closeMcpServersMenu(shadowRoot);
     }

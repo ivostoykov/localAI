@@ -57,11 +57,11 @@ describe('MCP approval window', () => {
         const { document } = env;
         expect(env.sendMessage).toHaveBeenCalledWith({ action: 'scriptConsent', choice: undefined });
         expect(document.body.querySelectorAll('img, b, i, script')).toHaveLength(0);
-        expect(document.getElementById('summary').textContent).toContain(hostile);
+        expect(document.getElementById('summary').textContent).toBe(`The model asks to run ${hostile} on ${hostile}.`);
         expect(document.getElementById('mcpServer').textContent).toBe(hostile);
         expect(document.getElementById('mcpUrl').textContent).toBe('https://example.test/<script>');
         expect(document.getElementById('mcpTool').textContent).toContain(hostile);
-        expect(document.getElementById('mcpChanges').textContent).toBe('Yes. This tool may change data.');
+        expect(document.getElementById('mcpChanges').textContent).toBe('It may change data on the server.');
         expect(document.getElementById('mcpOutside').textContent).toContain('Yes. The request includes outside text');
         expect(document.getElementById('mcpModel').textContent).toBe(`cloud ${hostile}`);
         expect(document.getElementById('mcpArgs').textContent).toBe(args);
@@ -74,8 +74,29 @@ describe('MCP approval window', () => {
     it('shows read-only and no outside text states', async () => {
         vi.useFakeTimers();
         const env = await loadConsent(request({ readOnly: true, outside: false }));
-        expect(env.document.getElementById('mcpChanges').textContent).toBe('No. This tool is marked read-only.');
+        expect(env.document.getElementById('mcpChanges').textContent).toBe('The server marks this tool as read-only.');
         expect(env.document.getElementById('mcpOutside').textContent).toBe('No.');
+        env.dom.window.close();
+    });
+
+    it('shows hidden and reordering characters escaped in server, tool and arguments', async () => {
+        vi.useFakeTimers();
+        const hidden = '\u061C\u200B\u200F\u202A\u202E\u2060\u2066\u2069\uFEFF';
+        const shown = '\\u061c\\u200b\\u200f\\u202a\\u202e\\u2060\\u2066\\u2069\\ufeff';
+        const env = await loadConsent(request({
+            server: `CRM${hidden}`,
+            tool: `tool\u202e`,
+            title: `title\u2066`,
+            args: JSON.stringify({ query: `x\u202ey` }),
+            model: `model\u200b`
+        }));
+        const { document } = env;
+        expect(document.getElementById('mcpServer').textContent).toBe(`CRM${shown}`);
+        expect(document.getElementById('mcpTool').textContent).toBe('tool\\u202e — title\\u2066');
+        expect(document.getElementById('summary').textContent).toBe(`The model asks to run tool\\u202e on CRM${shown}.`);
+        expect(document.getElementById('mcpModel').textContent).toBe('model\\u200b');
+        expect(document.getElementById('mcpArgs').textContent).toBe('{"query":"x\\u202ey"}');
+        expect(document.getElementById('mcpArgs').textContent).not.toContain('\u202e');
         env.dom.window.close();
     });
 

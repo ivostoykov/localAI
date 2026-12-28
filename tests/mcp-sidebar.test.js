@@ -23,6 +23,7 @@ describe('Sidebar MCP servers control', () => {
     let document;
     let sendMessage;
     let getActiveSessionId;
+    let getOrCreateActiveSessionId;
     let showMessage;
     let debug;
     let api;
@@ -32,11 +33,12 @@ describe('Sidebar MCP servers control', () => {
         document = dom.window.document;
         sendMessage = vi.fn(async () => ({ servers: [] }));
         getActiveSessionId = vi.fn(async () => 'session-1');
+        getOrCreateActiveSessionId = vi.fn(async () => await getActiveSessionId() || 'created-session');
         showMessage = vi.fn();
         debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
         api = new Function(
             'console', 'manifest', 'getLineNumber', 'showMessage', 'getShadowRoot',
-            'getActiveSessionId', 'chrome', 'document', 'closeAllDropDownRibbonMenus', 'closeQuickPromptListMenu',
+            'getActiveSessionId', 'getOrCreateActiveSessionId', 'chrome', 'document', 'closeAllDropDownRibbonMenus', 'closeQuickPromptListMenu',
             `${sidebarMcpCode}
 return { refreshMcpServersControl, setMcpSidebarServerActive, mcpServersBtnClicked, closeMcpServersMenu, renderMcpServersMenu };`
         )(
@@ -46,6 +48,7 @@ return { refreshMcpServersControl, setMcpSidebarServerActive, mcpServersBtnClick
             showMessage,
             () => document,
             getActiveSessionId,
+            getOrCreateActiveSessionId,
             { runtime: { sendMessage } },
             document,
             vi.fn(async () => undefined),
@@ -159,10 +162,12 @@ return { refreshMcpServersControl, setMcpSidebarServerActive, mcpServersBtnClick
         expect(sendMessage.mock.calls.length).toBeGreaterThan(1);
     });
 
-    it('logs and shows a message on early returns and background errors', async () => {
+    it('logs on background errors without a message, and shows messages for an opened menu', async () => {
         document.getElementById('mcpServersControl').remove();
         await api.refreshMcpServersControl();
         expect(debug).toHaveBeenCalled();
+        expect(showMessage).not.toHaveBeenCalled();
+        await api.refreshMcpServersControl({ reportErrors: true });
         expect(showMessage).toHaveBeenCalledWith('The MCP server list is not available.', 'error');
 
         showMessage.mockClear();
@@ -173,18 +178,68 @@ return { refreshMcpServersControl, setMcpSidebarServerActive, mcpServersBtnClick
         debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
         api = new Function(
             'console', 'manifest', 'getLineNumber', 'showMessage', 'getShadowRoot',
-            'getActiveSessionId', 'chrome', 'document', 'closeAllDropDownRibbonMenus', 'closeQuickPromptListMenu',
+            'getActiveSessionId', 'getOrCreateActiveSessionId', 'chrome', 'document', 'closeAllDropDownRibbonMenus', 'closeQuickPromptListMenu',
             `${sidebarMcpCode}
 return { refreshMcpServersControl, setMcpSidebarServerActive, mcpServersBtnClicked, closeMcpServersMenu, renderMcpServersMenu };`
         )(
             console, { name: 'Local AI helper' }, () => 'test:1', showMessage, () => document, getActiveSessionId,
+            getOrCreateActiveSessionId,
             { runtime: { sendMessage: vi.fn(async () => ({ error: { code: 'storage', message: 'Could not read MCP servers.' } })) } },
             document, vi.fn(async () => undefined), vi.fn()
         );
+        await api.setMcpSidebarServerActive('missing', true);
+        expect(showMessage).toHaveBeenCalledWith('The MCP server is not available for this conversation.', 'error');
+        showMessage.mockClear();
         await api.refreshMcpServersControl();
         expect(debug).toHaveBeenCalled();
-        expect(showMessage).toHaveBeenCalledWith('Could not read MCP servers. (storage)', 'error');
+        expect(showMessage).not.toHaveBeenCalled();
         expect(control().hidden).toBe(true);
+        await api.refreshMcpServersControl({ reportErrors: true });
+        expect(showMessage).toHaveBeenCalledWith('Could not read MCP servers. (storage)', 'error');
+    });
+
+    it('creates a session ID before switching a server in a new conversation', async () => {
+        let activeId = null;
+        getActiveSessionId.mockImplementation(async () => activeId);
+        getOrCreateActiveSessionId.mockImplementation(async () => {
+            activeId = activeId || 'created-session';
+            return activeId;
+        });
+        sendMessage.mockImplementation(async message => {
+            if (message.action === 'mcpSessionList') {
+                return { servers: [{ id: 'a', name: 'A', active: true, tools: 1, bytes: 10 }] };
+            }
+            if (message.action === 'mcpSessionSet') {
+                return { servers: [{ id: 'a', name: 'A', active: message.active, tools: 1, bytes: 10 }] };
+            }
+            return { servers: [] };
+        });
+        await api.refreshMcpServersControl();
+        expect(sendMessage).toHaveBeenCalledWith({ action: 'mcpSessionList', sessionId: null });
+        await api.setMcpSidebarServerActive('a', false);
+        expect(getOrCreateActiveSessionId).toHaveBeenCalled();
+        expect(sendMessage).toHaveBeenCalledWith({ action: 'mcpSessionSet', sessionId: 'created-session', id: 'a', active: false });
+        await api.refreshMcpServersControl();
+        expect(sendMessage).toHaveBeenLastCalledWith({ action: 'mcpSessionList', sessionId: 'created-session' });
+    });
+
+    it('ignores a pending list reply after the tools button is switched off', async () => {
+        sendMessage.mockResolvedValueOnce({
+            servers: [{ id: 'a', name: 'A', active: true, tools: 1, bytes: 10 }]
+        });
+        await api.refreshMcpServersControl();
+        expect(control().hidden).toBe(false);
+        const pending = deferred();
+        sendMessage.mockImplementationOnce(() => pending.promise);
+        const request = api.refreshMcpServersControl();
+        await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
+        document.getElementById('toolFunctions').classList.add('disabled');
+        await api.refreshMcpServersControl();
+        expect(control().hidden).toBe(true);
+        pending.resolve({ servers: [{ id: 'a', name: 'A', active: true, tools: 1, bytes: 10 }] });
+        await request;
+        expect(control().hidden).toBe(true);
+        expect(menu().classList.contains('invisible')).toBe(true);
     });
 
     it('refreshes on active session changes, visibility return and window focus', () => {

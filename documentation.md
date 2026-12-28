@@ -510,7 +510,7 @@ Each call has 60 seconds, up to 10 attempts per reply (including refused calls),
 
 ### Authentication
 
-Choose **None** or **Bearer token**. A bearer token is allowed only with an `https:` URL. The token is stored in the extension's background IndexedDB and is never shown again after saving; the form shows **Token saved** when one is present. Leaving the token field blank while editing keeps the saved token. Disconnecting, or changing the URL or authentication, deletes it along with the session and cached tool list.
+Choose **None** or **Bearer token**. A bearer token is allowed only with an `https:` URL. The token is stored in the extension's background IndexedDB and is never shown again after saving; the form shows **Token saved** when one is present. Leaving the token field blank while editing keeps the saved token. **Disconnect** deletes the token and session but keeps the cached tool list. Changing the URL or authentication method deletes all three.
 
 ### Connect without the Origin header
 
@@ -518,7 +518,7 @@ Some servers refuse browser extensions. Ticking **Connect without the Origin hea
 
 ### What is sent and stored
 
-Connecting, refreshing and running tools contact the configured server directly: its URL receives MCP protocol requests, the bearer token in the `Authorization` header when one is set, the exact tool arguments when you approve a call, and the extension's `Origin` header unless you ticked the checkbox. Prompts, conversations, page content and other servers' data are not sent to that server. The tool result then goes to the configured AI endpoint, which may be a cloud model. As with any web request, the server sees your IP address.
+Connecting, refreshing and running tools contact the configured server directly: its URL receives MCP protocol requests, the bearer token in the `Authorization` header when one is set, the exact tool arguments whenever a call runs (including a read-only call allowed without asking), and the extension's `Origin` header unless you ticked the checkbox. The model writes the arguments, so they can contain anything in the request, including prompts, conversations, page content or other servers' data. This is why calls with outside text always ask for approval. The tool result then goes to the configured AI endpoint, which may be a cloud model. As with any web request, the server sees your IP address.
 
 Each server entry, its bearer token, session identifier, cached tool catalogue, ticked tools, permission choice and per-conversation switches are stored in the extension-local IndexedDB database `LocalAIMcp`, opened only by the background. Conversation records, including MCP tool results, are stored with the rest of the conversation. The data is not encrypted, is not synced to a browser account and is not included in **Export All**. Removing the extension deletes the database. A clean install makes no MCP requests, and disconnected servers are contacted only by **Connect**.
 

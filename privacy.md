@@ -40,7 +40,7 @@ The extension does not encrypt the data it stores. Anyone with access to your br
 | You dictate a prompt (Chrome) | Your voice, which the browser may process online | The browser's speech service |
 | You run a script | Whatever the script itself sends, if anything | Decided by the script you saved |
 | You connect to an MCP server, refresh its tools or disconnect | MCP protocol requests for discovery and the tool list; the bearer token if you configured one; the extension's `Origin` header unless you chose to omit it | The MCP server you configure |
-| You approve or run an MCP tool | The tool name and exact arguments; the bearer token if you configured one; the extension's `Origin` header unless you chose to omit it | The MCP server you configure |
+| An MCP tool runs (after your approval, or a read-only tool under **Allow read-only tools without asking**) | The tool name and exact arguments written by the model; they can contain prompts, conversations, page content or other servers' data; the bearer token if you configured one; the extension's `Origin` header unless you chose to omit it | The MCP server you configure |
 | An MCP tool returns a result | The result used to continue the reply | The AI endpoint you configure, which may be a cloud model |
 
 The endpoint is normally on your own computer. If you set one elsewhere, its operator receives the data. As with any web request, a service you contact can see your IP address. Its own privacy policy applies.
