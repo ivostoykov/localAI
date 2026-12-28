@@ -1,5 +1,7 @@
 const mcpMessage = (() => {
     const messages = {
+        'unsupported-tool': 'This tool uses an unsupported schema. Choose another tool.',
+        'invalid-permission': 'This permission is invalid. Choose a listed permission.',
         'invalid-name': 'The server name is missing. Enter a name.',
         'invalid-url': 'The server URL is invalid. Use HTTPS or loopback HTTP without credentials or a fragment. Bearer authentication requires HTTPS.',
         'invalid-token': 'The authentication details are invalid. Use a bearer token containing printable ASCII characters without spaces.',
@@ -33,12 +35,24 @@ const mcpMessage = (() => {
     }
 
     const sessions = new Map(), pending = new Map();
-    let database, records;
-    async function transaction(mode, action) {
+    const running = new Set();
+    let database, records, switches;
+
+    function abortCalls(id, sessionId) {
+        for (const job of running) {
+            if (job.id === id && (!sessionId || job.sessionId === sessionId)) job.controller.abort();
+        }
+    }
+
+    function active(id, sessionId) {
+        return !switches.get(sessionId)?.includes(id);
+    }
+
+    async function transaction(mode, action, table = 'servers') {
         return new Promise((resolve, reject) => {
-            const tx = database.transaction('servers', mode);
+            const tx = database.transaction(table, mode);
             tx.onabort = () => reject(new Error('storage'));
-            const request = action(tx.objectStore('servers'));
+            const request = action(tx.objectStore(table));
             tx.oncomplete = () => resolve(request.result);
         });
     }
@@ -46,12 +60,16 @@ const mcpMessage = (() => {
     async function load() {
         if (records) return;
         database = await new Promise((resolve, reject) => {
-            const open = indexedDB.open('LocalAIMcp', 1);
-            open.onupgradeneeded = () => open.result.createObjectStore('servers', { keyPath: 'id' });
+            const open = indexedDB.open('LocalAIMcp', 2);
+            open.onupgradeneeded = event => {
+                if (!event.oldVersion) open.result.createObjectStore('servers', { keyPath: 'id' });
+                open.result.createObjectStore('conversations');
+            };
             open.onerror = () => reject(new Error('storage'));
             open.onsuccess = () => resolve(open.result);
         });
         const rows = await transaction('readonly', store => store.getAll());
+        switches = new Map(await transaction('readonly', store => store.get('switches'), 'conversations'));
         const recovered = new Map();
         for (const row of rows.sort((a, b) => a.order - b.order)) {
             if (row.status === 'connecting') {
@@ -62,6 +80,7 @@ const mcpMessage = (() => {
                 }
                 await transaction('readwrite', store => store.put(row));
             }
+            row.permission ??= 'ask';
             recovered.set(row.id, row);
         }
         records = recovered;
@@ -75,7 +94,7 @@ const mcpMessage = (() => {
     function view(row) {
         const { id, name, url, auth, omitOrigin, status, protocolVersion, serverInfo, toolsUpdatedAt, error } = row;
         return { id, name, url, auth, omitOrigin, status, protocolVersion, serverInfo, toolsUpdatedAt, error,
-            hasToken: Boolean(row.token), tools: row.tools.map(({ name, title, description }) => ({ name, title, description })) };
+            permission: row.permission, hasToken: Boolean(row.token), tools: mcpTools.views(row) };
     }
 
     function settings(input, old) {
@@ -99,7 +118,7 @@ const mcpMessage = (() => {
             revision: 0, ruleId: Math.max(0, ...Array.from(records.values(), item => item.ruleId)) + 1 };
         return {
             ...row, name: input.name.trim(), auth, token, url: url.href, omitOrigin: omitOrigin === true,
-            ...(reset && { tools: [], serverInfo: null, protocolVersion: null, toolsUpdatedAt: null, revision: row.revision + 1 }),
+            ...(reset && { permission: 'ask', tools: [], serverInfo: null, protocolVersion: null, toolsUpdatedAt: null, revision: row.revision + 1 }),
             ...((reset || old?.omitOrigin !== (omitOrigin === true)) && { status: 'disconnected', error: null })
         };
     }
@@ -127,6 +146,7 @@ const mcpMessage = (() => {
     }
 
     async function stop(row) {
+        abortCalls(row.id);
         pending.get(row.id)?.abort();
         pending.delete(row.id);
         await closeSession(row);
@@ -178,6 +198,11 @@ const mcpMessage = (() => {
                 return { server: view(failed), error };
             }
             const { session, ...catalogue } = discovery;
+            const previous = new Map(current.tools.map(tool => [tool.name, tool]));
+            for (const tool of catalogue.tools) {
+                const old = previous.get(tool.name);
+                tool.enabled = Boolean(old?.enabled && mcpTools.same(old, tool) && !mcpSchema.unsupported(tool.inputSchema));
+            }
             const connected = { ...current, ...catalogue, status: 'connected', error: null, toolsUpdatedAt: Date.now() };
             await put(connected);
             sessions.set(row.id, session);
@@ -185,17 +210,62 @@ const mcpMessage = (() => {
         });
     }
 
+    async function conversation(request) {
+        const { sessionId, id, active: on } = request;
+        const preview = request.action === 'mcpSessionList' && sessionId === null;
+        if (!preview && (typeof sessionId !== 'string' || !sessionId)) throw new Error('not-found');
+        if (request.action === 'mcpSessionSet') {
+            if (!records.has(id)) throw new Error('not-found');
+            if (typeof on !== 'boolean') throw new Error('invalid-permission');
+            const next = new Map(switches);
+            const off = new Set(next.get(sessionId));
+            if (on) off.delete(id);
+            else { off.add(id); abortCalls(id, sessionId); }
+            next.delete(sessionId);
+            next.set(sessionId, [...off]);
+            if (next.size > 500) next.delete(next.keys().next().value);
+            await transaction('readwrite', store => store.put([...next], 'switches'), 'conversations');
+            switches = next;
+        }
+        const servers = [];
+        for (const row of records.values()) {
+            if (row.status !== 'connected') continue;
+            const enabled = mcpTools.views(row).filter(tool => tool.enabled);
+            if (enabled.length) servers.push({ id: row.id, name: row.name, active: preview || active(row.id, sessionId),
+                tools: enabled.length, bytes: enabled.reduce((sum, tool) => sum + tool.bytes, 0) });
+        }
+        return { servers };
+    }
+
     async function dispatch(request) {
         await load();
         const { action, server } = request;
+        if (action === 'mcpSessionList' || action === 'mcpSessionSet') return conversation(request);
         if (action === 'mcpList') return { servers: Array.from(records.values(), view) };
         const id = action === 'mcpSave' ? server?.id : request.id;
         const row = records.get(id);
         if (!row && (action !== 'mcpSave' || id !== undefined)) return { error: failure('not-found') };
         try {
+            if (action === 'mcpSetPermission' || action === 'mcpSetTool') {
+                const saved = { ...row };
+                if (action === 'mcpSetPermission') {
+                    if (!['ask', 'readonly'].includes(request.permission)) throw new Error('invalid-permission');
+                    saved.permission = request.permission;
+                } else {
+                    if (typeof request.enabled !== 'boolean') throw new Error('invalid-permission');
+                    const found = row.tools.find(tool => tool.name === request.name);
+                    if (!found) throw new Error('not-found');
+                    if (request.enabled && mcpSchema.unsupported(found.inputSchema)) throw new Error('unsupported-tool');
+                    saved.tools = row.tools.map(tool => tool === found ? { ...tool, enabled: request.enabled } : tool);
+                }
+                abortCalls(id);
+                await put(saved);
+                return { server: view(saved) };
+            }
             if (action === 'mcpSave') {
                 const saved = settings(server, row);
                 if (row && (saved.revision !== row.revision || saved.omitOrigin !== row.omitOrigin)) await stop(row);
+                if (row && saved.name !== row.name) abortCalls(id);
                 await put(saved);
                 return { server: view(saved) };
             }
@@ -206,12 +276,13 @@ const mcpMessage = (() => {
                     records.delete(id);
                     return { removed: true };
                 }
-                const saved = { ...row, status: 'disconnected', error: null, token: '' };
+                const saved = { ...row, permission: 'ask', status: 'disconnected', error: null, token: '' };
                 await put(saved);
                 return { server: view(saved) };
             }
             if (pending.has(id)) throw new Error('busy');
             if (action === 'mcpRefresh' && row.status === 'disconnected') throw new Error('cancelled');
+            abortCalls(id);
             const connecting = { ...row, status: 'connecting', error: null };
             try {
                 if (row.auth === 'bearer' && !row.token) throw new Error('token-required');
@@ -238,12 +309,38 @@ const mcpMessage = (() => {
         }
     }
 
-    return async (request, sender) => {
+    async function handle(request, sender) {
         try {
-            if (sender?.id !== chrome.runtime.id || !isOptionsPageSender(sender)
-                || sender.url.split(/[?#]/)[0] !== chrome.runtime.getURL('options.html')) return { error: failure('forbidden') };
+            const sidebar = ['mcpSessionList', 'mcpSessionSet'].includes(request.action);
+            const allowed = sidebar ? await sidebarFrameRegistry.isConfirmedSender(sender)
+                : isOptionsPageSender(sender) && sender.url.split(/[?#]/)[0] === chrome.runtime.getURL('options.html');
+            if (sender?.id !== chrome.runtime.id || !allowed) return { error: failure('forbidden') };
             const response = await serial(() => dispatch(request));
             return response.work ? await response.work : response;
-        } catch { return { error: failure('storage') }; }
+        } catch (error) { return { error: failure(error.message) }; }
+    }
+
+    handle.available = sessionId => serial(async () => {
+        await load();
+        return Array.from(records.values()).filter(row => row.status === 'connected' && active(row.id, sessionId));
+    });
+
+    handle.begin = job => serial(async () => {
+        await load();
+        running.add(job);
+    });
+    handle.end = job => running.delete(job);
+    handle.current = job => active(job.id, job.sessionId) ? records.get(job.id) : null;
+    handle.execute = async (job, call) => {
+        const row = handle.current(job);
+        if (!row || !call.check()) throw new Error('stale');
+        if (row.omitOrigin) await rule(row, true);
+        if (!call.check()) throw new Error('stale');
+        return mcpClient.call(row, sessions.get(row.id), fetch, job.signal,
+            { name: 'localAI', version: chrome.runtime.getManifest().version }, session => {
+                if (session) sessions.set(row.id, session);
+                else sessions.delete(row.id);
+            }, call);
     };
+    return handle;
 })();

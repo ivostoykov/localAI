@@ -95,11 +95,28 @@ const mcpClient = (() => {
         finally { clearTimeout(timer); }
     }
 
-    async function discover(server, session, transport, signal, clientInfo, setSession) {
+    function headerValue(value) {
+        const text = String(value);
+        if (!/[^\x20-\x7e]/.test(text) && text.trim() === text && !(text.startsWith('=?base64?') && text.endsWith('?='))) return text;
+        let binary = '';
+        for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
+        return '=?base64?' + btoa(binary) + '?=';
+    }
+
+    function mirrorHeaders(headers, schema, args) {
+        for (const [key, property] of Object.entries(schema.properties || {})) {
+            if (!Object.hasOwn(args, key)) continue;
+            const value = args[key];
+            if (property['x-mcp-header']) headers['Mcp-Param-' + property['x-mcp-header']] = headerValue(value);
+            if (object(value)) mirrorHeaders(headers, property, value);
+        }
+    }
+
+    async function exchange(server, session, transport, signal, clientInfo, setSession, call) {
         const deadline = AbortSignal.timeout(60000);
         let sequence = 0;
         async function request(method, params = {}) {
-            const timeout = AbortSignal.timeout(20000);
+            const timeout = call ? deadline : AbortSignal.timeout(20000);
             const combined = AbortSignal.any([signal, deadline, timeout]);
             const notification = method === 'notifications/initialized';
             const id = notification ? undefined : ++sequence;
@@ -107,6 +124,10 @@ const mcpClient = (() => {
             headers['Content-Type'] = 'application/json';
             if (session?.version === modern) {
                 headers['Mcp-Method'] = method;
+                if (method === 'tools/call') {
+                    headers['Mcp-Name'] = headerValue(params.name);
+                    mirrorHeaders(headers, call.tool.inputSchema, params.arguments);
+                }
                 params._meta = {
                     'io.modelcontextprotocol/protocolVersion': modern,
                     'io.modelcontextprotocol/clientInfo': clientInfo,
@@ -116,6 +137,10 @@ const mcpClient = (() => {
             let response, raw;
             try {
                 combined.throwIfAborted();
+                if (call) {
+                    if (!call.check()) fail('stale');
+                    if (method === 'tools/call') call.sent = true;
+                }
                 response = await transport(server.url, {
                     ...requestOptions, method: 'POST', headers, signal: combined,
                     body: JSON.stringify({ jsonrpc: '2.0', method, id, params })
@@ -223,6 +248,20 @@ const mcpClient = (() => {
             return { session, tools, protocolVersion: session.version, serverInfo: complete ? { name: serverInfo.name, version: serverInfo.version } : null };
         }
 
+        if (call) {
+            if (!session) {
+                if (server.protocolVersion === modern) session = { version: modern };
+                else await initialise();
+            }
+            const execute = () => request('tools/call', { name: call.tool.name, arguments: call.args });
+            try { return await execute(); }
+            catch (reason) {
+                if (reason.message !== 'expired' || !call.readOnly) throw reason;
+                await initialise();
+                return execute();
+            }
+        }
+
         try {
             if (session && session.version !== modern) {
                 return await catalogue({ serverInfo: server.serverInfo, capabilities: session.hasTools ? { tools: {} } : {} });
@@ -240,5 +279,5 @@ const mcpClient = (() => {
             return catalogue(await initialise());
         }
     }
-    return { discover, close, ProtocolError };
+    return { discover: exchange, call: exchange, close, ProtocolError };
 })();

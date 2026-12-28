@@ -812,3 +812,64 @@ describe('script tool loop (#181)', () => {
         expect(env.deps.userScriptLibrary.prepare.mock.calls[0][1]).toMatchObject({ named: new Set(['Scan']), outside: false });
     });
 });
+
+describe('MCP request boundaries', () => {
+    function environment(bodies, canUseTools = true) {
+        const env = createEnv({ bodies, canUseTools });
+        const round = {
+            definitions: [external('mcp_crm_find')], has: name => name === 'mcp_crm_find',
+            markOutside: vi.fn(), invoke: vi.fn(async () => ({ content: 'private-result' }))
+        };
+        env.deps.mcpTools = { offer: vi.fn(async () => round) };
+        env.deps.sidebarFrameRegistry.isConfirmedSender = async () => true;
+        env.deps.userScriptLibrary = undefined;
+        return { ...env, round };
+    }
+    it('handles MCP without scripts, keeping calls out of diagnostics', async () => {
+        const env = environment([toolsReply(call('mcp_crm_find', { q: 'private-input' })), finalReply]);
+        expect((await env.run()).status).toBe('success');
+        expect(env.round.invoke).toHaveBeenCalledOnce();
+        expect(env.round.markOutside).not.toHaveBeenCalled();
+        expect(env.toolMessages()[0].content).toBe('private-result');
+        expect(env.deps.backgroundMemory.storeToolCallEmbedding).not.toHaveBeenCalled();
+        expect(JSON.stringify([env.deps.console.debug.mock.calls, env.deps.dumpInFrontConsole.mock.calls])).not.toMatch(/private-input|private-result/);
+        expect(env.deps.backgroundMemory.storeTurnWithEmbeddings.mock.calls[0].at(-1).assistantOutside).toBe(true);
+    });
+    it.each(['page','attachment','recipe','history','internal'])('marks %s as outside', async source => {
+        const env = environment([toolsReply(call(source === 'internal' ? 'get_current_page' : 'mcp_crm_find')), finalReply]);
+        if (source === 'attachment') env.deps.getSessionForRequest.mockResolvedValue({ id: 's', messages: [], attachments: [{ filename: 'test' }] });
+        if (source === 'page' || source === 'history') env.deps.backgroundMemory.buildOptimisedContext.mockResolvedValue([{ role: source === 'page' ? 'user' : 'assistant', content: 'foreign' }]);
+        if (source === 'recipe') {
+            env.deps.skillRecipeRunner = { takeAttached: async () => ({}) };
+            env.deps.buildSkillRecipeReference = () => ({ label: 'recipe', body: 'foreign' });
+        }
+        await env.run();
+        expect(env.round.markOutside).toHaveBeenCalled();
+    });
+    it('requires script approval when MCP tools are offered', async () => {
+        const env = environment([toolsReply(call('Scan_js')), finalReply]);
+        const prepare = vi.fn(async () => [{ name: 'Scan' }]);
+        env.deps.userScriptLibrary = { prepare, tools: async () => [external('Scan_js')], names: () => [],
+            outside: env.api.outside, namesWhenUnavailable: async () => false, run_script: async () => ({ content: 'ok' }) };
+        await env.run();
+        expect(prepare.mock.calls[0][1].outside).toBe(true);
+    });
+    it.each(['not confirmed','no tools'])('does not send MCP definitions when %s', async mode => {
+        const env = environment([finalReply], mode !== 'no tools');
+        if (mode === 'not confirmed') env.deps.sidebarFrameRegistry.isConfirmedSender = async () => false;
+        await env.run();
+        expect(env.sentBodies[0].tools?.some(t => env.round.has(t.function.name))).toBeFalsy();
+        expect(env.deps.modelCanUseTools).toHaveBeenCalledOnce();
+    });
+    it('warns for a large offer and removes only MCP tools at the limit', async () => {
+        const env = environment([toolsReply(call('mcp_crm_find')), finalReply]);
+        env.round.definitions[0].function.description = 'x'.repeat(17000);
+        env.round.invoke.mockImplementationOnce(async () => {
+            env.round.exhausted = true;
+            return { content: 'failed', error: 'failed' };
+        });
+        expect((await env.run()).status).toBe('success');
+        expect(env.deps.showUIMessage.mock.calls.map(args => args[1])).toEqual(['warning','error']);
+        expect(env.sentBodies[1].tools).toEqual(INTERNAL);
+    });
+});
