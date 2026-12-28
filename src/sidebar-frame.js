@@ -147,6 +147,17 @@ function installSidebarListeners() {
         hideSessionDeleteConfirm();
         void sidebarDraft?.switchSession();
         void renderSessionNameLabel();
+        if (typeof refreshMcpServersControl === 'function') { void refreshMcpServersControl(); }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && typeof refreshMcpServersControl === 'function') {
+            void refreshMcpServersControl();
+        }
+    });
+
+    window.addEventListener('focus', () => {
+        if (typeof refreshMcpServersControl === 'function') { void refreshMcpServersControl(); }
     });
 
     window.addEventListener('pagehide', () => {

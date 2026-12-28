@@ -23,3 +23,16 @@
 }
 #scripts textarea { font: 14px/1.5 monospace; resize: vertical; }
 #scripts [hidden] { display: none; }
+.mcp-consent dl {
+    display: grid;
+    grid-template-columns: minmax(8rem, auto) minmax(0, 1fr);
+    gap: .4rem 1rem;
+}
+.mcp-consent dt { font-weight: bold; }
+.mcp-consent dd { margin: 0; overflow-wrap: anywhere; }
+.mcp-consent #mcpArgs {
+    max-height: 18rem;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
