@@ -1433,12 +1433,13 @@ function setMcpSidebarServerActive(id, active) {
         reportMcpSidebarError('The MCP server is not available for this conversation.', { id }, true);
         return Promise.resolve();
     }
+    const clickedSessionId = mcpSidebarSessionId;
     const mutation = { id, active: active === true };
     mcpSidebarPendingMutations.push(mutation);
     server.active = mutation.active;
     renderMcpServersMenu(shadowRoot, menu, button, mcpSidebarServers);
     mcpSidebarMutationQueue = mcpSidebarMutationQueue.then(async () => {
-        let sessionId = mcpSidebarSessionId;
+        let sessionId = clickedSessionId;
         if (!sessionId) {
             try {
                 sessionId = await getOrCreateActiveSessionId();
