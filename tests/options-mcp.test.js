@@ -19,10 +19,14 @@ function deferred() {
     return { promise, resolve };
 }
 
+const toolView = overrides => ({
+    name: 'search_products', title: 'Search products', description: 'Find products by name.',
+    enabled: false, alwaysAsks: false, unsupported: null, bytes: 2048, ...overrides
+});
 const serverView = overrides => ({
     id: 'a', name: 'CRM', url: 'https://crm.example.test/mcp', auth: 'none', hasToken: false,
     omitOrigin: false, status: 'disconnected', protocolVersion: null, serverInfo: null,
-    tools: [], toolsUpdatedAt: null, error: null, ...overrides
+    permission: 'ask', tools: [], toolsUpdatedAt: null, error: null, ...overrides
 });
 
 async function loadPage(reply = async () => ({ servers: [] })) {
@@ -302,7 +306,7 @@ describe('Options MCP Servers', () => {
     });
 
     it('keeps all section controls out of the main form, Save and Export All', async () => {
-        const env = await loadPage(async () => ({ servers: [serverView({ status: 'connected' })] }));
+        const env = await loadPage(async () => ({ servers: [serverView({ status: 'connected', tools: [toolView()] })] }));
         await vi.waitFor(() => expect(rows(env.document)).toHaveLength(1));
         const { document, window } = env;
         const mcpForm = document.getElementById('optionsMcpForm');
@@ -571,5 +575,269 @@ describe('Options MCP Servers', () => {
         } finally {
             vi.useRealTimers();
         }
+    });
+
+    it('shows permissions, tool ticks, always-asks, unsupported reasons, sizes and totals', async () => {
+        const tools = [
+            toolView({ name: 'search_products', description: 'Find products.', enabled: false, bytes: 2048 }),
+            toolView({ name: 'write_note', description: 'Write a note.', enabled: true, alwaysAsks: true, bytes: 4096 }),
+            toolView({ name: 'bad_tool', description: 'Bad schema.', enabled: false, unsupported: 'patternProperties', bytes: 1024 })
+        ];
+        const env = await loadPage(async () => ({
+            servers: [serverView({ status: 'connected', permission: 'readonly', tools })]
+        }));
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(1));
+        const row = rows(env.document)[0];
+        const select = row.querySelector('.mcp-permission-select');
+        expect(select.value).toBe('readonly');
+        expect(Array.from(select.options, option => option.textContent)).toEqual([
+            'Ask every time',
+            'Allow read-only tools without asking'
+        ]);
+        const items = Array.from(row.querySelectorAll('.mcp-tool'));
+        expect(items).toHaveLength(3);
+        expect(items[0].querySelector('.mcp-tool-name').textContent).toBe('search_products');
+        expect(items[0].querySelector('.mcp-tool-description').textContent).toBe('Find products.');
+        expect(items[0].querySelector('.mcp-tool-size').textContent).toBe('2.0 kB');
+        expect(items[0].querySelector('.mcp-tool-always').hidden).toBe(true);
+        expect(items[0].querySelector('.mcp-tool-enabled').disabled).toBe(false);
+        expect(items[0].querySelector('.mcp-tool-enabled').checked).toBe(false);
+        expect(items[1].querySelector('.mcp-tool-always').hidden).toBe(false);
+        expect(items[1].querySelector('.mcp-tool-always').textContent).toBe('Always asks');
+        expect(items[1].querySelector('.mcp-tool-enabled').checked).toBe(true);
+        expect(items[2].querySelector('.mcp-tool-enabled').disabled).toBe(true);
+        expect(items[2].querySelector('.mcp-tool-reason').textContent).toBe('Unsupported: patternProperties');
+        expect(items[2].querySelector('.mcp-tool-reason').hidden).toBe(false);
+        expect(row.querySelector('.mcp-server-summary').textContent).toBe('1 of 3 tools ticked · 4.0 kB · about 1024 tokens');
+        expect(field('mcpTotalSummary').textContent).toBe('Total: 1 tools ticked · 4.0 kB · about 1024 tokens');
+        expect(field('mcpTotalWarning').hidden).toBe(true);
+        expect(row.querySelector('.mcp-server-tools summary').textContent).toBe('3 tools');
+        expect(row.querySelector('.mcp-tool-filter').hidden).toBe(true);
+    });
+
+    it('saves ticks and permissions at once and reports tool and permission errors with codes', async () => {
+        const initialTools = [toolView({ name: 'first' }), toolView({ name: 'bad', unsupported: 'anyOf' })];
+        const env = await loadPage(async () => ({
+            servers: [serverView({ status: 'connected', tools: initialTools })]
+        }));
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(1));
+        let row = rows(env.document)[0];
+        const firstCheckbox = row.querySelectorAll('.mcp-tool-enabled')[0];
+        const badCheckbox = row.querySelectorAll('.mcp-tool-enabled')[1];
+        expect(badCheckbox.disabled).toBe(true);
+        badCheckbox.checked = true;
+        badCheckbox.dispatchEvent(new env.window.Event('change'));
+        expect(env.calls).toHaveLength(1);
+        expect(badCheckbox.checked).toBe(false);
+
+        const updatedTools = [
+            toolView({ name: 'first', enabled: true }),
+            toolView({ name: 'bad', unsupported: 'anyOf' })
+        ];
+        env.setRespond(async message => {
+            if (message.action === 'mcpSetTool') {
+                return { server: serverView({ status: 'connected', tools: updatedTools }) };
+            }
+            if (message.action === 'mcpSetPermission') {
+                return { server: serverView({ status: 'connected', permission: 'readonly', tools: updatedTools }) };
+            }
+            return { servers: [] };
+        });
+        firstCheckbox.checked = true;
+        firstCheckbox.dispatchEvent(new env.window.Event('change'));
+        await vi.waitFor(() => expect(env.calls).toHaveLength(2));
+        expect(env.calls[1]).toEqual({ action: 'mcpSetTool', id: 'a', name: 'first', enabled: true });
+        expect(field('mcpTotalSummary').textContent).toBe('Total: 1 tools ticked · 2.0 kB · about 512 tokens');
+
+        row = rows(env.document)[0];
+        const select = row.querySelector('.mcp-permission-select');
+        select.value = 'readonly';
+        select.dispatchEvent(new env.window.Event('change'));
+        await vi.waitFor(() => expect(env.calls).toHaveLength(3));
+        expect(env.calls[2]).toEqual({ action: 'mcpSetPermission', id: 'a', permission: 'readonly' });
+
+        env.setRespond(async message => {
+            if (message.action === 'mcpSetTool') {
+                return {
+                    error: { code: 'unsupported-tool', message: 'This tool uses an unsupported schema.' },
+                    server: serverView({ status: 'connected', permission: 'readonly', tools: updatedTools })
+                };
+            }
+            return {
+                error: { code: 'invalid-permission', message: 'Choose a valid permission.' },
+                server: serverView({ status: 'connected', permission: 'readonly', tools: updatedTools })
+            };
+        });
+        row = rows(env.document)[0];
+        const second = row.querySelectorAll('.mcp-tool-enabled')[0];
+        second.checked = false;
+        second.dispatchEvent(new env.window.Event('change'));
+        await vi.waitFor(() => expect(field('mcpStatus').textContent).toContain('(unsupported-tool)'));
+        const permission = row.querySelector('.mcp-permission-select');
+        permission.value = 'ask';
+        permission.dispatchEvent(new env.window.Event('change'));
+        await vi.waitFor(() => expect(field('mcpStatus').textContent).toContain('(invalid-permission)'));
+        expect(field('mcpStatus').getAttribute('role')).toBe('status');
+    });
+
+    it('serialises rapid ticks in order and keeps focus, open list and scroll', async () => {
+        const tools = [
+            toolView({ name: 'one', bytes: 1024 }),
+            toolView({ name: 'two', bytes: 1024 }),
+            toolView({ name: 'three', bytes: 1024 })
+        ];
+        const pending = [];
+        const env = await loadPage(async message => {
+            if (message.action === 'mcpList') { return { servers: [serverView({ status: 'connected', tools })] }; }
+            const gate = deferred();
+            pending.push(gate);
+            return gate.promise;
+        });
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(1));
+        const row = rows(env.document)[0];
+        const details = row.querySelector('.mcp-server-tools');
+        details.open = true;
+        const container = row.closest('.container');
+        container.scrollTop = 80;
+        const boxes = Array.from(row.querySelectorAll('.mcp-tool-enabled'));
+        boxes[0].focus();
+        boxes[0].checked = true;
+        boxes[0].dispatchEvent(new env.window.Event('change'));
+        boxes[1].checked = true;
+        boxes[1].dispatchEvent(new env.window.Event('change'));
+        boxes[1].focus();
+        boxes[0].checked = false;
+        boxes[0].dispatchEvent(new env.window.Event('change'));
+        await vi.waitFor(() => expect(env.calls).toHaveLength(2));
+        expect(env.calls[1]).toEqual({ action: 'mcpSetTool', id: 'a', name: 'one', enabled: true });
+        expect(boxes[0].checked).toBe(false);
+        expect(boxes[1].checked).toBe(true);
+        expect(env.document.activeElement).toBe(boxes[1]);
+
+        pending[0].resolve({
+            server: serverView({
+                status: 'connected',
+                tools: [toolView({ name: 'one', enabled: true, bytes: 1024 }), toolView({ name: 'two', bytes: 1024 }), toolView({ name: 'three', bytes: 1024 })]
+            })
+        });
+        await vi.waitFor(() => expect(env.calls).toHaveLength(3));
+        expect(env.calls[2]).toEqual({ action: 'mcpSetTool', id: 'a', name: 'two', enabled: true });
+        expect(rows(env.document)[0].querySelectorAll('.mcp-tool-enabled')[0].checked).toBe(false);
+        expect(rows(env.document)[0].querySelectorAll('.mcp-tool-enabled')[1].checked).toBe(true);
+
+        pending[1].resolve({
+            server: serverView({
+                status: 'connected',
+                tools: [toolView({ name: 'one', enabled: true, bytes: 1024 }), toolView({ name: 'two', enabled: true, bytes: 1024 }), toolView({ name: 'three', bytes: 1024 })]
+            })
+        });
+        await vi.waitFor(() => expect(env.calls).toHaveLength(4));
+        expect(env.calls[3]).toEqual({ action: 'mcpSetTool', id: 'a', name: 'one', enabled: false });
+
+        pending[2].resolve({
+            server: serverView({
+                status: 'connected',
+                tools: [toolView({ name: 'one', enabled: false, bytes: 1024 }), toolView({ name: 'two', enabled: true, bytes: 1024 }), toolView({ name: 'three', bytes: 1024 })]
+            })
+        });
+        await vi.waitFor(() => expect(field('mcpTotalSummary').textContent).toContain('1 tools ticked'));
+        expect(rows(env.document)[0].querySelectorAll('.mcp-tool-enabled')[0].checked).toBe(false);
+        expect(rows(env.document)[0].querySelectorAll('.mcp-tool-enabled')[1].checked).toBe(true);
+        expect(env.document.activeElement).toBe(rows(env.document)[0].querySelectorAll('.mcp-tool-enabled')[1]);
+        expect(rows(env.document)[0].querySelector('.mcp-server-tools').open).toBe(true);
+        expect(container.scrollTop).toBe(80);
+    });
+
+    it('shows a filter only for more than ten tools and filters by name, title and description', async () => {
+        const many = Array.from({ length: 12 }, (_, index) => toolView({
+            name: `tool_${index}`,
+            title: index === 3 ? 'Alpha title' : '',
+            description: index === 7 ? 'Contains alpha in description' : 'Plain description'
+        }));
+        const env = await loadPage(async () => ({ servers: [serverView({ status: 'connected', tools: many })] }));
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(1));
+        const row = rows(env.document)[0];
+        const filterLabel = row.querySelector('.mcp-tool-filter');
+        const filterInput = row.querySelector('.mcp-tool-filter-input');
+        expect(filterLabel.hidden).toBe(false);
+        expect(row.querySelectorAll('.mcp-tool')).toHaveLength(12);
+        filterInput.focus();
+        filterInput.value = 'alpha';
+        filterInput.dispatchEvent(new env.window.Event('input'));
+        const visible = Array.from(row.querySelectorAll('.mcp-tool')).filter(item => !item.hidden);
+        expect(visible).toHaveLength(2);
+        expect(visible.map(item => item.querySelector('.mcp-tool-name').textContent)).toEqual(['tool_3', 'tool_7']);
+        expect(env.document.activeElement).toBe(filterInput);
+        filterInput.value = 'tool_11';
+        filterInput.dispatchEvent(new env.window.Event('input'));
+        expect(Array.from(row.querySelectorAll('.mcp-tool')).filter(item => !item.hidden)).toHaveLength(1);
+        filterInput.value = '';
+        filterInput.dispatchEvent(new env.window.Event('input'));
+        expect(Array.from(row.querySelectorAll('.mcp-tool')).filter(item => !item.hidden)).toHaveLength(12);
+    });
+
+    it('warns above 16 kB per server and in total, counting only connected servers in the total', async () => {
+        const big = [toolView({ name: 'big', enabled: true, bytes: 16 * 1024 + 1 })];
+        const exact = [toolView({ name: 'exact', enabled: true, bytes: 16 * 1024 })];
+        const env = await loadPage(async () => ({
+            servers: [
+                serverView({ id: 'connected', status: 'connected', tools: big }),
+                serverView({ id: 'disconnected', status: 'disconnected', tools: big }),
+                serverView({ id: 'exact', status: 'connected', tools: exact })
+            ]
+        }));
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(3));
+        const [connectedRow, disconnectedRow, exactRow] = rows(env.document);
+        expect(connectedRow.querySelector('.mcp-server-warning').hidden).toBe(false);
+        expect(connectedRow.querySelector('.mcp-server-warning').textContent).toContain('16 kB');
+        expect(disconnectedRow.querySelector('.mcp-server-warning').hidden).toBe(false);
+        expect(exactRow.querySelector('.mcp-server-warning').hidden).toBe(true);
+        expect(field('mcpTotalWarning').hidden).toBe(false);
+        expect(field('mcpTotalSummary').textContent).toContain('32.0 kB');
+
+        env.setRespond(async () => ({
+            servers: [serverView({ id: 'disconnected', status: 'disconnected', tools: big })]
+        }));
+        Object.defineProperty(env.document, 'visibilityState', { configurable: true, get: () => 'visible' });
+        env.document.dispatchEvent(new env.window.Event('visibilitychange'));
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(1));
+        expect(field('mcpTotalSummary').textContent).toBe('Total: 0 tools ticked · 0.0 kB · about 0 tokens');
+        expect(field('mcpTotalWarning').hidden).toBe(true);
+    });
+
+    it('renders hostile tool names, descriptions and unsupported reasons as text', async () => {
+        const hostile = '<img src=x onerror="alert(1)">';
+        const tools = [
+            toolView({ name: hostile, title: hostile, description: hostile, alwaysAsks: true }),
+            toolView({ name: 'bad', description: hostile, unsupported: `<b>${hostile}</b>` })
+        ];
+        const env = await loadPage(async () => ({ servers: [serverView({ status: 'connected', tools })] }));
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(1));
+        const row = rows(env.document)[0];
+        expect(row.querySelectorAll('img, b, script')).toHaveLength(0);
+        const items = Array.from(row.querySelectorAll('.mcp-tool'));
+        expect(items[0].querySelector('.mcp-tool-name').textContent).toBe(hostile);
+        expect(items[0].querySelector('.mcp-tool-description').textContent).toBe(hostile);
+        expect(items[1].querySelector('.mcp-tool-reason').textContent).toBe(`Unsupported: <b>${hostile}</b>`);
+    });
+
+    it('ignores a tick reply after the server was removed', async () => {
+        const pendingTick = deferred();
+        const env = await loadPage(async message => {
+            if (message.action === 'mcpList') { return { servers: [serverView({ status: 'connected', tools: [toolView()] })] }; }
+            if (message.action === 'mcpSetTool') { return pendingTick.promise; }
+            if (message.action === 'mcpRemove') { return { removed: true }; }
+            return { removed: true };
+        });
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(1));
+        const checkbox = rows(env.document)[0].querySelector('.mcp-tool-enabled');
+        checkbox.checked = true;
+        checkbox.dispatchEvent(new env.window.Event('change'));
+        await vi.waitFor(() => expect(env.calls.some(call => call.action === 'mcpSetTool')).toBe(true));
+        button(rows(env.document)[0], 'Remove').click();
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(0));
+        pendingTick.resolve({ server: serverView({ status: 'connected', tools: [toolView({ enabled: true })] }) });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(rows(env.document)).toHaveLength(0);
     });
 });

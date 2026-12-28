@@ -462,3 +462,55 @@
 #modifiersHelp {
     cursor: pointer;
 }
+
+.mcp-servers-control {
+    position: relative;
+    display: flex;
+    align-items: center;
+    margin-right: clamp(8px, 3.78cqi, 16px);
+}
+.mcp-servers-control[hidden] { display: none; }
+.mcp-servers-btn {
+    border: 1px solid #bbb;
+    border-radius: 4px;
+    background: #fff;
+    color: #000;
+    padding: 1px 6px;
+    font-size: .8rem;
+    cursor: pointer;
+}
+.mcp-servers-btn.js-menu-is-open { background: #eee; }
+.mcp-servers-menu {
+    left: 0;
+    top: 100%;
+    min-width: 220px;
+    max-width: min(320px, 80vw);
+    gap: 8px;
+    padding: 10px;
+}
+.mcp-servers-total {
+    margin: 0;
+    color: #555;
+    overflow-wrap: anywhere;
+}
+.mcp-server-switch-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.mcp-server-switch-row input {
+    flex: 0 0 auto;
+    max-width: none;
+}
+.mcp-server-switch-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.mcp-server-switch-count {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    color: #555;
+}

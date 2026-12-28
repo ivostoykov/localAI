@@ -14,13 +14,13 @@ This policy covers the Local AI helper browser extension (localAI) for Chrome, F
 
 **Only in your browser** (extension storage and IndexedDB):
 
-- conversations, including page content, attachments and tool results used in them, and the addresses and titles of the pages
+- conversations, including page content, attachments, tool results (including MCP tool results) used in them, and the addresses and titles of the pages
 - text captured from the current page, kept while its tab is open
 - data derived from your conversations to help the model find earlier parts of them (embeddings and summaries)
 - custom prompts, skills and scripts
 - the script run log: up to 1,000 entries for up to 90 days, with the site, time, script name, decision, outcome and up to 1 KiB of parameters, but not the results
 - cached model lists and small interface preferences
-- MCP server entries, bearer tokens, session identifiers and cached tool catalogues in the extension-local IndexedDB database `LocalAIMcp`, kept unencrypted and not synced
+- MCP server entries, bearer tokens, session identifiers, cached tool catalogues, selected tools, approval permissions and per-conversation server switches in the extension-local IndexedDB database `LocalAIMcp`, kept unencrypted and not synced
 
 **In the browser's sync storage:** the settings from the Options page, such as endpoint addresses, model names, system instructions, personal information you enter there and page filters. If you are signed in to your browser and sync is on, the browser may copy these settings to your Google, Mozilla or other browser account, under that provider's terms.
 
@@ -40,6 +40,8 @@ The extension does not encrypt the data it stores. Anyone with access to your br
 | You dictate a prompt (Chrome) | Your voice, which the browser may process online | The browser's speech service |
 | You run a script | Whatever the script itself sends, if anything | Decided by the script you saved |
 | You connect to an MCP server, refresh its tools or disconnect | MCP protocol requests for discovery and the tool list; the bearer token if you configured one; the extension's `Origin` header unless you chose to omit it | The MCP server you configure |
+| An MCP tool runs (after your approval, or a read-only tool under **Allow read-only tools without asking**) | The tool name and exact arguments written by the model; they can contain prompts, conversations, page content or other servers' data; the bearer token if you configured one; the extension's `Origin` header unless you chose to omit it | The MCP server you configure |
+| An MCP tool returns a result | The result used to continue the reply | The AI endpoint you configure, which may be a cloud model |
 
 The endpoint is normally on your own computer. If you set one elsewhere, its operator receives the data. As with any web request, a service you contact can see your IP address. Its own privacy policy applies.
 
@@ -63,7 +65,7 @@ The extension uses data only to provide the features described here. The develop
 
 - Delete one conversation or all of them in the sessions dialog.
 - Delete prompts, skills and scripts, and clear the script run log, in Options.
-- Disconnect an MCP server to delete its token and session, or remove it to delete its entry and cached tools, in Options. MCP data is not synced and is not included in **Export All**.
+- Disable an MCP tool, reset its server’s permission or disconnect the server in Options. Switch a server off for one conversation in the sidebar. Disconnect deletes the token and session; Remove deletes the entry and cached tools. MCP data is not synced and is not included in **Export All**. An MCP result stays in its conversation until your next message there; answers based on it remain until you delete the conversation.
 - Export your settings, prompts, skills and scripts with **Export All**.
 - Removing the extension removes the data it stored in that browser. Settings already copied to a browser account are managed there.
 

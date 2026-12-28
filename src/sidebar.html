@@ -98,6 +98,16 @@
                 <img src="" id="modelThinking" alt="Thinking" title="Toggle thinking" data-type="think">
                 <img src="" id="toolFunctions" alt="Disable System Tool Functions" title="Disable System Tool Functions"
                     class="ai-wrench-button-img" data-type="tools">
+                <div id="mcpServersControl" class="mcp-servers-control" hidden>
+                    <button type="button" id="mcpServersBtn" class="mcp-servers-btn" data-menu-id="mcpServersMenu"
+                        aria-haspopup="true" aria-expanded="false" aria-controls="mcpServersMenu"
+                        title="MCP servers for this conversation"
+                        aria-label="MCP servers for this conversation">MCP</button>
+                    <div id="mcpServersMenu" class="session-menu mcp-servers-menu invisible" role="group"
+                        aria-label="MCP servers for this conversation">
+                        <p class="mcp-servers-total"></p>
+                    </div>
+                </div>
                 <div id="modifiers" class="temp-range-wrapper">
                     <div class="session-menu invisible">
                         <label title="Context window size (tokens)">num_ctx

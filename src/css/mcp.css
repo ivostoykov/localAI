@@ -1,7 +1,8 @@
-#mcpServers label:not([hidden]) { display: block; margin: .6rem 0; }
+#mcpServers label:not([hidden]):not(.mcp-tool-label) { display: block; margin: .6rem 0; }
 #mcpServers input[type=text],
 #mcpServers input[type=url],
 #mcpServers input[type=password],
+#mcpServers input[type=search],
 #mcpServers select {
     box-sizing: border-box;
     display: block;
@@ -12,6 +13,8 @@
 #mcpServers [hidden] { display: none; }
 #mcpServers .help-text { overflow-wrap: anywhere; max-width: 40rem; }
 #mcpServers button { min-width: 0; width: auto; }
+#mcpTotalSummary { margin: .5rem 0; overflow-wrap: anywhere; }
+.mcp-warning { color: #8a4b00; overflow-wrap: anywhere; }
 #mcpServerList { list-style: none; padding: 0; }
 .mcp-server {
     border-top: 1px solid #ccc;
@@ -35,7 +38,8 @@
 }
 .mcp-server-url,
 .mcp-server-meta,
-.mcp-server-error {
+.mcp-server-error,
+.mcp-server-summary {
     margin: .25rem 0;
     overflow-wrap: anywhere;
     white-space: pre-wrap;
@@ -51,7 +55,33 @@
 }
 .mcp-server-tools { margin: .25rem 0; min-width: 0; }
 .mcp-server-tools summary { cursor: pointer; overflow-wrap: anywhere; }
-.mcp-server-tools ul { padding-left: 1.25rem; }
-.mcp-server-tools li { margin: .35rem 0; overflow-wrap: anywhere; }
-.mcp-server-tools p { margin: .15rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mcp-tool-filter input { margin-top: .35rem; }
+.mcp-tool-list { list-style: none; padding-left: 0; }
+.mcp-tool { margin: .5rem 0; overflow-wrap: anywhere; min-width: 0; }
+.mcp-tool-label {
+    display: flex;
+    align-items: flex-start;
+    gap: .5rem;
+    min-width: 0;
+}
+.mcp-tool-label input { flex: 0 0 auto; margin-top: .2rem; }
+.mcp-tool-content { display: block; min-width: 0; }
+.mcp-tool-name { overflow-wrap: anywhere; }
+.mcp-tool-notes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem .75rem;
+    margin-left: .1rem;
+    font-size: .9em;
+    color: #555;
+}
+.mcp-tool-size { white-space: nowrap; }
+.mcp-tool-reason { color: #a12020; overflow-wrap: anywhere; }
+.mcp-tool-description {
+    margin: .2rem 0 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.mcp-tool-unsupported .mcp-tool-name,
+.mcp-tool-unsupported .mcp-tool-description { color: #666; }
 #mcpSaveStatus { align-self: center; overflow-wrap: anywhere; }

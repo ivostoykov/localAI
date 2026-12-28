@@ -238,3 +238,24 @@ it('explains strict JSON with a script-specific example and only flags keys outs
     expect(parse('{"mode":"data"}')).toEqual({ mode: 'data' });
     expect(() => parse('[]')).toThrow('must be a JSON object');
 });
+
+it('closes the MCP consent window when the reply is stopped or the window expires', async () => {
+    const source = readFileSync('src/jslib/script-consent.js', 'utf8');
+    api.windows = { create: vi.fn(async () => ({ id: 8 })), remove: vi.fn(async () => {}),
+        onRemoved: { addListener: vi.fn(), removeListener: vi.fn() } };
+    api.runtime = { id: 'id', getURL: path => 'chrome-extension://id/' + path };
+    const ask = new Function('chrome', source + '\nreturn askScriptConsent;')(api);
+    vi.useFakeTimers();
+    try {
+        for (const stop of [true,false]) {
+            const controller = new AbortController();
+            const pending = ask({ kind: 'mcp', expires: Date.now() + 300000 }, controller.signal, 'mcp-consent.html');
+            await Promise.resolve();
+            if (stop) controller.abort();
+            else await vi.advanceTimersByTimeAsync(300000);
+            expect(await pending).toBe('cancel');
+        }
+        expect(api.windows.create.mock.calls[0][0].url).toContain('mcp-consent.html?request=');
+        expect(api.windows.remove).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
+});

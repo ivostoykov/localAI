@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<title>Local AI helper — MCP tool request</title>
+<link rel="stylesheet" href="css/scripts.css">
+<script defer src="mcp-consent.js"></script>
+<body class="script-dialog mcp-consent">
+<div class="mcp-consent-layout">
+  <main class="mcp-consent-content">
+    <h1>Allow this MCP tool to run?</h1>
+    <p id="summary"></p>
+    <h2>Exact arguments</h2>
+    <p>The arguments are shown in full, with hidden or reordering characters escaped. Scroll to read them.</p>
+    <pre id="mcpArgs"></pre>
+    <dl>
+      <dt>Server</dt><dd id="mcpServer"></dd>
+      <dt>Address</dt><dd id="mcpUrl"></dd>
+      <dt>Tool</dt><dd id="mcpTool"></dd>
+      <dt>Can change data</dt><dd id="mcpChanges"></dd>
+      <dt>Outside text</dt><dd id="mcpOutside"></dd>
+      <dt>Model receiving the result</dt><dd id="mcpModel"></dd>
+    </dl>
+    <p>This request expires in five minutes. Refusing or closing this window sends nothing.</p>
+  </main>
+  <footer class="mcp-consent-actions">
+    <button value="cancel" autofocus>Refuse</button>
+    <button value="once">Allow once</button>
+  </footer>
+</div>
+</body></html>

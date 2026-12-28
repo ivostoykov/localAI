@@ -8,6 +8,8 @@ function attachOptionsMcp() {
     const empty = field('mcpEmpty');
     const status = field('mcpStatus');
     const saveStatus = field('mcpSaveStatus');
+    const totalSummary = field('mcpTotalSummary');
+    const totalWarning = field('mcpTotalWarning');
     const template = field('mcpServerRow');
     const nameInput = field('mcpName');
     const urlInput = field('mcpUrl');
@@ -20,6 +22,7 @@ function attachOptionsMcp() {
     const cancelEditButton = field('mcpCancelEdit');
     const formTitle = field('mcpFormTitle');
     const formControls = [nameInput, urlInput, authSelect, tokenInput, omitOrigin, cancelEditButton, saveButton];
+    const SIZE_WARNING_BYTES = 16 * 1024;
     let servers = [];
     let editingId = null;
     let saving = false;
@@ -32,6 +35,9 @@ function attachOptionsMcp() {
     const current = new Map();
     const rowElements = new Map();
     const focusState = new Map();
+    const toolElements = new Map();
+    const pendingMutations = new Map();
+    const mutationQueues = new Map();
 
     const labels = {
         connect: 'Connect',
@@ -95,8 +101,15 @@ function attachOptionsMcp() {
         };
     }
 
+    function cloneServer(server) {
+        return {
+            ...server,
+            tools: Array.isArray(server.tools) ? server.tools.map(tool => ({ ...tool })) : []
+        };
+    }
+
     function hasPendingWork() {
-        return saving || pending.size > 0;
+        return saving || pending.size > 0 || pendingMutations.size > 0;
     }
 
     function markStateChanged() {
@@ -202,6 +215,43 @@ function attachOptionsMcp() {
         return true;
     }
 
+    function formatKb(bytes) {
+        return `${((Number(bytes) || 0) / 1024).toFixed(1)} kB`;
+    }
+
+    function formatTokens(bytes) {
+        const tokens = Math.ceil((Number(bytes) || 0) / 4);
+        return `about ${tokens} ${tokens === 1 ? 'token' : 'tokens'}`;
+    }
+
+    function serverStats(server) {
+        const tools = Array.isArray(server.tools) ? server.tools : [];
+        const enabled = tools.filter(tool => tool.enabled === true && !tool.unsupported);
+        const bytes = enabled.reduce((sum, tool) => sum + (Number(tool.bytes) || 0), 0);
+        return { count: enabled.length, total: tools.length, bytes };
+    }
+
+    function updateServerSummary(serverId) {
+        const server = servers.find(item => item.id === serverId);
+        const row = rowElements.get(serverId);
+        if (!server || !row) { return; }
+        const stats = serverStats(server);
+        row.querySelector('.mcp-server-summary').textContent =
+            `${stats.count} of ${stats.total} tools ticked · ${formatKb(stats.bytes)} · ${formatTokens(stats.bytes)}`;
+        const warning = row.querySelector('.mcp-server-warning');
+        warning.hidden = stats.bytes <= SIZE_WARNING_BYTES;
+        warning.textContent = warning.hidden ? '' : 'Warning: this server’s ticked tool definitions exceed 16 kB.';
+    }
+
+    function updateTotalSummary() {
+        const connected = servers.filter(server => server.status === 'connected');
+        const bytes = connected.reduce((sum, server) => sum + serverStats(server).bytes, 0);
+        const count = connected.reduce((sum, server) => sum + serverStats(server).count, 0);
+        totalSummary.textContent = `Total: ${count} tools ticked · ${formatKb(bytes)} · ${formatTokens(bytes)}`;
+        totalWarning.hidden = bytes <= SIZE_WARNING_BYTES;
+        totalWarning.textContent = totalWarning.hidden ? '' : 'Warning: the offered tool definitions exceed 16 kB.';
+    }
+
     function actionButton(label, disabled, handler) {
         const item = document.createElement('button');
         item.type = 'button';
@@ -210,6 +260,210 @@ function attachOptionsMcp() {
         item.disabled = disabled;
         item.addEventListener('click', handler);
         return item;
+    }
+
+    function createToolItem(server, tool, map) {
+        const item = document.createElement('li');
+        item.className = 'mcp-tool';
+        const label = document.createElement('label');
+        label.className = 'mcp-tool-label';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.className = 'mcp-tool-enabled';
+        checkbox.setAttribute('form', 'optionsMcpForm');
+        const content = document.createElement('span');
+        content.className = 'mcp-tool-content';
+        const nameEl = document.createElement('strong');
+        nameEl.className = 'mcp-tool-name';
+        const notes = document.createElement('span');
+        notes.className = 'mcp-tool-notes';
+        const alwaysEl = document.createElement('span');
+        alwaysEl.className = 'mcp-tool-always';
+        alwaysEl.textContent = 'Always asks';
+        const sizeEl = document.createElement('span');
+        sizeEl.className = 'mcp-tool-size';
+        const reasonEl = document.createElement('span');
+        reasonEl.className = 'mcp-tool-reason';
+        const descriptionEl = document.createElement('p');
+        descriptionEl.className = 'mcp-tool-description';
+        notes.append(alwaysEl, sizeEl, reasonEl);
+        content.append(nameEl, notes, descriptionEl);
+        label.append(checkbox, content);
+        item.append(label);
+        const refs = { item, checkbox, nameEl, alwaysEl, sizeEl, reasonEl, descriptionEl };
+        map.set(tool.name, refs);
+        checkbox.addEventListener('change', () => {
+            const currentServer = servers.find(entry => entry.id === server.id);
+            const currentTool = currentServer?.tools?.find(entry => entry.name === tool.name);
+            if (!currentTool || currentTool.unsupported) {
+                checkbox.checked = false;
+                return;
+            }
+            const previous = currentTool.enabled === true;
+            currentTool.enabled = checkbox.checked;
+            updateServerSummary(server.id);
+            updateTotalSummary();
+            enqueueMutation(server.id, {
+                kind: 'tool',
+                name: tool.name,
+                enabled: checkbox.checked,
+                previousEnabled: previous
+            });
+        });
+        return refs;
+    }
+
+    function renderToolItem(refs, tool) {
+        const unsupported = tool.unsupported ?? null;
+        refs.checkbox.checked = tool.enabled === true && !unsupported;
+        refs.checkbox.disabled = !!unsupported;
+        refs.nameEl.textContent = tool.name ?? '';
+        refs.nameEl.title = tool.title ?? '';
+        refs.descriptionEl.textContent = tool.description ?? '';
+        refs.alwaysEl.hidden = tool.alwaysAsks !== true;
+        refs.sizeEl.textContent = formatKb(tool.bytes);
+        refs.reasonEl.hidden = !unsupported;
+        refs.reasonEl.textContent = unsupported ? `Unsupported: ${unsupported}` : '';
+        refs.item.classList.toggle('mcp-tool-unsupported', !!unsupported);
+    }
+
+    function applyToolFilter(row, serverId) {
+        const server = servers.find(entry => entry.id === serverId);
+        const tools = Array.isArray(server?.tools) ? server.tools : [];
+        const filterInput = row.querySelector('.mcp-tool-filter-input');
+        const query = tools.length > 10 ? filterInput.value.trim().toLowerCase() : '';
+        const map = toolElements.get(serverId);
+        for (const tool of tools) {
+            const refs = map?.get(tool.name);
+            if (!refs) { continue; }
+            const text = `${tool.name ?? ''} ${tool.title ?? ''} ${tool.description ?? ''}`.toLowerCase();
+            refs.item.hidden = !!query && !text.includes(query);
+        }
+    }
+
+    function renderTools(row, server) {
+        const tools = Array.isArray(server.tools) ? server.tools : [];
+        const filterLabel = row.querySelector('.mcp-tool-filter');
+        const filterInput = row.querySelector('.mcp-tool-filter-input');
+        filterLabel.hidden = tools.length <= 10;
+        if (tools.length <= 10) { filterInput.value = ''; }
+        filterInput.oninput = () => applyToolFilter(row, server.id);
+        const toolsList = row.querySelector('.mcp-tool-list');
+        let map = toolElements.get(server.id);
+        if (!map) {
+            map = new Map();
+            toolElements.set(server.id, map);
+        }
+        if (tools.length === 0) {
+            map.clear();
+            const item = document.createElement('li');
+            item.textContent = 'No tools discovered.';
+            toolsList.replaceChildren(item);
+            return;
+        }
+        const names = new Set(tools.map(tool => tool.name));
+        for (const [name, refs] of map) {
+            if (!names.has(name)) {
+                refs.item.remove();
+                map.delete(name);
+            }
+        }
+        const items = tools.map(tool => {
+            let refs = map.get(tool.name);
+            if (!refs) { refs = createToolItem(server, tool, map); }
+            renderToolItem(refs, tool);
+            return refs.item;
+        });
+        const sameOrder = toolsList.children.length === items.length &&
+            items.every((item, index) => toolsList.children[index] === item);
+        if (!sameOrder) { toolsList.replaceChildren(...items); }
+        applyToolFilter(row, server.id);
+    }
+
+    function applyPendingMutations(server, list) {
+        for (const mutation of list) {
+            if (mutation.kind === 'tool') {
+                const tool = server.tools.find(entry => entry.name === mutation.name);
+                if (tool) { tool.enabled = mutation.enabled; }
+            } else if (mutation.kind === 'permission') {
+                server.permission = mutation.permission;
+            }
+        }
+        return server;
+    }
+
+    function hasLaterMutationFor(list, mutation) {
+        return list.some(entry => entry !== mutation && entry.kind === mutation.kind &&
+            (entry.kind === 'permission' || entry.name === mutation.name));
+    }
+
+    function revertMutation(server, mutation) {
+        if (mutation.kind === 'tool') {
+            const tool = server.tools.find(entry => entry.name === mutation.name);
+            if (tool) { tool.enabled = mutation.previousEnabled; }
+        } else if (mutation.kind === 'permission') {
+            server.permission = mutation.previousPermission;
+        }
+    }
+
+    async function runMutation(id, mutation) {
+        if (!servers.some(server => server.id === id)) {
+            const pendingList = pendingMutations.get(id);
+            if (pendingList) {
+                const pendingIndex = pendingList.indexOf(mutation);
+                if (pendingIndex >= 0) { pendingList.splice(pendingIndex, 1); }
+                if (pendingList.length === 0) { pendingMutations.delete(id); }
+            }
+            markStateChanged();
+            afterStateSettled();
+            return;
+        }
+        const payload = mutation.kind === 'tool'
+            ? { action: 'mcpSetTool', id, name: mutation.name, enabled: mutation.enabled }
+            : { action: 'mcpSetPermission', id, permission: mutation.permission };
+        const reply = await send(payload);
+        const list = pendingMutations.get(id) || [];
+        const index = list.indexOf(mutation);
+        if (index >= 0) { list.splice(index, 1); }
+        if (list.length === 0) { pendingMutations.delete(id); }
+        markStateChanged();
+        const serverIndex = servers.findIndex(server => server.id === id);
+        if (serverIndex < 0) {
+            afterStateSettled();
+            return;
+        }
+        if (reply.error) { setStatus(describeError(reply.error)); }
+        if (reply.server) {
+            servers[serverIndex] = applyPendingMutations(cloneServer(reply.server), list);
+        } else if (reply.error && !hasLaterMutationFor(list, mutation)) {
+            revertMutation(servers[serverIndex], mutation);
+        } else if (!reply.error) {
+            setStatus('The extension background did not return the updated server.');
+        }
+        render();
+        afterStateSettled();
+    }
+
+    function enqueueMutation(id, mutation) {
+        if (!servers.some(server => server.id === id)) { return; }
+        const list = pendingMutations.get(id) || [];
+        list.push(mutation);
+        pendingMutations.set(id, list);
+        markStateChanged();
+        const previous = mutationQueues.get(id) || Promise.resolve();
+        const next = previous.then(() => runMutation(id, mutation)).catch(() => {
+            const pendingList = pendingMutations.get(id);
+            if (pendingList) {
+                const index = pendingList.indexOf(mutation);
+                if (index >= 0) { pendingList.splice(index, 1); }
+                if (pendingList.length === 0) { pendingMutations.delete(id); }
+            }
+            markStateChanged();
+            setStatus('The MCP tool selection could not be updated. Reload the Options page and try again.');
+            render();
+            afterStateSettled();
+        });
+        mutationQueues.set(id, next);
     }
 
     function renderRow(row, server) {
@@ -246,26 +500,22 @@ function attachOptionsMcp() {
             errorElement.textContent = '';
         }
 
+        const permissionSelect = row.querySelector('.mcp-permission-select');
+        permissionSelect.value = server.permission === 'readonly' ? 'readonly' : 'ask';
+        permissionSelect.onchange = () => {
+            const currentServer = servers.find(entry => entry.id === server.id);
+            if (!currentServer) { return; }
+            const permission = permissionSelect.value === 'readonly' ? 'readonly' : 'ask';
+            const previous = currentServer.permission === 'readonly' ? 'readonly' : 'ask';
+            if (permission === previous) { return; }
+            currentServer.permission = permission;
+            enqueueMutation(server.id, { kind: 'permission', permission, previousPermission: previous });
+        };
+
         const tools = Array.isArray(server.tools) ? server.tools : [];
-        const toolsDetails = row.querySelector('.mcp-server-tools');
-        toolsDetails.hidden = false;
-        toolsDetails.querySelector('summary').textContent = `${tools.length} ${tools.length === 1 ? 'tool' : 'tools'}`;
-        const toolsList = toolsDetails.querySelector('ul');
-        if (tools.length === 0) {
-            const item = document.createElement('li');
-            item.textContent = 'No tools discovered.';
-            toolsList.replaceChildren(item);
-        } else {
-            toolsList.replaceChildren(...tools.map(tool => {
-                const item = document.createElement('li');
-                const toolName = document.createElement('strong');
-                toolName.textContent = tool?.name ?? '';
-                const description = document.createElement('p');
-                description.textContent = tool?.description ?? '';
-                item.append(toolName, description);
-                return item;
-            }));
-        }
+        row.querySelector('.mcp-server-tools summary').textContent = `${tools.length} ${tools.length === 1 ? 'tool' : 'tools'}`;
+        renderTools(row, server);
+        updateServerSummary(server.id);
 
         const actions = row.querySelector('.mcp-server-actions');
         const effectiveStatus = server.status === 'connecting' ? 'connecting' : server.status;
@@ -315,6 +565,7 @@ function attachOptionsMcp() {
             if (!ids.has(id)) {
                 row.remove();
                 rowElements.delete(id);
+                toolElements.delete(id);
             }
         }
         servers.forEach((server, index) => {
@@ -328,6 +579,7 @@ function attachOptionsMcp() {
             }
             renderRow(row, server);
         });
+        updateTotalSummary();
         scheduleConnectingPoll();
     }
 
@@ -425,6 +677,7 @@ function attachOptionsMcp() {
         const index = servers.findIndex(server => server.id === id);
         const nextId = servers[index + 1]?.id ?? null;
         servers = servers.filter(server => server.id !== id);
+        toolElements.delete(id);
         if (editingId === id) { resetForm(); }
         focusState.delete(id);
         setStatus(`${target.name} removed.`);
@@ -497,6 +750,7 @@ function attachOptionsMcp() {
 
     syncAuthFields();
     syncTokenSaved();
+    updateTotalSummary();
     render();
     guard(load)();
 }
