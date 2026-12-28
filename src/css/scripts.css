@@ -23,6 +23,34 @@
 }
 #scripts textarea { font: 14px/1.5 monospace; resize: vertical; }
 #scripts [hidden] { display: none; }
+.mcp-consent {
+    box-sizing: border-box;
+    height: 100vh;
+    height: 100dvh;
+    margin: 0;
+    overflow: hidden;
+}
+.mcp-consent-layout {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+.mcp-consent-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 1.5rem 1.5rem 0;
+}
+.mcp-consent-actions {
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    padding: .75rem 1.5rem 1.5rem;
+    border-top: 1px solid #bbb;
+    background: Canvas;
+}
 .mcp-consent dl {
     display: grid;
     grid-template-columns: minmax(8rem, auto) minmax(0, 1fr);
@@ -31,8 +59,6 @@
 .mcp-consent dt { font-weight: bold; }
 .mcp-consent dd { margin: 0; overflow-wrap: anywhere; }
 .mcp-consent #mcpArgs {
-    max-height: 18rem;
-    overflow: auto;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }

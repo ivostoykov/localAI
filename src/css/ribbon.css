@@ -467,6 +467,7 @@
     position: relative;
     display: flex;
     align-items: center;
+    margin-right: clamp(8px, 3.78cqi, 16px);
 }
 .mcp-servers-control[hidden] { display: none; }
 .mcp-servers-btn {
