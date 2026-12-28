@@ -304,6 +304,7 @@ async function mainMenuSwitched(section) {
             await showPromptSection();
             break;
         case 'scripts':
+        case 'mcpServers':
         case 'skills':
         case 'filtering':
         case 'general':

@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Local AI helper",
-    "version": "1.35.14",
+    "version": "1.35.15",
   "options_page": "options.html",
   "optional_permissions": ["userScripts"],
   "permissions": [
+    "declarativeNetRequestWithHostAccess",
     "activeTab",
     "storage",
     "contextMenus",
@@ -27,6 +28,8 @@
       "jslib/session-repository.js",
       "jslib/skill-recipe.js",
       "jslib/skill-library.js",
+      "jslib/mcp-client.js",
+      "jslib/mcp-servers.js",
       "jslib/skill-recipe-run.js",
       "jslib/internal-tools.js",
       "jslib/search-engines.js",
