@@ -1,6 +1,11 @@
 const mcpTools = (() => {
     const readOnly = tool => tool.annotations?.readOnlyHint === true && tool.annotations.destructiveHint !== true;
     const failure = error => ({ error, content: error });
+    function argumentFailure(reason) {
+        const suffix = '. Correct the arguments and call the tool again.';
+        const limit = 500 - suffix.length;
+        return failure((reason.length > limit ? reason.slice(0, limit - 1) + '…' : reason) + suffix);
+    }
     const stale = 'The MCP tool or its permissions changed. Check the server settings and try again.';
     const unknown = 'The outcome of this MCP call is unknown. Check the server before trying again.';
     let approvalQueue = Promise.resolve();
@@ -44,7 +49,7 @@ const mcpTools = (() => {
         if (!text.length && result.structuredContent !== undefined) text.push(JSON.stringify(result.structuredContent));
         const error = result.isError ? 'The MCP tool reported an error.' :
             result.resultType === 'input_required' ? 'The MCP tool requires additional input.' : null;
-        if (!error && !Array.isArray(result.content) && result.structuredContent === undefined) throw new Error('malformed');
+        if (!error && !Array.isArray(result.content) && result.structuredContent === undefined) throw new mcpClient.ProtocolError('malformed');
         let content = prefix + [error, ...text, ...other].filter(Boolean).join('\n');
         const encoded = new TextEncoder().encode(content);
         if (encoded.length > 65536) {
@@ -69,16 +74,18 @@ const mcpTools = (() => {
 
         async function invoke(request, { ask, signal, model }) {
             const entry = map.get(request.function?.name);
-            if (!entry || ++attempts > 10) return failure('The MCP tool was not offered or the ten-attempt limit was reached.');
+            if (!entry) return failure('The MCP tool was not offered for this reply.');
+            if (++attempts > 10) return failure('The ten-attempt limit for MCP calls was reached.');
             const { id, revision, tool } = entry;
             let args;
             try {
                 const input = request.function.arguments;
                 const json = typeof input === 'string' ? input : JSON.stringify(input);
-                if (mcpSchema.bytes(json) > 65536) throw new Error('too-large');
+                if (mcpSchema.bytes(json) > 65536) return argumentFailure('The arguments exceed 64 KiB');
                 args = JSON.parse(json);
-                if (!mcpSchema.valid(tool.inputSchema, args)) throw new Error('invalid');
-            } catch { return failure('The MCP arguments do not match the schema or exceed 64 KiB.'); }
+            } catch { return argumentFailure('The arguments must be valid JSON'); }
+            const issue = mcpSchema.problem(tool.inputSchema, args);
+            if (issue) return argumentFailure(issue);
 
             const key = JSON.stringify([id, tool.name, mcpSchema.canonical(args)]);
             if (blocked.has(key)) return failure(blocked.get(key));
@@ -124,11 +131,17 @@ const mcpTools = (() => {
                 const result = await mcpMessage.execute(job, call);
                 return format(mcpMessage.current(job), tool, result);
             } catch (reason) {
-                if (call.sent && !call.readOnly && !['server', 'auth-required', 'forbidden', 'origin-rejected'].includes(reason?.message)) {
-                    blocked.set(key, unknown);
-                    return failure(unknown);
+                const explanation = mcpMessage.callError(reason);
+                const refused = ['expired', 'server', 'auth-required', 'forbidden', 'origin-rejected'].includes(reason?.message);
+                if (call.sent && !call.readOnly && !refused) {
+                    // Keep the cause but replace retry advice when the write may have succeeded.
+                    const cause = explanation?.split('. ')[0];
+                    const message = cause ? cause + '. ' + unknown : unknown;
+                    blocked.set(key, message);
+                    return failure(message);
                 }
-                return failure(job.signal.aborted ? 'The MCP call was cancelled.' : 'The MCP call failed. Check the server and its permissions.');
+                if (job.signal.aborted) return failure('The MCP call was cancelled.');
+                return failure(explanation || 'The MCP call failed. Check the server and its permissions.');
             } finally {
                 if (call.sent) sources.add(id);
                 mcpMessage.end(job);

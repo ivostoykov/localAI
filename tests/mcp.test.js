@@ -560,10 +560,17 @@ it.each([true,false])('reinitialises legacy calls after restart and retries expi
         if (++calls === 1) return new Response(null, { status: 404 });
         return json(id, { structuredContent: { value: 'retried' } });
     });
-    const result = await invoke(await offer());
+    const round = await offer();
+    const result = await invoke(round);
     expect(JSON.parse(fetch.mock.calls[0][1].body).method).toBe('initialize');
     expect(sent()).toHaveLength(readOnly ? 2 : 1);
-    expect(result.content).toContain(readOnly ? 'retried' : 'unknown');
+    if (readOnly) expect(result.content).toContain('retried');
+    else {
+        expect(result.error).toMatch(/session expired.*nothing was run/i);
+        expect((await invoke(round)).content).toContain('retried');
+        expect(JSON.parse(fetch.mock.calls[3][1].body).method).toBe('initialize');
+        expect(sent()).toHaveLength(2);
+    }
 });
 it('cancels a call on disconnect and restores a missing rule at restart', async () => {
     const row = await enabled([lookup], { omitOrigin: true });
@@ -673,4 +680,86 @@ it('lists all eligible servers as active before a conversation exists without ch
     expect(all.servers).toEqual([expect.objectContaining({ id: row.id, active: true, tools: 1 })]);
     expect((await switchServer(row, true, null)).error).toBeTruthy();
     expect((await offer()).definitions).toEqual([]);
+});
+
+it.each([
+    [{ sort: 'private' }, /"sort" must be one of \["relevance","newest"\]/],
+    [{ sort: 3 }, /"sort".*string/],
+    [{}, /"sort".*required/],
+    [{ sort: 'newest', extra: 'private' }, /"extra".*unknown/i],
+    [{ sort: 'newest', filters: [{ count: 11 }] }, /"filters\[0\].count".*10/],
+    [{ sort: 'newest', cursor: 'private' }, /"cursor".*integer.*null/],
+    [{ sort: 'newest', tag: 'private' }, /"tag".*red.*blue/],
+    ['{private', /valid JSON/],
+    [{ sort: 'private'.repeat(10000) }, /64 KiB/]
+])('gives actionable argument feedback before approval %#', async (args, reason) => {
+    await enabled([{ ...lookup, inputSchema: { required: ['sort'], additionalProperties: false, properties: {
+        sort: { type: 'string', enum: ['relevance','newest'] },
+        filters: { items: { properties: { count: { maximum: 10 } } } },
+        cursor: { anyOf: [{ type: 'integer' }, { type: 'null' }] },
+        tag: { oneOf: [{ const: 'red' }, { enum: ['blue'] }] }
+    } } }]);
+    const ask = vi.fn();
+    const result = await invoke(await offer(), ask, args);
+    expect(result.error).toMatch(reason);
+    expect(result.error).not.toContain('private');
+    expect(result.content).toBe(result.error);
+    expect(ask).not.toHaveBeenCalled();
+    expect(sent()).toHaveLength(0);
+});
+it('bounds enum guidance without losing the correction instruction', async () => {
+    await enabled([{ ...tool, inputSchema: { properties: { name: { enum: ['x'.repeat(900)] } } } }]);
+    const result = await invoke(await offer());
+    expect(result.error.length).toBeLessThanOrEqual(500);
+    expect(result.error).toContain('Correct the arguments and call the tool again.');
+});
+it.each([[401,'',/401/],[403,'Origin',/Origin header/],[403,'',/403/],[302,'',/redirected/],
+    [200,'invalid',/invalid response/],[200,'x'.repeat(4194305),/size or pagination/]])('explains failed reads %#', async (status, body, expected) => {
+    await enabled();
+    fetch.mockResolvedValueOnce(new Response(body, { status }));
+    expect((await invoke(await offer())).error).toMatch(expected);
+});
+it('returns sanitised server guidance and distinguishes a network failure', async () => {
+    await enabled([lookup], { auth: 'bearer', token: 'private' });
+    const round = await offer();
+    fetch.mockResolvedValueOnce(Response.json({ error: { code: -32602, message: 'Invalid\n params private' } }));
+    const result = await invoke(round);
+    expect(result.error).toContain('Invalid params [token]');
+    expect(result.content).not.toContain('private');
+    fetch.mockRejectedValueOnce(new Error('private'));
+    expect((await invoke(round)).error).toContain('could not be reached');
+});
+it('distinguishes an unoffered name from the attempt limit', async () => {
+    await enabled();
+    const round = await offer();
+    const missing = await invoke(round, undefined, {}, 5);
+    expect(missing.error).not.toMatch(/limit/);
+    for (let i = 0; i < 10; i++) await invoke(round, undefined, {});
+    const exhausted = await invoke(round);
+    expect(exhausted.error).toMatch(/limit/);
+    expect(exhausted.error).not.toMatch(/not offered/);
+});
+it('names overlapping oneOf alternatives without disclosing the value', async () => {
+    await enabled([{ ...tool, inputSchema: { properties: { count: { oneOf: [{ type: 'integer' }, { type: 'number' }] } } } }]);
+    const result = await invoke(await offer(), undefined, { count: 781 });
+    expect(result.error).toMatch(/"count".*exactly one.*integer.*number/);
+    expect(result.error).not.toContain('781');
+});
+it('explains timeouts and malformed result envelopes for reads', async () => {
+    await enabled();
+    const round = await offer();
+    fetch.mockResolvedValueOnce(json(1, {}));
+    expect((await invoke(round)).error).toMatch(/invalid response/);
+    const deadline = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+    fetch.mockImplementationOnce(async () => { deadline.abort(); throw new Error('timeout'); });
+    expect((await invoke(round)).error).toMatch(/too long/);
+});
+it('reports a redirect after a write without encouraging a duplicate', async () => {
+    await enabled([tool]);
+    const round = await offer();
+    fetch.mockResolvedValueOnce(new Response(null, { status: 303 }));
+    expect((await invoke(round)).error).toMatch(/redirected.*unknown/i);
+    await invoke(round);
+    expect(sent()).toHaveLength(1);
 });

@@ -320,6 +320,14 @@ const mcpMessage = (() => {
         } catch (error) { return { error: failure(error.message) }; }
     }
 
+    handle.callError = reason => {
+        if (reason?.message === 'origin-rule') return messages['origin-rule'];
+        if (!(reason instanceof mcpClient.ProtocolError)) return null;
+        if (reason.message === 'expired') return 'The MCP session expired. Nothing was run. Start a new call to try again.';
+        if (Object.hasOwn(messages, reason.message)) return failure(reason.message, reason.detail).message;
+        return null;
+    };
+
     handle.available = sessionId => serial(async () => {
         await load();
         return Array.from(records.values()).filter(row => row.status === 'connected' && active(row.id, sessionId));
