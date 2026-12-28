@@ -4,7 +4,13 @@ const mcpClient = (() => {
     const requestOptions = { credentials: 'omit', redirect: 'manual', cache: 'no-store', referrerPolicy: 'no-referrer' };
     const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
     const string = value => typeof value === 'string';
-    const fail = code => { throw new Error(code); };
+    class ProtocolError extends Error {
+        constructor(code, detail) {
+            super(code);
+            this.detail = detail;
+        }
+    }
+    const fail = (code, detail) => { throw new ProtocolError(code, detail); };
 
     function validHeaders(schema) {
         const names = new Set();
@@ -72,15 +78,24 @@ const mcpClient = (() => {
 
     async function close(server, session, transport) {
         if (!session?.id) return;
+        const controller = new AbortController();
+        let timer;
+        const timeout = new Promise(resolve => {
+            timer = setTimeout(() => {
+                controller.abort();
+                resolve();
+            }, 2000);
+        });
         try {
-            const response = await transport(server.url, {
-                ...requestOptions, method: 'DELETE', signal: AbortSignal.timeout(2000), headers: headersFor(server, session)
-            });
-            await response.body?.cancel();
+            const closing = transport(server.url, {
+                ...requestOptions, method: 'DELETE', signal: controller.signal, headers: headersFor(server, session)
+            }).then(response => response.body?.cancel());
+            await Promise.race([closing, timeout]);
         } catch { /* The remote session may already have expired. */ }
+        finally { clearTimeout(timer); }
     }
 
-    async function discover(server, session, transport, signal, clientInfo) {
+    async function discover(server, session, transport, signal, clientInfo, setSession) {
         const deadline = AbortSignal.timeout(60000);
         let sequence = 0;
         async function request(method, params = {}) {
@@ -109,38 +124,58 @@ const mcpClient = (() => {
                     response.body?.cancel().catch(() => {});
                     fail('redirect');
                 }
+                if (notification && response.ok) {
+                    response.body?.cancel().catch(() => {});
+                    return;
+                }
                 const sse = response.ok && response.headers.get('content-type')?.split(';')[0].trim() === 'text/event-stream';
                 raw = await read(response, sse, id);
                 combined.throwIfAborted();
             } catch (error) {
                 if (signal.aborted) fail('cancelled');
                 if (combined.aborted) fail('timeout');
-                if (['too-large', 'malformed', 'redirect'].includes(error?.message)) throw error;
+                if (error instanceof ProtocolError) throw error;
                 fail('unreachable');
             }
             const status = response.status;
             if (status === 401) fail('auth-required');
-            if (status === 403) fail(/origin/i.test(raw) ? 'origin-rejected' : 'forbidden');
-            if (status === 404 && session?.id) fail('expired');
+            if (status === 403) {
+                const html = /^text\/html\b/i.test(response.headers.get('content-type') || '');
+                const rejected = !server.omitOrigin && !html && /(?<!cross-)\borigin\b/i.test(raw);
+                fail(rejected ? 'origin-rejected' : 'forbidden');
+            }
+            if ([408, 429].includes(status)) fail('http', status);
+            if (status === 404 && session?.id) {
+                setSession(null);
+                fail('expired', status);
+            }
             let rpc;
             try { rpc = JSON.parse(raw); } catch { /* Legacy errors may be plain text. */ }
             const code = rpc?.error?.code;
-            if (method === 'server/discover' && (status === 400 || status === 404 || code === -32601)) {
+            if (method === 'server/discover') {
+                const supported = rpc?.error?.data?.supported ?? rpc?.result?.supportedVersions;
+                if (Array.isArray(supported) && !supported.includes(modern) && legacy.some(v => supported.includes(v))) {
+                    fail('legacy');
+                }
                 if (code === -32022) fail('unsupported-version');
-                if (code === -32020 || code === -32021) fail('server');
-                fail('legacy');
+                const legacyStatus = status >= 400 && status < 500;
+                if (code !== -32020 && code !== -32021 && (legacyStatus || rpc?.error)) fail('legacy');
             }
             if (method === 'initialize' && [404, 405].includes(status)) fail('unsupported-version');
-            if (rpc?.error) fail('server');
-            if (!response.ok) fail('http');
-            if (notification && status === 202) return;
+            if (rpc?.error) {
+                let detail = string(rpc.error.message) ? rpc.error.message.replace(/[\x00-\x1f\x7f-\x9f]/g, '') : '';
+                if (server.token) detail = detail.replaceAll(server.token, '[token]');
+                fail('server', detail.slice(0, 200));
+            }
+            if (!response.ok) fail('http', status);
             if (rpc?.jsonrpc !== '2.0' || rpc.id !== id || !object(rpc.result)) fail('malformed');
             if (method === 'initialize') {
                 const version = rpc.result.protocolVersion;
-                if (!legacy.includes(version)) fail('unsupported-version');
                 const sessionId = response.headers.get('Mcp-Session-Id');
                 if (sessionId !== null && !/^[!-~]+$/.test(sessionId)) fail('malformed');
                 session = { version, id: sessionId };
+                setSession(session);
+                if (!legacy.includes(version)) fail('unsupported-version');
             }
             return rpc.result;
         }
@@ -158,7 +193,8 @@ const mcpClient = (() => {
             if (session.version === modern && info.supportedVersions && !info.supportedVersions.includes(modern)) {
                 fail('unsupported-version');
             }
-            if (!string(serverInfo?.name) || !string(serverInfo.version) || !object(info.capabilities)) fail('malformed');
+            const complete = string(serverInfo?.name) && string(serverInfo.version);
+            if ((!complete && session.version !== modern) || !object(info.capabilities)) fail('malformed');
             const tools = [], names = new Set(), cursors = new Set();
             let cursor, size = 0, count = 0;
             session.hasTools = Boolean(info.capabilities.tools);
@@ -184,7 +220,7 @@ const mcpClient = (() => {
                     cursors.add(cursor);
                 } while (true);
             }
-            return { session, tools, protocolVersion: session.version, serverInfo: { name: serverInfo.name, version: serverInfo.version } };
+            return { session, tools, protocolVersion: session.version, serverInfo: complete ? { name: serverInfo.name, version: serverInfo.version } : null };
         }
 
         try {
@@ -204,5 +240,5 @@ const mcpClient = (() => {
             return catalogue(await initialise());
         }
     }
-    return { discover, close };
+    return { discover, close, ProtocolError };
 })();

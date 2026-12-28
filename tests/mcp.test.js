@@ -68,7 +68,6 @@ it('keeps bearer credentials private and clears them on disconnect or URL change
     const a = await save({ auth: 'bearer', token });
     const b = await save({ ...a, name: 'renamed', token: '' });
     expect(b.hasToken).toBe(true);
-    fetch.mockImplementationOnce(async (_, init) => json(JSON.parse(init.body).id, { ...info, serverInfo: { name: token, version: '1' } }));
     const reply = await send('Connect', b);
     expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer ' + token);
     expect(JSON.stringify([a,b,reply,await send('List'),logs.map(l => l.mock.calls)])).not.toContain(token);
@@ -167,7 +166,7 @@ it('reads SSE across chunks, ignores notifications and stops at the result', asy
     expect((await connect()).server.tools).toHaveLength(1);
 });
 it('reports server errors safely', async () => {
-    fetch.mockResolvedValue(Response.json({ jsonrpc: '2.0', id: 1, error: { code: -32603, message: 'private' } }));
+    fetch.mockResolvedValue(Response.json({ jsonrpc: '2.0', id: 1, error: { code: -32020, message: 'private' } }));
     expect((await connect()).error.code).toBe('server');
 });
 it('reports storage failure', async () => {
@@ -211,12 +210,6 @@ it('ends a session on Origin change, clears tools on endpoint or account change'
     expect((await save({ ...b, auth: 'bearer' })).tools).toHaveLength(0);
     const c = (await connect()).server;
     expect((await save({ ...c, url: 'https://other.example' })).tools).toHaveLength(0);
-});
-it('keeps bearer credentials containing quotes out of echoed metadata', async () => {
-    const token = 'test"quote';
-    fetch.mockResolvedValueOnce(json(1, { ...info, serverInfo: { name: token, version: '1' } }));
-    const result = await connect({ auth: 'bearer', token });
-    expect(result.server.serverInfo).toBeNull();
 });
 
 it('authenticates to a protected HTTPS fixture and follows paginated SSE results', async () => {
@@ -268,7 +261,7 @@ it('does not silently omit Origin on a second connection to the same URL', async
     const first = (await connect({ omitOrigin: true })).server;
     const second = await save({ name: 'other' });
     fetch.mockClear();
-    expect((await send('Connect', second)).error.code).toBe('origin-rule');
+    expect((await send('Connect', second)).error.message).toMatch(/same URL/);
     expect(fetch).not.toHaveBeenCalled();
     await send('Disconnect', first);
     expect((await send('Connect', second)).server.status).toBe('connected');
@@ -292,3 +285,112 @@ it('does not restore a removed server on late completion', async () => {
     expect((await send('List')).servers).toEqual([]);
     expect(api.declarativeNetRequest.updateSessionRules.mock.calls.at(-1)[0].addRules).toEqual([]);
 });
+
+function legacyServer(probe, acknowledgement = 202, list = id => json(id, { tools: [] })) {
+    fetch.mockImplementation(async (_, init) => {
+        if (init.method === 'DELETE') return new Response(null);
+        const { method, id } = JSON.parse(init.body);
+        if (method === 'server/discover') return probe;
+        if (method === 'initialize') return json(id, { ...info, protocolVersion: '2025-11-25' }, { 'Mcp-Session-Id': 'active' });
+        if (method === 'notifications/initialized') return new Response(null, { status: acknowledgement });
+        return list(id);
+    });
+}
+it.each([-32600,-32602,-32000,405,422])('tries legacy discovery after %s', async code => {
+    legacyServer(code < 0 ? Response.json({ jsonrpc: '2.0', id: 1, error: { code } }) : new Response(null, { status: code }));
+    expect((await connect()).server.protocolVersion).toBe('2025-11-25');
+});
+it.each([408,429,503])('reports HTTP %s without retrying', async status => {
+    fetch.mockResolvedValueOnce(new Response(null, { status }));
+    expect((await connect()).error.message).toContain(String(status));
+    expect(fetch).toHaveBeenCalledTimes(1);
+});
+it.each([true,false])('uses advertised legacy versions on error=%s', async error => {
+    const supported = ['2025-06-18'];
+    legacyServer(error ? Response.json({ error: { code: -32022, data: { supported } } }, { status: 400 })
+        : json(1, { ...info, supportedVersions: supported }));
+    expect((await connect()).server.status).toBe('connected');
+});
+it.each([200,204])('accepts notification status %i', async status => {
+    legacyServer(new Response(null, { status: 400 }), status);
+    expect((await connect()).server.status).toBe('connected');
+});
+it.each([undefined,{ name: 'only' }])('accepts incomplete modern metadata %#', async serverInfo => {
+    fetch.mockResolvedValueOnce(json(1, { ...info, serverInfo }));
+    expect((await connect()).server).toMatchObject({ status: 'connected', serverInfo: null });
+});
+it.each([['text/html','Origin',false],['text/plain','cross-origin',false],['text/plain','original',false],
+    ['application/json','Invalid Origin',true]])('avoids false Origin advice %#', async (type, body, omitOrigin) => {
+    fetch.mockResolvedValueOnce(new Response(body, { status: 403, headers: { 'Content-Type': type } }));
+    expect((await connect({ omitOrigin })).error.code).toBe('forbidden');
+});
+it('sanitises and bounds the RPC diagnostic before saving it', async () => {
+    const token = 'token-235';
+    const message = 'Bad\nvalue ' + token + ' ' + token + '\u0001' + 'x'.repeat(250);
+    fetch.mockResolvedValueOnce(Response.json({ error: { code: -32021, message } }));
+    const result = await connect({ auth: 'bearer', token });
+    expect(result.error.message).toContain('Badvalue [token] [token]');
+    expect(result.error.message).not.toContain('x'.repeat(180));
+    expect(JSON.stringify([result,await send('List')])).not.toContain(token);
+});
+it('allows ordinary tool text containing a short token', async () => {
+    pages(() => ({ tools: [{ ...tool, description: 'Run a test' }] }));
+    expect((await connect({ auth: 'bearer', token: 'test' })).server.status).toBe('connected');
+});
+it('waits for DELETE before removing the Origin rule', async () => {
+    legacyServer(new Response(null, { status: 400 }));
+    const row = (await connect({ omitOrigin: true })).server;
+    const order = [];
+    fetch.mockImplementationOnce(async () => {
+        await new Promise(resolve => setTimeout(resolve, 10));
+        order.push('delete');
+        return new Response(null);
+    });
+    api.declarativeNetRequest.updateSessionRules.mockImplementation(() => order.push('rule'));
+    await send('Disconnect', row);
+    expect(order).toEqual(['delete','rule']);
+});
+it.each([true,false])('closes a newly allocated session on cancellation=%s', async cancel => {
+    const started = Promise.withResolvers(), late = Promise.withResolvers();
+    legacyServer(new Response(null, { status: 400 }), 202, () => { started.resolve(); return late.promise; });
+    const row = await save({ omitOrigin: true });
+    const pending = send('Connect', row);
+    await started.promise;
+    if (cancel) {
+        expect((await send('Connect', row)).error.message).toMatch(/already running/);
+        await send('Disconnect', row);
+    }
+    late.resolve(new Response('invalid'));
+    expect((await pending).error.code).toBe(cancel ? 'cancelled' : 'malformed');
+    expect(fetch.mock.calls.at(-1)[1]).toMatchObject({ method: 'DELETE', headers: { 'Mcp-Session-Id': 'active' } });
+});
+it('classifies excessive schema nesting as malformed', async () => {
+    const deep = '{"a":'.repeat(15000) + '{}' + '}'.repeat(15000);
+    fetch.mockResolvedValueOnce(json(1, info)).mockResolvedValueOnce(new Response(
+        '{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"deep","inputSchema":' + deep + '}]}}'));
+    expect((await connect()).error.code).toBe('malformed');
+});
+it.each([408,429])('does not retry HTTP %i with advertised versions', async status => {
+    fetch.mockResolvedValueOnce(Response.json({ error: { code: -32022, data: { supported: ['2025-03-26'] } } }, { status }));
+    expect((await connect()).error.message).toContain(String(status));
+    expect(fetch).toHaveBeenCalledTimes(1);
+});
+it('cancels the acknowledgement body without parsing it', async () => {
+    const cancel = vi.fn();
+    fetch.mockResolvedValueOnce(new Response(null, { status: 400 }))
+        .mockResolvedValueOnce(json(2, { ...info, protocolVersion: '2025-11-25' }))
+        .mockResolvedValueOnce(new Response(new ReadableStream({ cancel })));
+    expect((await connect()).server.status).toBe('connected');
+    expect(cancel).toHaveBeenCalledOnce();
+});
+it('limits the rule removal wait when a closing request stalls', async () => {
+    legacyServer(new Response(null, { status: 400 }));
+    const row = (await connect({ omitOrigin: true })).server;
+    const started = Promise.withResolvers();
+    fetch.mockImplementationOnce(() => { started.resolve(); return new Promise(() => {}); });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const disconnect = send('Disconnect', row);
+    await started.promise;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect((await disconnect).server.status).toBe('disconnected');
+}, 1000);

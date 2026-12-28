@@ -499,7 +499,7 @@ The client uses MCP Streamable HTTP. It tries protocol version 2026-07-28 first 
 | `http` / `server` | The server returned an HTTP or JSON-RPC error. Read the message and check the server log. |
 | `cancelled` | The action was aborted by **Disconnect** or a newer action. |
 | `not-found` | The server was removed or no longer exists. Reload the list. |
-| `origin-rule` | The browser could not install the rule that removes the `Origin` header. The connection was not made. |
+| `origin-rule` | The browser could not install or remove the rule for the `Origin` header. Two servers with the same URL must use the same Origin setting while connected. |
 | `storage` | The extension could not read or write its local storage. Reload the Options page. |
 
 ## Skills

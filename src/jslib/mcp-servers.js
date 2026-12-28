@@ -1,26 +1,33 @@
 const mcpMessage = (() => {
     const messages = {
-        'invalid-name': 'Enter a server name.',
-        'invalid-url': 'Enter an HTTPS URL or a loopback HTTP URL without credentials or a fragment. Bearer authentication requires HTTPS.',
-        'invalid-token': 'Use a bearer token containing printable ASCII characters without spaces.',
-        'token-required': 'Save a bearer token before connecting.',
-        'auth-required': 'Check the authentication method and bearer token.',
-        'origin-rejected': 'Check whether the server accepts requests from this extension.',
-        forbidden: 'Check the permissions for this server.',
-        unreachable: 'Check the server address and network connection.',
+        'invalid-name': 'The server name is missing. Enter a name.',
+        'invalid-url': 'The server URL is invalid. Use HTTPS or loopback HTTP without credentials or a fragment. Bearer authentication requires HTTPS.',
+        'invalid-token': 'The authentication details are invalid. Use a bearer token containing printable ASCII characters without spaces.',
+        'token-required': 'No bearer token is saved. Save one before connecting.',
+        'auth-required': 'The server refused the sign-in (HTTP 401). Check the authentication method and bearer token.',
+        'origin-rejected': 'The server rejected the Origin header (HTTP 403). Check whether the server accepts requests from this extension.',
+        forbidden: 'Access was refused (HTTP 403). Check the permissions for this server.',
+        unreachable: 'The server could not be reached. Check the server address and network connection.',
         timeout: 'The server took too long to reply. Try again.',
-        redirect: 'Enter the final server URL directly.',
-        'too-large': 'Reduce the size of the server catalogue and try again.',
-        malformed: 'Check that the server returns valid MCP responses.',
-        'unsupported-version': 'Use a server that supports a compatible Streamable HTTP version.',
-        http: 'Check the HTTP endpoint and try again.',
-        server: 'Check the server configuration and try again.',
+        redirect: 'The server redirected the request. Enter the final server URL directly.',
+        'too-large': 'The response exceeded the size or pagination limit. Reduce the catalogue size and try again.',
+        malformed: 'The server returned an invalid response. Check that the endpoint supports MCP.',
+        'unsupported-version': 'The endpoint does not support a compatible MCP version. Check the URL path and Streamable HTTP support.',
+        http: 'The HTTP request failed. Check the endpoint and try again.',
+        server: 'The server reported an MCP error. Check the server configuration and try again.',
         cancelled: 'The request was cancelled. Connect again when ready.',
-        'not-found': 'Select a saved server.',
-        'origin-rule': 'Check host access and the Origin setting for this endpoint.',
-        storage: 'Check local browser storage and try again.'
+        'not-found': 'The server was not found. Select a saved server.',
+        'origin-rule': 'The browser could not install or remove the Origin rule. Check host access and try again.',
+        storage: 'The browser could not read or save server data. Check local storage and try again.'
     };
-    function failure(code) {
+    function failure(code, detail) {
+        if (code === 'origin-conflict') return { code: 'origin-rule',
+            message: 'Another server with the same URL uses the opposite Origin setting. Disconnect it or use the same setting.' };
+        if (code === 'busy') return { code: 'cancelled',
+            message: 'A connection or refresh is already running. Wait for it to finish or disconnect.' };
+        if (code === 'http') return { code, message: `The request failed (HTTP ${detail}). Check the endpoint and try again.` };
+        if (code === 'server' && detail) return { code,
+            message: `The server reported an MCP error “${detail}”. Check the server configuration and try again.` };
         if (!Object.hasOwn(messages, code)) code = 'storage';
         return { code, message: messages[code] };
     }
@@ -112,11 +119,17 @@ const mcpMessage = (() => {
         catch { throw new Error('origin-rule'); }
     }
 
+    async function closeSession(row) {
+        const session = sessions.get(row.id);
+        sessions.delete(row.id);
+        const closing = mcpClient.close(row, session, fetch);
+        if (row.omitOrigin) await closing;
+    }
+
     async function stop(row) {
         pending.get(row.id)?.abort();
         pending.delete(row.id);
-        void mcpClient.close(row, sessions.get(row.id), fetch);
-        sessions.delete(row.id);
+        await closeSession(row);
         if (row.omitOrigin) {
             try { await rule(row, false); }
             catch {
@@ -139,15 +152,15 @@ const mcpMessage = (() => {
         let discovery, error;
         try {
             discovery = await mcpClient.discover(row, sessions.get(row.id), fetch, controller.signal,
-                { name: 'localAI', version: chrome.runtime.getManifest().version });
-            if (row.token) {
-                const echoed = value => value.includes(row.token);
-                if (Object.values(discovery.serverInfo).some(echoed) ||
-                    discovery.tools.some(tool => [tool.name, tool.title, tool.description].some(echoed))) {
-                    throw new Error('malformed');
-                }
-            }
-        } catch (reason) { error = failure(reason.message === 'expired' ? 'http' : reason.message); }
+                { name: 'localAI', version: chrome.runtime.getManifest().version }, session => {
+                    if (session) sessions.set(row.id, session);
+                    else sessions.delete(row.id);
+                });
+        } catch (reason) {
+            error = reason instanceof mcpClient.ProtocolError
+                ? failure(reason.message === 'expired' ? 'http' : reason.message, reason.detail)
+                : failure('malformed');
+        }
 
         return serial(async () => {
             const current = records.get(row.id);
@@ -155,11 +168,11 @@ const mcpMessage = (() => {
                 return { error: failure('cancelled'), ...(current && { server: view(current) }) };
             }
             pending.delete(row.id);
+            if (error) await closeSession(row);
             if (error && row.omitOrigin) {
                 try { await rule(row, false); } catch { error = failure('origin-rule'); }
             }
             if (error) {
-                sessions.delete(row.id);
                 const failed = { ...current, status: 'error', error };
                 await put(failed);
                 return { server: view(failed), error };
@@ -197,14 +210,15 @@ const mcpMessage = (() => {
                 await put(saved);
                 return { server: view(saved) };
             }
-            if (pending.has(id) || (action === 'mcpRefresh' && row.status === 'disconnected')) throw new Error('cancelled');
+            if (pending.has(id)) throw new Error('busy');
+            if (action === 'mcpRefresh' && row.status === 'disconnected') throw new Error('cancelled');
             const connecting = { ...row, status: 'connecting', error: null };
             try {
                 if (row.auth === 'bearer' && !row.token) throw new Error('token-required');
                 // A background rule applies to every connection to the same URL.
                 for (const other of records.values()) {
                     if (other.url !== row.url || other.omitOrigin === row.omitOrigin) continue;
-                    if (['connected', 'connecting'].includes(other.status)) throw new Error('origin-rule');
+                    if (['connected', 'connecting'].includes(other.status)) throw new Error('origin-conflict');
                     if (other.omitOrigin && other.error?.code === 'origin-rule') await rule(other, false);
                 }
                 if (row.omitOrigin) await rule(row, true);
