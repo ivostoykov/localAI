@@ -439,6 +439,7 @@ function attachOptionsMcp() {
 
     async function saveServer() {
         if (saving) { return; }
+        const hadFormFocus = formControls.includes(document.activeElement);
         saving = true;
         markStateChanged();
         setSaveStatus('');
@@ -474,6 +475,7 @@ function attachOptionsMcp() {
             saving = false;
             markStateChanged();
             setFormDisabled(false);
+            if (hadFormFocus && document.activeElement === document.body) { saveButton.focus(); }
             syncTokenSaved();
             render();
             afterStateSettled();

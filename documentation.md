@@ -467,7 +467,7 @@ Product Hunt's MCP server is `https://mcp.producthunt.com/mcp` and needs no auth
 
 ### Authentication
 
-Choose **None** or **Bearer token**. A bearer token is allowed only with an `https:` URL. The token is stored in the extension's background IndexedDB and is never shown again after saving; the form shows **Token saved** when one is present. Leaving the token field blank while editing keeps the saved token. Disconnecting, or changing the URL or authentication method, deletes it along with the session and cached tool list.
+Choose **None** or **Bearer token**. A bearer token is allowed only with an `https:` URL. The token is stored in the extension's background IndexedDB and is never shown again after saving; the form shows **Token saved** when one is present. Leaving the token field blank while editing keeps the saved token. **Disconnect** deletes the token and session but keeps the cached tool list. Changing the URL or authentication method deletes all three.
 
 ### Connect without the Origin header
 

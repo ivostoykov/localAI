@@ -528,6 +528,26 @@ describe('Options MCP Servers', () => {
         expect(button(rows(env.document)[0], 'Edit').disabled).toBe(false);
     });
 
+    it('returns keyboard focus to Save after a save, unless the user moved it', async () => {
+        for (const moved of [false, true]) {
+            const pending = deferred();
+            const env = await loadPage(async message => {
+                if (message.action === 'mcpList') { return { servers: [serverView()] }; }
+                return pending.promise;
+            });
+            await vi.waitFor(() => expect(rows(env.document)).toHaveLength(1));
+            field('mcpSave').focus();
+            field('mcpSave').click();
+            await vi.waitFor(() => expect(field('mcpSave').disabled).toBe(true));
+            env.document.activeElement.blur();
+            const connect = button(rows(env.document)[0], 'Connect');
+            if (moved) { connect.focus(); }
+            pending.resolve({ server: serverView({ id: 'new', name: 'New' }) });
+            await vi.waitFor(() => expect(field('mcpSave').disabled).toBe(false));
+            expect(env.document.activeElement.textContent).toBe(moved ? 'Connect' : 'Save server');
+        }
+    });
+
     it('reloads the list every 2 seconds while a listed server is connecting without a pending action', async () => {
         vi.useFakeTimers();
         try {
