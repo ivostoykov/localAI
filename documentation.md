@@ -443,6 +443,65 @@ Save your own JavaScript in **Options → Scripts**. Test it directly with `/scr
 
 ![Options → Scripts](media/options_scripts.png)
 
+## MCP Servers
+
+**Options → MCP Servers** connects Local AI to local or hosted MCP servers using Streamable HTTP and lists the tools they advertise. Tools cannot be used in chat yet: no tool is offered to the model.
+
+### Add a local server
+
+1. Start an MCP server on a loopback address, for example at `http://127.0.0.1:3000/mcp`.
+2. In **Options → MCP Servers**, enter a name and the exact server URL. Choose **None** for authentication.
+3. Click **Save server**, then **Connect**. The status changes to **Connected** and the tool count appears.
+4. Expand the tool count to read each tool's name and description. **Refresh tools** updates the cached list; a failed refresh keeps the previous list.
+
+Only `https:` URLs are accepted, except `http:` on `localhost`, `127.0.0.0/8` and `[::1]`. URLs with a user name, password or fragment are rejected.
+
+### Product Hunt
+
+Product Hunt's MCP server is `https://mcp.producthunt.com/mcp` and needs no authentication. It rejects requests that carry a browser-extension `Origin` header, so when adding it:
+
+1. Set the name to `Product Hunt` and the URL to `https://mcp.producthunt.com/mcp`.
+2. Choose **None** for authentication.
+3. Tick **Connect without the Origin header**. Leave it off for every server you do not trust.
+4. Click **Save server**, then **Connect**. Its tools are listed without sign-in.
+
+### Authentication
+
+Choose **None** or **Bearer token**. A bearer token is allowed only with an `https:` URL. The token is stored in the extension's background IndexedDB and is never shown again after saving; the form shows **Token saved** when one is present. Leaving the token field blank while editing keeps the saved token. **Disconnect** deletes the token and session but keeps the cached tool list. Changing the URL or authentication method deletes all three.
+
+### Connect without the Origin header
+
+Some servers refuse browser extensions. Ticking **Connect without the Origin header** hides from that server that the request comes from an extension. The browser removes the `Origin` header only for requests from the extension background to that exact server URL, never from web pages. Tick it only for servers you trust. It is off by default and is never ticked automatically.
+
+### What is sent and stored
+
+Connecting and refreshing send MCP protocol requests only to the configured server: its URL is contacted directly, with the bearer token in the `Authorization` header when one is set, and with the extension's `Origin` header unless you ticked the checkbox. Prompts, conversations, page content and other servers' data are not sent. As with any web request, the server sees your IP address.
+
+Each server entry, its bearer token, session identifier and cached tool catalogue are stored in the extension-local IndexedDB database `LocalAIMcp`, opened only by the background. The data is not encrypted, is not synced to a browser account and is not included in **Export All**. **Disconnect** ends the session and deletes the token but keeps the cached tools. **Remove** deletes the entry, token, session and cached tools. Removing the extension deletes the database. A clean install makes no MCP requests, and disconnected servers are contacted only by **Connect**.
+
+The client uses MCP Streamable HTTP. It tries protocol version 2026-07-28 first and falls back to the 2025-11-25 handshake; the server may negotiate 2025-06-18 or 2025-03-26. The older HTTP+SSE transport (2024-11-05) is not supported.
+
+### Troubleshooting
+
+| Code | What to do |
+|---|---|
+| `invalid-name` | Enter a name for the server. |
+| `invalid-url` | Use an `https:` URL, or an `http:` URL on `localhost`, `127.0.0.0/8` or `[::1]`. Remove any user name, password or fragment. |
+| `invalid-token` / `token-required` | Enter a bearer token made of printable ASCII characters without spaces, or choose **None**. Bearer tokens require `https:`. |
+| `auth-required` | The server returned 401. Check the bearer token, or choose the correct authentication method. |
+| `origin-rejected` | The server rejected the extension `Origin` header. If you trust it, edit the server and tick **Connect without the Origin header**. |
+| `forbidden` | The server returned 403 for another reason. Check its access rules. |
+| `unreachable` / `timeout` | Check that the server is running, the URL is correct and the network is reachable. |
+| `redirect` | The server redirected the request. Enter the final URL directly. |
+| `too-large` | The server's reply or tool catalogue exceeded the size limit. |
+| `malformed` | The server sent an invalid MCP reply, repeated a cursor or duplicated a tool name. |
+| `unsupported-version` | The server does not support a supported Streamable HTTP protocol version. |
+| `http` / `server` | The server returned an HTTP or JSON-RPC error. Read the message and check the server log. |
+| `cancelled` | The action was aborted by **Disconnect** or a newer action. |
+| `not-found` | The server was removed or no longer exists. Reload the list. |
+| `origin-rule` | The browser could not install the rule that removes the `Origin` header. The connection was not made. |
+| `storage` | The extension could not read or write its local storage. Reload the Options page. |
+
 ## Skills
 
 Skills are reusable instructions the model follows for one request, either because you selected one with `$` in the prompt or because the model found it relevant. Manage them in the sidebar **Skills** panel (or `/skills`) and in Options, where they can also be imported from and exported to `SKILL.md` files. The full guide is in [Skills](docs/skills.md).

@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="css/options.css" />
   <link rel="stylesheet" href="css/options_dlg.css" />
   <link rel="stylesheet" href="css/scripts.css">
+  <link rel="stylesheet" href="css/mcp.css">
 </head>
 
 <body>
@@ -21,6 +22,7 @@
         <li class="menu-item" data-section="prompts">User Prompts</li>
         <li class="menu-item" data-section="skills">Skills</li>
         <li class="menu-item" data-section="scripts">Scripts</li>
+        <li class="menu-item" data-section="mcpServers">MCP Servers</li>
       </ul>
       <div class="keyboard-hints">
         <p><strong>Keyboard Shortcuts:</strong></p>
@@ -366,11 +368,56 @@
             <pre id="scriptLog"></pre>
           </div>
         </section>
+
+        <section id="mcpServers" class="content-section invisible">
+          <div class="container">
+            <h1>MCP Servers</h1>
+            <p>Connect to local or hosted MCP servers and list the tools they offer. No tool is offered to the model yet.</p>
+            <p class="help-text">Use HTTPS, or HTTP only for localhost, 127.0.0.0/8 or [::1]. Bearer tokens are sent only over HTTPS.</p>
+            <p id="mcpStatus" role="status"></p>
+            <p id="mcpEmpty">No MCP servers yet.</p>
+            <ul id="mcpServerList"></ul>
+            <h2 id="mcpFormTitle">Add server</h2>
+            <label>Name<input form="optionsMcpForm" type="text" id="mcpName" autocomplete="off"></label>
+            <label>Server URL<input form="optionsMcpForm" type="url" id="mcpUrl" autocomplete="off" placeholder="https://example.com/mcp"></label>
+            <label>Authentication<select form="optionsMcpForm" id="mcpAuth">
+              <option value="none">None</option>
+              <option value="bearer">Bearer token</option>
+            </select></label>
+            <label id="mcpTokenRow" hidden>Bearer token<input form="optionsMcpForm" type="password" id="mcpToken" autocomplete="off"> <span id="mcpTokenSaved" hidden>Token saved.</span></label>
+            <p class="help-text">Leave the token blank to keep a saved one. Disconnecting, or changing the URL or authentication, deletes it.</p>
+            <label><input form="optionsMcpForm" type="checkbox" id="mcpOmitOrigin"> Connect without the Origin header</label>
+            <p class="help-text">Some servers refuse browser extensions. This hides from that server that the request comes from an extension. Use it only for servers you trust.</p>
+            <div class="mcp-form-actions">
+              <button form="optionsMcpForm" type="button" id="mcpSave">Save server</button>
+              <span id="mcpSaveStatus" role="status"></span>
+              <button form="optionsMcpForm" type="button" id="mcpCancelEdit" hidden>Cancel edit</button>
+            </div>
+          </div>
+        </section>
       </form>
     </main>
   </div>
 
   <form id="optionsScriptsForm" hidden></form>
+  <form id="optionsMcpForm" hidden></form>
+
+  <template id="mcpServerRow">
+    <li class="mcp-server">
+      <div class="mcp-server-head">
+        <strong class="mcp-server-name"></strong>
+        <span class="mcp-server-status"></span>
+      </div>
+      <p class="mcp-server-url"></p>
+      <p class="mcp-server-meta"></p>
+      <p class="mcp-server-error" hidden></p>
+      <div class="mcp-server-actions"></div>
+      <details class="mcp-server-tools">
+        <summary></summary>
+        <ul></ul>
+      </details>
+    </li>
+  </template>
 
   <dialog id="optionsSkillEditor" aria-labelledby="optionsSkillEditorTitle">
     <form id="optionsSkillForm">
@@ -461,6 +508,7 @@
   <script src="options-skills.js"></script>
   <script src="jslib/user-scripts.js"></script>
   <script src="options-scripts.js"></script>
+  <script src="options-mcp.js"></script>
   <script src="options.js"></script>
 </body>
 
