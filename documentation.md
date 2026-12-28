@@ -447,6 +447,8 @@ Save your own JavaScript in **Options → Scripts**. Test it directly with `/scr
 
 **Options → MCP Servers** connects Local AI to local or hosted MCP servers using Streamable HTTP and lists the tools they advertise. Tools cannot be used in chat yet: no tool is offered to the model.
 
+![Options → MCP Servers](media/options_mcp_servers.png)
+
 ### Add a local server
 
 1. Start an MCP server on a loopback address, for example at `http://127.0.0.1:3000/mcp`.

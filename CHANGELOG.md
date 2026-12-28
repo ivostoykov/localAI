@@ -1,5 +1,16 @@
 # Local AI - Changelog
 
+## [1.35.15] - 2026-12-28
+
+### New
+
+- **Options → MCP Servers** connects to local or hosted MCP servers and lists their tools. Tools cannot be used in chat yet (#235). See the [guide](documentation.md#mcp-servers).
+- Some servers, such as Product Hunt, refuse browser extensions. **Connect without the Origin header** lets you connect to one you trust. It is off by default and applies only to that server's address (#235).
+
+### Changes
+
+- New permission `declarativeNetRequestWithHostAccess`, used only for the option above (#235).
+
 ## [1.35.14] - 2026-12-24
 
 ### Fixes
