@@ -1,5 +1,17 @@
 # Local AI - Changelog
 
+## [1.35.16] - 2026-12-28
+
+### New
+
+- Models can now use tools from your MCP servers. Tick the tools to offer in **Options → MCP Servers**; none is ticked at first, and the page shows how much of the model's context they take (#237). See the [guide](documentation.md#mcp-servers).
+- Before a tool runs, a separate window shows the server, the tool and the exact arguments, and you allow it once or refuse. **Allow read-only tools without asking** skips the window for tools the server marks as read-only, unless the request contains text from elsewhere, such as a page or an attachment (#237).
+- The **MCP** button in the sidebar switches a server off for one conversation (#237).
+
+### Changes
+
+- While MCP tools are offered, scripts you allowed to run without asking will ask again (#237).
+
 ## [1.35.15] - 2026-12-28
 
 ### New

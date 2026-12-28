@@ -65,7 +65,7 @@ The extension uses data only to provide the features described here. The develop
 
 - Delete one conversation or all of them in the sessions dialog.
 - Delete prompts, skills and scripts, and clear the script run log, in Options.
-- Disable an MCP tool, switch its server off for a conversation, reset its permission or disconnect the server in Options. Disconnect deletes the token and session; Remove deletes the entry and cached tools. MCP data is not synced and is not included in **Export All**. MCP results already kept in a conversation remain until you delete that conversation.
+- Disable an MCP tool, reset its server’s permission or disconnect the server in Options. Switch a server off for one conversation in the sidebar. Disconnect deletes the token and session; Remove deletes the entry and cached tools. MCP data is not synced and is not included in **Export All**. An MCP result stays in its conversation until your next message there; answers based on it remain until you delete the conversation.
 - Export your settings, prompts, skills and scripts with **Export All**.
 - Removing the extension removes the data it stored in that browser. Settings already copied to a browser account are managed there.
 

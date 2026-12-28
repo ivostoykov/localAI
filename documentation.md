@@ -466,7 +466,9 @@ Product Hunt's MCP server is `https://mcp.producthunt.com/mcp` and needs no auth
 2. Click **Save server**, then **Connect**. Its tools are listed without sign-in.
 3. Expand the tools, enter `search` in the filter if you want, and tick `search_products`. Its size and rough token estimate are shown next to it. Leave the other tools unticked.
 4. Choose **When tools are called**: **Ask every time**, or **Allow read-only tools without asking** for read-only tools such as `search_products`.
-5. In the sidebar, ask a tool-capable model to find browser extensions. If the model calls `search_products`, the approval window shows the server, address, tool, exact arguments, whether it can change data, whether outside text is included, and which model receives the result. Choose **Allow once** or **Refuse**. The result is sent to the model and appears in the sidebar answer; the result is also kept in the conversation.
+5. In the sidebar, ask a tool-capable model to find browser extensions. If the model calls `search_products`, the approval window shows the server, address, tool, exact arguments, whether it can change data, whether outside text is included, and which model receives the result. Choose **Allow once** or **Refuse**. The model uses the result to answer in the sidebar. The result itself stays in the conversation until your next message there; the answer stays.
+
+Tools with many options, such as this one, need a capable model. A small local model may fill in options wrongly; Local AI then tells it which one is wrong, sends nothing to the server, and the model may give up or answer from memory. If the answer names products without an approval window or an **MCP response received** status, no search took place.
 
 ### Choosing tools, permissions and size
 
@@ -485,9 +487,13 @@ When a server has more than 10 tools, a filter field appears for its list. Typin
 
 ### Switching a server off for one conversation
 
+![MCP servers in the sidebar](media/mcp_sidebar.png)
+
 Next to the sidebar's tools button, the **MCP** control lists the connected servers that have ticked tools, with a switch for each and the number of tools offered. Hidden when the list is empty or tools are switched off, it follows the active conversation. Switch a server off to stop offering its tools in that conversation; other conversations are unaffected. The newest 500 conversations keep their switches.
 
 ### Approval window
+
+![MCP approval window](media/mcp_approval.png)
 
 Before an MCP call runs, a separate approval window shows the server, address, tool, exact outgoing arguments, whether the tool can change data, whether the request contains outside text, and which model receives the result. The arguments are shown in full and scroll when long.
 
