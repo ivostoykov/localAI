@@ -49,6 +49,8 @@ importBackgroundScript('jslib/sessions.js');
 importBackgroundScript('jslib/session-repository.js');
 importBackgroundScript('jslib/skill-recipe.js');
 importBackgroundScript('jslib/skill-library.js');
+importBackgroundScript('jslib/mcp-client.js');
+importBackgroundScript('jslib/mcp-servers.js');
 importBackgroundScript('jslib/skill-recipe-run.js');
 importBackgroundScript('jslib/internal-tools.js');
 importBackgroundScript('jslib/search-engines.js');
@@ -184,6 +186,13 @@ async function handleRuntimeMessage(request, sender) {
     }
 
     switch (request.action) {
+        case 'mcpList':
+        case 'mcpSave':
+        case 'mcpConnect':
+        case 'mcpRefresh':
+        case 'mcpDisconnect':
+        case 'mcpRemove':
+            return mcpMessage(request, sender);
         case 'scriptConsent':
             return scriptConsentMessage(sender, request.choice);
         case 'testUserScript':
