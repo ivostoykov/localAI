@@ -1,6 +1,6 @@
 # Privacy Policy for Local AI helper
 
-Effective date: 23 December 2026
+Effective date: 28 December 2026
 
 This policy covers the Local AI helper browser extension (localAI) for Chrome, Firefox and browsers based on them.
 
@@ -20,6 +20,7 @@ This policy covers the Local AI helper browser extension (localAI) for Chrome, F
 - custom prompts, skills and scripts
 - the script run log: up to 1,000 entries for up to 90 days, with the site, time, script name, decision, outcome and up to 1 KiB of parameters, but not the results
 - cached model lists and small interface preferences
+- MCP server entries, bearer tokens, session identifiers and cached tool catalogues in the extension-local IndexedDB database `LocalAIMcp`, kept unencrypted and not synced
 
 **In the browser's sync storage:** the settings from the Options page, such as endpoint addresses, model names, system instructions, personal information you enter there and page filters. If you are signed in to your browser and sync is on, the browser may copy these settings to your Google, Mozilla or other browser account, under that provider's terms.
 
@@ -38,6 +39,7 @@ The extension does not encrypt the data it stores. Anyone with access to your br
 | You attach a document that needs converting | The document | The document converter you configure |
 | You dictate a prompt (Chrome) | Your voice, which the browser may process online | The browser's speech service |
 | You run a script | Whatever the script itself sends, if anything | Decided by the script you saved |
+| You connect to an MCP server, refresh its tools or disconnect | MCP protocol requests for discovery and the tool list; the bearer token if you configured one; the extension's `Origin` header unless you chose to omit it | The MCP server you configure |
 
 The endpoint is normally on your own computer. If you set one elsewhere, its operator receives the data. As with any web request, a service you contact can see your IP address. Its own privacy policy applies.
 
@@ -51,6 +53,7 @@ Web searches and links ask for your permission first, unless you chose **Always 
 - **Storage:** for the data described above.
 - **Offscreen document (Chrome) and microphone:** for dictation, only after you grant microphone access.
 - **User scripts (optional):** to run the scripts you saved. Requested only when you enable scripts.
+- **Declarative Net Request with host access:** to remove the `Origin` header for a server where you opted in to **Connect without the Origin header**. The rule matches only that exact server URL and only requests from the extension background, never web pages.
 
 ## Use of data
 
@@ -60,6 +63,7 @@ The extension uses data only to provide the features described here. The develop
 
 - Delete one conversation or all of them in the sessions dialog.
 - Delete prompts, skills and scripts, and clear the script run log, in Options.
+- Disconnect an MCP server to delete its token and session, or remove it to delete its entry and cached tools, in Options. MCP data is not synced and is not included in **Export All**.
 - Export your settings, prompts, skills and scripts with **Export All**.
 - Removing the extension removes the data it stored in that browser. Settings already copied to a browser account are managed there.
 

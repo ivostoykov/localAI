@@ -1,0 +1,56 @@
+#mcpServers label:not([hidden]) { display: block; margin: .6rem 0; }
+#mcpServers input[type=text],
+#mcpServers input[type=url],
+#mcpServers input[type=password],
+#mcpServers select {
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    max-width: 40rem;
+    padding: .45rem;
+}
+#mcpServers [hidden] { display: none; }
+#mcpServers .help-text { overflow-wrap: anywhere; max-width: 40rem; }
+#mcpServers button { min-width: 0; width: auto; }
+#mcpServerList { list-style: none; padding: 0; }
+.mcp-server {
+    border-top: 1px solid #ccc;
+    padding: .5rem 0;
+    min-width: 0;
+}
+.mcp-server-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem .75rem;
+    min-width: 0;
+}
+.mcp-server-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.mcp-server-status {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.mcp-server-url,
+.mcp-server-meta,
+.mcp-server-error {
+    margin: .25rem 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+.mcp-server-meta { color: #555; }
+.mcp-server-error { color: #a12020; }
+.mcp-server-actions,
+.mcp-form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .4rem;
+    margin: .5rem 0;
+}
+.mcp-server-tools { margin: .25rem 0; min-width: 0; }
+.mcp-server-tools summary { cursor: pointer; overflow-wrap: anywhere; }
+.mcp-server-tools ul { padding-left: 1.25rem; }
+.mcp-server-tools li { margin: .35rem 0; overflow-wrap: anywhere; }
+.mcp-server-tools p { margin: .15rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
