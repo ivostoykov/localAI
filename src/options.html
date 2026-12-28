@@ -372,9 +372,11 @@
         <section id="mcpServers" class="content-section invisible">
           <div class="container">
             <h1>MCP Servers</h1>
-            <p>Connect to local or hosted MCP servers and list the tools they offer. No tool is offered to the model yet.</p>
+            <p>Ticked tools on connected servers are offered to tool-capable models. Arguments are sent to the server, and results go to the configured model, which may be a cloud model.</p>
             <p class="help-text">Use HTTPS, or HTTP only for localhost, 127.0.0.0/8 or [::1]. Bearer tokens are sent only over HTTPS.</p>
             <p id="mcpStatus" role="status"></p>
+            <p id="mcpTotalSummary"></p>
+            <p id="mcpTotalWarning" class="mcp-warning" hidden></p>
             <p id="mcpEmpty">No MCP servers yet.</p>
             <ul id="mcpServerList"></ul>
             <h2 id="mcpFormTitle">Add server</h2>
@@ -412,9 +414,20 @@
       <p class="mcp-server-meta"></p>
       <p class="mcp-server-error" hidden></p>
       <div class="mcp-server-actions"></div>
+      <label>When tools are called
+        <select form="optionsMcpForm" class="mcp-permission-select">
+          <option value="ask">Ask every time</option>
+          <option value="readonly">Allow read-only tools without asking</option>
+        </select>
+      </label>
+      <p class="mcp-server-summary"></p>
+      <p class="mcp-server-warning mcp-warning" hidden></p>
       <details class="mcp-server-tools">
         <summary></summary>
-        <ul></ul>
+        <label class="mcp-tool-filter" hidden>Filter tools
+          <input form="optionsMcpForm" type="search" class="mcp-tool-filter-input" autocomplete="off">
+        </label>
+        <ul class="mcp-tool-list"></ul>
       </details>
     </li>
   </template>

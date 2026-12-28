@@ -2718,11 +2718,13 @@ async function checkCommandHandler(userInput) {
             case 'tool':
             case 'tools':
                 shadowRoot?.querySelector('#toolFunctions')?.classList.remove('disabled');
+                if (typeof refreshMcpServersControl === 'function') { void refreshMcpServersControl(); }
                 res = true;
                 break;
             case 'notool':
             case 'notools':
                 shadowRoot?.querySelector('#toolFunctions')?.classList.add('disabled');
+                if (typeof refreshMcpServersControl === 'function') { void refreshMcpServersControl(); }
                 res = true;
                 break;
             case 'debug':

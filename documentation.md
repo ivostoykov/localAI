@@ -445,7 +445,7 @@ Save your own JavaScript in **Options → Scripts**. Test it directly with `/scr
 
 ## MCP Servers
 
-**Options → MCP Servers** connects Local AI to local or hosted MCP servers using Streamable HTTP and lists the tools they advertise. Tools cannot be used in chat yet: no tool is offered to the model.
+**Options → MCP Servers** connects Local AI to local or hosted MCP servers using Streamable HTTP, lists the tools they advertise and lets you choose which tools the model may use. Ticked tools on connected servers are offered to tool-capable models. Arguments are sent to the server, and results go to the configured model, which may be a cloud model.
 
 ![Options → MCP Servers](media/options_mcp_servers.png)
 
@@ -453,19 +453,60 @@ Save your own JavaScript in **Options → Scripts**. Test it directly with `/scr
 
 1. Start an MCP server on a loopback address, for example at `http://127.0.0.1:3000/mcp`.
 2. In **Options → MCP Servers**, enter a name and the exact server URL. Choose **None** for authentication.
-3. Click **Save server**, then **Connect**. The status changes to **Connected** and the tool count appears.
-4. Expand the tool count to read each tool's name and description. **Refresh tools** updates the cached list; a failed refresh keeps the previous list.
+3. Click **Save server**, then **Connect**. The status changes to **Connected**, and the server's tools appear.
+4. Expand the tool list and tick the tools you want to offer. Each tick is saved immediately; there is no Save button for tools. **Refresh tools** updates the cached list; a failed refresh keeps the previous list.
 
 Only `https:` URLs are accepted, except `http:` on `localhost`, `127.0.0.0/8` and `[::1]`. URLs with a user name, password or fragment are rejected.
 
-### Product Hunt
+### Worked example: Product Hunt `search_products`
 
-Product Hunt's MCP server is `https://mcp.producthunt.com/mcp` and needs no authentication. It rejects requests that carry a browser-extension `Origin` header, so when adding it:
+Product Hunt's MCP server is `https://mcp.producthunt.com/mcp` and needs no authentication. It rejects requests that carry a browser-extension `Origin` header.
 
-1. Set the name to `Product Hunt` and the URL to `https://mcp.producthunt.com/mcp`.
-2. Choose **None** for authentication.
-3. Tick **Connect without the Origin header**. Leave it off for every server you do not trust.
-4. Click **Save server**, then **Connect**. Its tools are listed without sign-in.
+1. Add a server named `Product Hunt` with the URL `https://mcp.producthunt.com/mcp`, choose **None** for authentication, and tick **Connect without the Origin header**. Leave it off for every server you do not trust.
+2. Click **Save server**, then **Connect**. Its tools are listed without sign-in.
+3. Expand the tools, enter `search` in the filter if you want, and tick `search_products`. Its size and rough token estimate are shown next to it. Leave the other tools unticked.
+4. Choose **When tools are called**: **Ask every time**, or **Allow read-only tools without asking** for read-only tools such as `search_products`.
+5. In the sidebar, ask a tool-capable model to find browser extensions. If the model calls `search_products`, the approval window shows the server, address, tool, exact arguments, whether it can change data, whether outside text is included, and which model receives the result. Choose **Allow once** or **Refuse**. The result is sent to the model and appears in the sidebar answer; the result is also kept in the conversation.
+
+### Choosing tools, permissions and size
+
+Each server has a permission choice:
+
+- **Ask every time** (default): every call needs approval.
+- **Allow read-only tools without asking**: tools marked read-only may run without the approval window. It never covers a tool that always asks.
+
+Each tool has a tick box, its name and description, its size, and **Always asks** where the server's annotations do not establish that the tool is read-only and non-destructive. A tool always asks unless its annotations have `readOnlyHint: true` and `destructiveHint` is not true. Server annotations are not trusted to prove safety. With **Allow read-only tools without asking**, a call still asks when the request contains outside text from anywhere but that server in this reply: page content, attachments, recipe results, any other tool's result, another server's result, or an earlier outside turn.
+
+Tools whose schema uses unsupported keywords are shown disabled with the reason and cannot be ticked. Only ticked tools of a connected server are offered. A refresh disables new tools and tools whose name, title, description, schema or annotations changed; unchanged tools keep their tick. Changing the URL, authentication or token clears every tick and resets the server permission to **Ask every time**. Disconnecting resets the permission to **Ask every time** and keeps the ticks.
+
+Per server and in total, Options shows how many tools are ticked, their combined definition size in kB and a rough token estimate (four characters per token). Only connected servers count in the total. Above 16 kB a warning appears, without blocking you.
+
+When a server has more than 10 tools, a filter field appears for its list. Typing filters by name, title and description.
+
+### Switching a server off for one conversation
+
+Next to the sidebar's tools button, the **MCP** control lists the connected servers that have ticked tools, with a switch for each and the number of tools offered. Hidden when the list is empty or tools are switched off, it follows the active conversation. Switch a server off to stop offering its tools in that conversation; other conversations are unaffected. The newest 500 conversations keep their switches.
+
+### Approval window
+
+Before an MCP call runs, a separate approval window shows the server, address, tool, exact outgoing arguments, whether the tool can change data, whether the request contains outside text, and which model receives the result. The arguments are shown in full and scroll when long.
+
+**Refuse** is focused first; **Allow once** runs the call once. Esc, closing the window, stopping the reply or five minutes without an answer refuses it. One window handles one call at a time. If the same tool with the same arguments was refused earlier in the reply, it is refused without asking again. If you switch the server off, disable the tool or disconnect after approving, the call is rechecked and nothing is sent.
+
+### Disabling a tool, resetting permission and disconnecting
+
+- Untick a tool in **Options → MCP Servers** to stop offering it at once.
+- Choose **Ask every time** for the server to reset its permission to ask for every call. Changing the URL, authentication or token also resets the permission and clears all ticks.
+- **Disconnect** stops the session, deletes the token and resets the permission to **Ask every time** while keeping the cached tools and ticks.
+- **Remove** deletes the server entry, token, cached tools and ticks. Removing the extension deletes all MCP data.
+
+### Timeouts and unknown outcomes
+
+A call that may write data is sent at most once. After a timeout, lost connection, cancellation or an unreadable reply, the outcome is unknown: check the server before trying again. A read-only call may be retried once, and only when its session has expired.
+
+### Limits
+
+Each call has 60 seconds, up to 10 attempts per reply (including refused calls), and a 4 MiB response limit. Up to 64 KiB of a result is passed to the model, cut with a visible note. Returned content other than text is named without fetching it; links are not followed automatically. Tool results are labelled as data from an external server, not instructions, and count as outside text on later turns. While any MCP tool is offered, script grants treat the request as outside.
 
 ### Authentication
 
@@ -477,9 +518,9 @@ Some servers refuse browser extensions. Ticking **Connect without the Origin hea
 
 ### What is sent and stored
 
-Connecting and refreshing send MCP protocol requests only to the configured server: its URL is contacted directly, with the bearer token in the `Authorization` header when one is set, and with the extension's `Origin` header unless you ticked the checkbox. Prompts, conversations, page content and other servers' data are not sent. As with any web request, the server sees your IP address.
+Connecting, refreshing and running tools contact the configured server directly: its URL receives MCP protocol requests, the bearer token in the `Authorization` header when one is set, the exact tool arguments whenever a call runs (including a read-only call allowed without asking), and the extension's `Origin` header unless you ticked the checkbox. The model writes the arguments, so they can contain anything in the request, including prompts, conversations, page content or other servers' data. This is why calls with outside text always ask for approval. The tool result then goes to the configured AI endpoint, which may be a cloud model. As with any web request, the server sees your IP address.
 
-Each server entry, its bearer token, session identifier and cached tool catalogue are stored in the extension-local IndexedDB database `LocalAIMcp`, opened only by the background. The data is not encrypted, is not synced to a browser account and is not included in **Export All**. **Disconnect** ends the session and deletes the token but keeps the cached tools. **Remove** deletes the entry, token, session and cached tools. Removing the extension deletes the database. A clean install makes no MCP requests, and disconnected servers are contacted only by **Connect**.
+Each server entry, its bearer token, session identifier, cached tool catalogue, ticked tools, permission choice and per-conversation switches are stored in the extension-local IndexedDB database `LocalAIMcp`, opened only by the background. Conversation records, including MCP tool results, are stored with the rest of the conversation. The data is not encrypted, is not synced to a browser account and is not included in **Export All**. Removing the extension deletes the database. A clean install makes no MCP requests, and disconnected servers are contacted only by **Connect**.
 
 The client uses MCP Streamable HTTP. It tries protocol version 2026-07-28 first and falls back to the 2025-11-25 handshake; the server may negotiate 2025-06-18 or 2025-03-26. The older HTTP+SSE transport (2024-11-05) is not supported.
 
@@ -503,6 +544,8 @@ The client uses MCP Streamable HTTP. It tries protocol version 2026-07-28 first 
 | `not-found` | The server was removed or no longer exists. Reload the list. |
 | `origin-rule` | The browser could not install or remove the rule for the `Origin` header. Two servers with the same URL must use the same Origin setting while connected. |
 | `storage` | The extension could not read or write its local storage. Reload the Options page. |
+| `unsupported-tool` | The tool's schema uses a keyword this extension does not support. It stays disabled in Options. |
+| `invalid-permission` | Choose **Ask every time** or **Allow read-only tools without asking**. |
 
 ## Skills
 
