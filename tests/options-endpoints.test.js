@@ -10,11 +10,14 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf-8');
 const OPTIONS_SOURCE = read('src/options.js');
 const EXPORTED_API = ['loadSettings', 'saveSettings', 'attachDataListListeners', 'getOptions', 'importAllFromFile'];
 
-function loadPage() {
+async function loadPage() {
     const dom = new JSDOM(read('src/options.html'), { runScripts: 'outside-only' });
     const { window } = dom;
+    const sendMessage = vi.fn(async message => message?.action === 'getDecisionModels'
+        ? { status: 'success', models: [], groups: { local: [], cloud: [] } }
+        : { status: 'unreachable' });
     window.chrome = {
-        runtime: { getManifest: () => ({ name: 'Local AI helper', version: '1.35.17' }) },
+        runtime: { getManifest: () => ({ name: 'Local AI helper', version: '1.35.17' }), sendMessage },
         storage: { ...fakeBrowser.storage, onChanged: { addListener: vi.fn() } }
     };
     window.confirm = vi.fn(() => true);
@@ -28,6 +31,8 @@ ${read('src/jslib/skill-library.js')}
 ${read('src/jslib/user-scripts.js')}
 ${read('src/options-skills.js')}
 ${OPTIONS_SOURCE}\n;window.__api = { ${EXPORTED_API.join(', ')} };`);
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalled());
+    await new Promise(resolve => setTimeout(resolve, 0));
     return { window, document: window.document, api: window.__api };
 }
 
@@ -71,8 +76,9 @@ describe('Options endpoint fields', () => {
             ]
         };
         await fakeBrowser.storage.sync.set({ laiOptions: stored });
-        const { document, api } = loadPage();
+        const { document, api } = await loadPage();
         const setSpy = vi.spyOn(fakeBrowser.storage.sync, 'set');
+        setSpy.mockClear();
 
         await api.loadSettings();
 
@@ -106,7 +112,7 @@ describe('Options endpoint fields', () => {
             urlList: ['http://old.example:11434/api/chat', 'http://saved.example:11434/api/chat'],
             embedUrlList: ['http://embed-saved.example:11434/api/embed']
         } });
-        const { document, api } = loadPage();
+        const { document, api } = await loadPage();
         await api.loadSettings();
         const notice = document.getElementById('savedUrlNotice');
         const noticeText = notice.textContent;
@@ -135,7 +141,7 @@ describe('Options endpoint fields', () => {
     });
 
     it('shows the default aiUrl only when the key is missing and keeps a stored empty value', async () => {
-        const first = loadPage();
+        const first = await loadPage();
         await first.api.loadSettings();
         expect(first.document.getElementById('aiUrl').value).toBe('http://localhost:11434/api/chat');
         expect(await fakeBrowser.storage.sync.get('laiOptions')).toEqual({});
@@ -148,7 +154,7 @@ describe('Options endpoint fields', () => {
     });
 
     it('shows old lists after an import and clears the notice on a later import without them', async () => {
-        const { window, document, api } = loadPage();
+        const { window, document, api } = await loadPage();
         await api.loadSettings();
         expect(document.getElementById('savedUrlNotice').hidden).toBe(true);
 
@@ -176,12 +182,93 @@ describe('Options endpoint fields', () => {
         expect(Object.hasOwn(laiOptions, 'embedUrlList')).toBe(false);
     });
 
+    it('opens the general section and names every invalid URL field without saving', async () => {
+        const { window, document, api } = await loadPage();
+        await api.loadSettings();
+        const form = document.getElementById('laiOptionsForm');
+        document.getElementById('general').classList.add('invisible');
+        document.getElementById('prompts').classList.remove('invisible');
+        document.getElementById('aiUrl').value = '192.168.1.20:11434/api/chat';
+        document.getElementById('embedUrl').value = '192.168.1.20:11434/api/embed';
+        const setSpy = vi.spyOn(fakeBrowser.storage.sync, 'set');
+        setSpy.mockClear();
+
+        await api.saveSettings({ preventDefault() {}, target: form });
+
+        expect(document.getElementById('general').classList.contains('invisible')).toBe(false);
+        expect(document.getElementById('prompts').classList.contains('invisible')).toBe(true);
+        expect(document.activeElement).toBe(document.getElementById('aiUrl'));
+        expect(document.querySelector('.message-box').textContent)
+            .toBe('Endpoint and Embedding Endpoint need addresses starting with http:// or https://.');
+        expect(setSpy).not.toHaveBeenCalled();
+        setSpy.mockRestore();
+    });
+
+    it.each([
+        ['aiUrl', 'Endpoint'],
+        ['embedUrl', 'Embedding Endpoint'],
+        ['decisionModelUrl', 'Decision model endpoint'],
+        ['tika', 'Document Converter']
+    ])('names an invalid %s from another section', async (id, label) => {
+        const { document, api } = await loadPage();
+        await api.loadSettings();
+        const form = document.getElementById('laiOptionsForm');
+        document.getElementById('general').classList.add('invisible');
+        document.getElementById('mcpServers').classList.remove('invisible');
+        document.getElementById(id).value = '192.168.1.20:11434/api/chat';
+        const setSpy = vi.spyOn(fakeBrowser.storage.sync, 'set');
+        setSpy.mockClear();
+
+        await api.saveSettings({ preventDefault() {}, target: form });
+
+        expect(document.getElementById('general').classList.contains('invisible')).toBe(false);
+        expect(document.getElementById('mcpServers').classList.contains('invisible')).toBe(true);
+        expect(document.activeElement).toBe(document.getElementById(id));
+        expect(document.querySelector('.message-box').textContent)
+            .toBe(`${label} needs an address starting with http:// or https://.`);
+        expect(setSpy).not.toHaveBeenCalled();
+        setSpy.mockRestore();
+    });
+
+    it('reports invalid URL fields from Save and Ctrl+S without changing the other forms', async () => {
+        const { window, document, api } = await loadPage();
+        for (const id of ['optionsSkillForm', 'optionsScriptsForm', 'optionsMcpForm']) {
+            expect(document.getElementById(id).hasAttribute('novalidate'), id).toBe(false);
+        }
+        await api.loadSettings();
+        const form = document.getElementById('laiOptionsForm');
+        expect(form.hasAttribute('novalidate')).toBe(true);
+        const setSpy = vi.spyOn(fakeBrowser.storage.sync, 'set');
+        setSpy.mockClear();
+        document.getElementById('aiUrl').value = '192.168.1.20:11434/api/chat';
+        document.getElementById('prompts').classList.remove('invisible');
+        document.getElementById('general').classList.add('invisible');
+
+        document.getElementById('btnSaveForm').click();
+        await vi.waitFor(() => expect(document.querySelector('.message-box').textContent)
+            .toBe('Endpoint needs an address starting with http:// or https://.'));
+        expect(document.getElementById('general').classList.contains('invisible')).toBe(false);
+        expect(document.activeElement).toBe(document.getElementById('aiUrl'));
+
+        document.querySelector('.message-box').textContent = '';
+        document.getElementById('aiUrl').value = 'http://localhost:11434/api/chat';
+        document.getElementById('prompts').classList.remove('invisible');
+        document.getElementById('general').classList.add('invisible');
+        document.getElementById('tika').value = '192.168.1.20:6335';
+        document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true }));
+        await vi.waitFor(() => expect(document.querySelector('.message-box').textContent)
+            .toContain('Document Converter needs an address starting with http:// or https://.'));
+        expect(document.getElementById('general').classList.contains('invisible')).toBe(false);
+        expect(setSpy).not.toHaveBeenCalled();
+        setSpy.mockRestore();
+    });
+
     it('copies and tests URL inputs while the model list controls stay unchanged', async () => {
         await fakeBrowser.storage.sync.set({ laiOptions: {
             aiUrl: 'http://localhost:11434/api/chat',
             embedUrl: 'http://localhost:11434/api/embed'
         } });
-        const { window, document, api } = loadPage();
+        const { window, document, api } = await loadPage();
         await api.loadSettings();
         await api.attachDataListListeners();
 

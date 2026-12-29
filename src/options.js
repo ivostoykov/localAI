@@ -221,6 +221,13 @@ async function saveSettings(e) {
             return;
         }
 
+        const invalidControls = Array.from(elements).filter(element =>
+            element.willValidate !== false && !element.checkValidity());
+        if (invalidControls.length > 0) {
+            await showInvalidFormFields(invalidControls);
+            return;
+        }
+
         for (let i = 0; i < elements.length; i++) {
             const element = elements[i];
             console.debug(`[${getLineNumber()}]: ${element?.id} is ${element?.type}`);
@@ -337,6 +344,34 @@ function attachListeners(e) {
     document.getElementById("dlgBtnCancel").addEventListener('click', e => { e.preventDefault(); closeDialog(e); });
 
     document.getElementById('fileInput').addEventListener('change', importFromFile);
+}
+
+function invalidFieldLabel(control) {
+    const label = control.labels?.[0]?.textContent || control.getAttribute('aria-label') || control.id || 'field';
+    return label.trim().replace(/:$/, '') || 'field';
+}
+
+async function showInvalidFormFields(invalidControls) {
+    const first = invalidControls[0];
+    const section = first.closest('.content-section');
+    if (section && section.classList.contains('invisible')) {
+        await selectOptionsSection(section.id);
+    }
+    first.focus();
+    const urlFields = invalidControls.filter(control => control.type === 'url');
+    const otherFields = invalidControls.filter(control => control.type !== 'url');
+    const parts = [];
+    if (urlFields.length > 0) {
+        const names = urlFields.map(invalidFieldLabel);
+        parts.push(names.length === 1
+            ? `${names[0]} needs an address starting with http:// or https://`
+            : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} need addresses starting with http:// or https://`);
+    }
+    if (otherFields.length > 0) {
+        const names = otherFields.map(invalidFieldLabel);
+        parts.push(`${names.join(', ')} ${names.length === 1 ? 'needs a valid value' : 'need valid values'}`);
+    }
+    showMessage(`${parts.join('. ')}.`, 'error');
 }
 
 function savedUrlNoticeEntries(formData = {}) {

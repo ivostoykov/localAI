@@ -829,13 +829,6 @@ async function refreshCloudModelListBtnClick(event) {
 async function fillAndShowModelList(modelPayload = []) {
     const shadowRoot = getShadowRoot();
     const modelList = shadowRoot.querySelector('#availableModelList');
-    let modelsDropDown = shadowRoot.querySelector('#modelList');
-    if (!modelsDropDown) {
-        modelsDropDown = document.createElement('select');
-        modelsDropDown.id = 'modelList';
-        modelsDropDown.hidden = true;
-        shadowRoot.appendChild(modelsDropDown);
-    }
     const buildComparableNames = (modelName = '') => {
         const variants = [];
         const push = value => {
@@ -865,15 +858,12 @@ async function fillAndShowModelList(modelPayload = []) {
         const modelNames = new Set(getComparableModelNames(model));
         return buildComparableNames(modelName).some(name => modelNames.has(name));
     };
-    let opt = modelsDropDown.options[0] || null;
     if (!modelList) {
         console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ERROR: Failed to find model list!`, modelList);
         showMessage('Failed to find model list!', 'error');
         return;
     }
 
-    modelsDropDown.replaceChildren();
-    if (opt) { modelsDropDown.appendChild(opt); }
     const laiOptions = await getOptions();
     const groups = Array.isArray(modelPayload)
         ? {
@@ -895,14 +885,6 @@ async function fillAndShowModelList(modelPayload = []) {
     modelList.querySelectorAll('.model-list-tab').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.tab === activeTab);
     });
-
-    for (let idx = 0; idx < models.length; idx++) {
-        const model = models[idx];
-        opt = document.createElement('option');
-        opt.text = opt.value = model.name;
-        opt.selected = model.name === selectedModelName;
-        modelsDropDown.appendChild(opt);
-    }
 
     ['local', 'cloud'].forEach(tabName => {
         const panel = modelList.querySelector(`.model-list-panel[data-panel="${tabName}"]`);
@@ -956,10 +938,6 @@ async function fillAndShowModelList(modelPayload = []) {
             item.addEventListener('click', async event => {
                 event.stopPropagation();
                 closeModelListMenu();
-                const matchingOption = Array.from(modelsDropDown.options).findIndex(option => option.value === model.name);
-                if (matchingOption > -1) {
-                    modelsDropDown.selectedIndex = matchingOption;
-                }
                 await swapActiveModel(event, model.name);
             });
             panel.appendChild(item);
