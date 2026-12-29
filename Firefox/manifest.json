@@ -5,6 +5,7 @@
   "options_page": "options.html",
   "optional_permissions": ["userScripts"],
   "permissions": [
+    "identity",
     "declarativeNetRequestWithHostAccess",
     "activeTab",
     "storage",
@@ -30,6 +31,7 @@
       "jslib/skill-library.js",
       "jslib/mcp-schema.js",
       "jslib/mcp-client.js",
+      "jslib/mcp-oauth.js",
       "jslib/mcp-servers.js",
       "jslib/mcp-tools.js",
       "jslib/skill-recipe-run.js",

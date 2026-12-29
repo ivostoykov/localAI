@@ -36,7 +36,7 @@ const mcpClient = (() => {
         try { return JSON.parse(text); } catch { fail('malformed'); }
     }
 
-    async function read(response, sse, id) {
+    async function read(response, sse, id, limit = 4 * 1024 * 1024) {
         const reader = response.body?.getReader();
         if (!reader) return '';
         const decoder = new TextDecoder();
@@ -45,7 +45,7 @@ const mcpClient = (() => {
             while (true) {
                 const { done, value } = await reader.read();
                 size += value?.byteLength || 0;
-                if (size > 4 * 1024 * 1024) fail('too-large');
+                if (size > limit) fail('too-large');
                 buffer += decoder.decode(value, { stream: !done });
                 if (sse) {
                     const lines = buffer.split(/\r\n|\n|\r(?!$)/);
@@ -68,9 +68,33 @@ const mcpClient = (() => {
         }
     }
 
+    function bearerChallenge(header) {
+        const fields = {};
+        let bearer = false;
+        // A comma outside a quoted string separates parameters or starts another scheme.
+        for (const [part] of (header || '').matchAll(/(?:[^",]|"(?:[^"\\]|\\.)*")+/g)) {
+            let item = part.trim();
+            const scheme = /^([^\s=]+)(?:\s+|$)/.exec(item);
+            if (scheme && !item.slice(scheme[0].length).startsWith('=')) {
+                if (bearer) break;
+                bearer = scheme[1].toLowerCase() === 'bearer';
+                item = item.slice(scheme[0].length);
+            }
+            if (!bearer) continue;
+            const param = /^([\w-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^\s"]+))$/.exec(item);
+            if (!param) continue;
+            const key = param[1].toLowerCase();
+            if (!['resource_metadata', 'scope', 'error'].includes(key)) continue;
+            if (Object.hasOwn(fields, key)) fail('malformed');
+            fields[key] = param[3] ?? param[2].replace(/\\(.)/g, '$1');
+        }
+        return { resource_metadata: fields.resource_metadata, scope: fields.scope, insufficient_scope: fields.error === 'insufficient_scope' };
+    }
+
     function headersFor(server, session) {
         const headers = { Accept: 'application/json, text/event-stream' };
-        if (server.token) headers.Authorization = 'Bearer ' + server.token;
+        const token = server.oauth?.access || server.token;
+        if (token) headers.Authorization = 'Bearer ' + token;
         if (session?.version) headers['MCP-Protocol-Version'] = session.version;
         if (session?.id) headers['Mcp-Session-Id'] = session.id;
         return headers;
@@ -112,7 +136,7 @@ const mcpClient = (() => {
         }
     }
 
-    async function exchange(server, session, transport, signal, clientInfo, setSession, call) {
+    async function exchange(server, session, transport, signal, clientInfo, setSession, call, probe = false) {
         const deadline = AbortSignal.timeout(60000);
         let sequence = 0;
         async function request(method, params = {}) {
@@ -149,6 +173,23 @@ const mcpClient = (() => {
                     response.body?.cancel().catch(() => {});
                     fail('redirect');
                 }
+                if (probe) {
+                    response.body?.cancel().catch(() => {});
+                    return response.status === 401 ? bearerChallenge(response.headers.get('www-authenticate')) : {};
+                }
+                if (server.auth === 'oauth' && [401, 403].includes(response.status)) {
+                    const challenge = bearerChallenge(response.headers.get('www-authenticate'));
+                    if (call) call.sent = false;
+                    if (challenge.insufficient_scope || response.status === 401) {
+                        response.body?.cancel().catch(() => {});
+                        if (challenge.insufficient_scope) {
+                            const scope = challenge.scope;
+                            const safe = mcpOAuth.validScopes(scope) && ![server.oauth?.access, server.oauth?.refresh].some(t => t && scope.includes(t));
+                            fail('insufficient-scope', safe ? scope.slice(0, 200) : '');
+                        }
+                        fail('auth-required');
+                    }
+                }
                 if (notification && response.ok) {
                     response.body?.cancel().catch(() => {});
                     return;
@@ -176,6 +217,14 @@ const mcpClient = (() => {
             }
             let rpc;
             try { rpc = JSON.parse(raw); } catch { /* Legacy errors may be plain text. */ }
+            if (server.oauth && rpc) {
+                const secrets = [server.oauth.access, server.oauth.refresh].filter(Boolean).sort((a, b) => b.length - a.length);
+                const mask = value => secrets.reduce((text, token) => text.replaceAll(token, '[token]'), value);
+                rpc = JSON.parse(JSON.stringify(rpc), (key, value) => {
+                    if (mask(key) !== key) fail('malformed');
+                    return string(value) ? mask(value) : value;
+                });
+            }
             const code = rpc?.error?.code;
             if (method === 'server/discover') {
                 const supported = rpc?.error?.data?.supported ?? rpc?.result?.supportedVersions;
@@ -248,6 +297,7 @@ const mcpClient = (() => {
             return { session, tools, protocolVersion: session.version, serverInfo: complete ? { name: serverInfo.name, version: serverInfo.version } : null };
         }
 
+        if (probe) return request('server/discover');
         if (call) {
             if (!session) {
                 if (server.protocolVersion === modern) session = { version: modern };
@@ -279,5 +329,8 @@ const mcpClient = (() => {
             return catalogue(await initialise());
         }
     }
-    return { discover: exchange, call: exchange, close, ProtocolError };
+    function challenge(server, transport, signal, clientInfo) {
+        return exchange(server, { version: modern }, transport, signal, clientInfo, null, null, true);
+    }
+    return { discover: exchange, call: exchange, close, ProtocolError, challenge, read };
 })();

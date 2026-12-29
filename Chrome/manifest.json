@@ -6,6 +6,7 @@
     "options_page": "options.html",
     "optional_permissions": ["userScripts"],
     "permissions": [
+        "identity",
         "declarativeNetRequestWithHostAccess",
         "activeTab",
         "storage",
