@@ -29,7 +29,7 @@ If you value privacy but still want the power of LLMs, LocalAI is for you. There
 * **Decision Model (optional):** Configure an Ollama System One decision model for structured choices and scores. It is off by default, requires Ollama 0.40.6 or later, and lists only decision-capable models; cloud models use Ollama cloud quota. A weaker model produces weaker decisions, and Ollama rejects non-decision models.
 * **Custom Prompts:** Create, store, and execute your own prompts locally for a personalised experience.
 * **[Scripts](docs/scripts.md)** let you run your own JavaScript in the current tab. Browse [examples to copy and paste](https://github.com/ivostoykov/localAI-scripts). Test a script with `/script` or name it with `!` in a prompt.
-* **MCP Servers:** Connect Local AI to local or hosted MCP servers, choose the tools to offer, approve calls, and switch servers off for a conversation from the sidebar. See [MCP Servers](documentation.md#mcp-servers).
+* **MCP Servers:** Connect Local AI to local or hosted MCP servers with a bearer token or OAuth sign-in, choose the tools to offer, approve calls, and switch servers off for a conversation from the sidebar. See [MCP Servers](documentation.md#mcp-servers).
 * **Skills:** Save reusable instructions as named skills. Select one with `$` in the prompt, or let a tool-capable model read the relevant skill on its own. Manage them in the sidebar panel or in Options. See [Skills](docs/skills.md).
 * **Backup and Transfer:** Export your settings, user prompts and skills to one file with `Export All` in the options and restore them with `Import All`. See [Export All / Import All](documentation.md#export-all--import-all).
 

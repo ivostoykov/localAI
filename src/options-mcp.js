@@ -17,11 +17,13 @@ function attachOptionsMcp() {
     const tokenInput = field('mcpToken');
     const tokenRow = field('mcpTokenRow');
     const tokenSaved = field('mcpTokenSaved');
+    const scopesInput = field('mcpScopes');
+    const scopesRow = field('mcpScopesRow');
     const omitOrigin = field('mcpOmitOrigin');
     const saveButton = field('mcpSave');
     const cancelEditButton = field('mcpCancelEdit');
     const formTitle = field('mcpFormTitle');
-    const formControls = [nameInput, urlInput, authSelect, tokenInput, omitOrigin, cancelEditButton, saveButton];
+    const formControls = [nameInput, urlInput, authSelect, tokenInput, scopesInput, omitOrigin, cancelEditButton, saveButton];
     const SIZE_WARNING_BYTES = 16 * 1024;
     let servers = [];
     let editingId = null;
@@ -144,6 +146,7 @@ function attachOptionsMcp() {
 
     function syncAuthFields() {
         tokenRow.hidden = authSelect.value !== 'bearer';
+        scopesRow.hidden = authSelect.value !== 'oauth';
     }
 
     function syncTokenSaved() {
@@ -164,6 +167,7 @@ function attachOptionsMcp() {
         urlInput.value = '';
         authSelect.value = 'none';
         tokenInput.value = '';
+        scopesInput.value = '';
         omitOrigin.checked = false;
         cancelEditButton.hidden = true;
         saveButton.textContent = 'Save server';
@@ -177,8 +181,9 @@ function attachOptionsMcp() {
         formTitle.textContent = 'Edit server';
         nameInput.value = server.name;
         urlInput.value = server.url;
-        authSelect.value = server.auth === 'bearer' ? 'bearer' : 'none';
+        authSelect.value = ['none', 'bearer', 'oauth'].includes(server.auth) ? server.auth : 'none';
         tokenInput.value = '';
+        scopesInput.value = server.requestedScopes || '';
         omitOrigin.checked = !!server.omitOrigin;
         cancelEditButton.hidden = false;
         saveButton.textContent = 'Save changes';
@@ -483,13 +488,29 @@ function attachOptionsMcp() {
         row.querySelector('.mcp-server-status').textContent = statusText;
         row.querySelector('.mcp-server-url').textContent = server.url;
 
-        const meta = [server.auth === 'bearer' ? 'Bearer token' : 'No authentication'];
+        const meta = [];
+        if (server.auth === 'oauth') {
+            meta.push('Sign in (OAuth)');
+            meta.push(server.signedIn ? 'Signed in' : 'Not signed in');
+            if (Array.isArray(server.grantedScopes)) {
+                meta.push(`Permissions: ${server.grantedScopes.length ? server.grantedScopes.join(' ') : 'none'}`);
+            }
+        } else {
+            meta.push(server.auth === 'bearer' ? 'Bearer token' : 'No authentication');
+        }
         if (server.hasToken) { meta.push('Token saved'); }
         if (server.protocolVersion) { meta.push(`Protocol ${server.protocolVersion}`); }
         if (server.serverInfo) {
             meta.push(`Server: ${server.serverInfo.name ?? ''} ${server.serverInfo.version ?? ''}`.trim());
         }
         row.querySelector('.mcp-server-meta').textContent = meta.join(' · ');
+
+        const hintElement = row.querySelector('.mcp-server-hint');
+        const signInPending = server.auth === 'oauth' && (pendingAction === 'mcpConnect' || server.status === 'connecting');
+        hintElement.hidden = !signInPending;
+        hintElement.textContent = signInPending
+            ? 'Finish signing in in the window that opened. Disconnect cancels the sign-in.'
+            : '';
 
         const errorElement = row.querySelector('.mcp-server-error');
         if (server.error) {
@@ -526,7 +547,9 @@ function attachOptionsMcp() {
             const busy = !!pendingAction;
             const canDisconnect = action === 'disconnect' && (pendingAction === 'mcpConnect' || pendingAction === 'mcpRefresh');
             const disabled = (busy && !canDisconnect) || (action === 'edit' && saving);
-            const label = labels[action];
+            const label = action === 'connect' && server.auth === 'oauth' && !server.signedIn
+                ? 'Sign in and connect'
+                : labels[action];
             const item = actionButton(label, disabled, () => {
                 if (action === 'edit') { editServer(server); return; }
                 if (document.activeElement === item) { focusState.set(server.id, { label }); }
@@ -647,7 +670,8 @@ function attachOptionsMcp() {
     async function removeServer(id) {
         const target = servers.find(server => server.id === id);
         if (!target || pending.has(id) || saving) { return; }
-        if (!window.confirm(`Remove ${target.name}? This deletes its saved token and cached tools.`)) { return; }
+        const saved = target.auth === 'oauth' ? 'saved sign-in' : 'saved token';
+        if (!window.confirm(`Remove ${target.name}? This deletes its ${saved} and cached tools.`)) { return; }
         const token = beginOperation(id, 'mcpRemove');
         const reply = await send({ action: 'mcpRemove', id });
         if (!isCurrent(id, token)) { return; }
@@ -709,6 +733,7 @@ function attachOptionsMcp() {
         };
         if (editingId) { payload.server.id = editingId; }
         if (authSelect.value === 'bearer' && tokenInput.value) { payload.server.token = tokenInput.value; }
+        if (authSelect.value === 'oauth') { payload.server.scopes = scopesInput.value; }
         try {
             const reply = await send(payload);
             if (reply.error) {

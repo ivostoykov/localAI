@@ -470,6 +470,21 @@ Product Hunt's MCP server is `https://mcp.producthunt.com/mcp` and needs no auth
 
 Tools with many options, such as this one, need a capable model. A small local model may fill in options wrongly; Local AI then tells it which one is wrong, sends nothing to the server, and the model may give up or answer from memory. If the answer names products without an approval window or an **MCP response received** status, no search took place.
 
+### Worked example: Product Hunt with sign-in
+
+`search_products` needs no sign-in. Signing in gives access to tools tied to your account, and you choose which permissions to request. Product Hunt's server rejects requests that carry a browser-extension `Origin` header, so keep **Connect without the Origin header** ticked.
+
+1. Add a server named `Product Hunt` with the URL `https://mcp.producthunt.com/mcp`, choose **Sign in (OAuth)**, and tick **Connect without the Origin header**.
+2. In **Permissions to request**, enter `mcp:account launches:read`. Leaving it blank requests whatever the server asks for, which can include write access.
+3. Click **Save server**, then **Sign in and connect**. A sign-in window opens on Product Hunt; finish the consent there and return to Options. The server's tools appear when sign-in ends.
+4. Tick the tools you want to offer and choose **When tools are called**, as in the example above.
+
+The server row shows whether you are signed in and the permissions the provider granted, when it states them. While sign-in is in progress, the row asks you to finish in the sign-in window; **Disconnect** cancels it. Closing and reopening Options shows the same state.
+
+**Permissions to request** is optional and space-separated. Leaving it blank asks for whatever the server requests: the challenge sent by the server, otherwise the permissions it advertises. The consent page may let you adjust them. Changing this field signs you out and keeps the cached tools; the next sign-in resets the server permission to **Ask every time**, and unchanged tools keep their ticks.
+
+To change account, choose **Disconnect**, then **Connect** and sign in with the other account. To keep two accounts available at once, add a second server entry for the same URL with its own sign-in.
+
 ### Choosing tools, permissions and size
 
 Each server has a permission choice:
@@ -479,7 +494,7 @@ Each server has a permission choice:
 
 Each tool has a tick box, its name and description, its size, and **Always asks** where the server's annotations do not establish that the tool is read-only and non-destructive. A tool always asks unless its annotations have `readOnlyHint: true` and `destructiveHint` is not true. Server annotations are not trusted to prove safety. With **Allow read-only tools without asking**, a call still asks when the request contains outside text from anywhere but that server in this reply: page content, attachments, recipe results, any other tool's result, another server's result, or an earlier outside turn.
 
-Tools whose schema uses unsupported keywords are shown disabled with the reason and cannot be ticked. Only ticked tools of a connected server are offered. A refresh disables new tools and tools whose name, title, description, schema or annotations changed; unchanged tools keep their tick. Changing the URL, authentication or token clears every tick and resets the server permission to **Ask every time**. Disconnecting resets the permission to **Ask every time** and keeps the ticks.
+Tools whose schema uses unsupported keywords are shown disabled with the reason and cannot be ticked. Only ticked tools of a connected server are offered. A refresh disables new tools and tools whose name, title, description, schema or annotations changed; unchanged tools keep their tick. Changing the URL, authentication or token clears every tick and resets the server permission to **Ask every time**. Disconnecting, and every interactive sign-in, resets the permission to **Ask every time** and keeps the ticks.
 
 Per server and in total, Options shows how many tools are ticked, their combined definition size in kB and a rough token estimate (four characters per token). Only connected servers count in the total. Above 16 kB a warning appears, without blocking you.
 
@@ -503,8 +518,8 @@ Before an MCP call runs, a separate approval window shows the server, address, t
 
 - Untick a tool in **Options → MCP Servers** to stop offering it at once.
 - Choose **Ask every time** for the server to reset its permission to ask for every call. Changing the URL, authentication or token also resets the permission and clears all ticks.
-- **Disconnect** stops the session, deletes the token and resets the permission to **Ask every time** while keeping the cached tools and ticks.
-- **Remove** deletes the server entry, token, cached tools and ticks. Removing the extension deletes all MCP data.
+- **Disconnect** stops the session, cancels a pending sign-in, deletes the saved token or local sign-in and resets the permission to **Ask every time** while keeping the cached tools and ticks. For a sign-in, it also asks the provider to revoke the grant where revocation is supported; check the provider's own connected applications or authorised apps settings for any access that remains.
+- **Remove** deletes the server entry, token or sign-in, cached tools and ticks. Removing the extension deletes all MCP data.
 
 ### Timeouts and unknown outcomes
 
@@ -516,7 +531,13 @@ Each call has 60 seconds, up to 10 attempts per reply (including refused calls),
 
 ### Authentication
 
-Choose **None** or **Bearer token**. A bearer token is allowed only with an `https:` URL. The token is stored in the extension's background IndexedDB and is never shown again after saving; the form shows **Token saved** when one is present. Leaving the token field blank while editing keeps the saved token. **Disconnect** deletes the token and session but keeps the cached tool list. Changing the URL or authentication method deletes all three.
+Choose **None**, **Bearer token** or **Sign in (OAuth)**. Bearer tokens and sign-in require an `https:` URL.
+
+A bearer token is stored in the extension's background IndexedDB and is never shown again after saving; the form shows **Token saved** when one is present. Leaving the token field blank while editing keeps the saved token. **Disconnect** deletes the token and session but keeps the cached tool list and ticks. Changing the URL or authentication method deletes the token, session and cached tool list.
+
+**Sign in (OAuth)** uses the server's OAuth discovery and registers this extension with the provider through dynamic client registration. Sign-in needs HTTPS and a provider that supports dynamic client registration; providers that do not are not supported. Sign-in starts only when you click **Connect** or **Sign in and connect**: refreshing tools, tool calls and extension startup never open a sign-in window. Tokens stay in the background database and are never shown again. **Permissions to request** is optional; leaving it blank requests whatever the server asks for, which can include write access. Changing it signs you out and starts a new sign-in on the next **Connect**.
+
+**Disconnect** cancels a pending sign-in, deletes the local sign-in or token and ends the session, but keeps the cached tool list and ticks. For a sign-in, it also asks the provider to revoke access where revocation is supported, with a two-second limit. Revocation can fail or be unsupported, so check the provider's own connected applications or authorised apps settings for anything left. **Remove** deletes the server entry, tokens, cached tools and ticks. Changing the URL or authentication method deletes the saved credentials and the cached tool list.
 
 ### Connect without the Origin header
 
@@ -526,7 +547,9 @@ Some servers refuse browser extensions. Ticking **Connect without the Origin hea
 
 Connecting, refreshing and running tools contact the configured server directly: its URL receives MCP protocol requests, the bearer token in the `Authorization` header when one is set, the exact tool arguments whenever a call runs (including a read-only call allowed without asking), and the extension's `Origin` header unless you ticked the checkbox. The model writes the arguments, so they can contain anything in the request, including prompts, conversations, page content or other servers' data. This is why calls with outside text always ask for approval. The tool result then goes to the configured AI endpoint, which may be a cloud model. As with any web request, the server sees your IP address.
 
-Each server entry, its bearer token, session identifier, cached tool catalogue, ticked tools, permission choice and per-conversation switches are stored in the extension-local IndexedDB database `LocalAIMcp`, opened only by the background. Conversation records, including MCP tool results, are stored with the rest of the conversation. The data is not encrypted, is not synced to a browser account and is not included in **Export All**. Removing the extension deletes the database. A clean install makes no MCP requests, and disconnected servers are contacted only by **Connect**.
+With **Sign in (OAuth)**, the first sign-in registers this extension with the provider through its registration endpoint, sending the extension's callback address and client details. Signing in opens the provider's authorisation page with the requested permissions, then exchanges the returned code at the provider's token endpoint. A token refresh contacts the provider's token endpoint. **Disconnect**, **Remove** and credential changes send a revocation request where the provider supports it. Signing in at the provider carries its own cookies and account details, as with any normal sign-in.
+
+Each server entry, its bearer token, OAuth access and refresh tokens, expiry, granted and requested permissions, issuer, client ID, session identifier, cached tool catalogue, ticked tools, permission choice and per-conversation switches are stored in the extension-local IndexedDB database `LocalAIMcp`, opened only by the background. Conversation records, including MCP tool results, are stored with the rest of the conversation. The data is not encrypted, is not synced to a browser account and is not included in **Export All**. Removing the extension deletes the database. A clean install makes no MCP requests, and disconnected servers are contacted only by **Connect**.
 
 The client uses MCP Streamable HTTP. It tries protocol version 2026-07-28 first and falls back to the 2025-11-25 handshake; the server may negotiate 2025-06-18 or 2025-03-26. The older HTTP+SSE transport (2024-11-05) is not supported.
 
@@ -536,8 +559,16 @@ The client uses MCP Streamable HTTP. It tries protocol version 2026-07-28 first 
 |---|---|
 | `invalid-name` | Enter a name for the server. |
 | `invalid-url` | Use an `https:` URL, or an `http:` URL on `localhost`, `127.0.0.0/8` or `[::1]`. Remove any user name, password or fragment. |
-| `invalid-token` / `token-required` | Enter a bearer token made of printable ASCII characters without spaces, or choose **None**. Bearer tokens require `https:`. |
-| `auth-required` | The server returned 401. Check the bearer token, or choose the correct authentication method. |
+| `invalid-token` / `token-required` | Enter a bearer token made of printable ASCII characters without spaces, or choose **None** or **Sign in (OAuth)**. Bearer tokens require `https:`. |
+| `invalid-scopes` | Enter permissions as space-separated scope names, or leave the field blank. |
+| `auth-required` | The server returned 401. Check the bearer token or choose the correct authentication method; for **Sign in (OAuth)**, choose **Connect** to sign in. |
+| `oauth-discovery` | The server's OAuth metadata is missing, invalid, or bound to another server or issuer. Check the URL. |
+| `registration-unsupported` | The provider does not support dynamic client registration, which the extension needs for sign-in. |
+| `registration-failed` | The provider refused to register the extension. Try again later. |
+| `sign-in-cancelled` | The sign-in window was closed or consent was refused. Choose **Connect** to try again. |
+| `sign-in-failed` | The sign-in reply was invalid or did not match this request. Choose **Connect** to try again. |
+| `sign-in-expired` | The sign-in expired or was revoked. Choose **Connect** to sign in again. |
+| `insufficient-scope` | The server refused the granted permissions; the message names the missing permission. Disconnect, then Connect and grant it. |
 | `origin-rejected` | The server rejected the extension `Origin` header. If you trust it, edit the server and tick **Connect without the Origin header**. |
 | `forbidden` | The server returned 403 for another reason. Check its access rules. |
 | `unreachable` / `timeout` | Check that the server is running, the URL is correct and the network is reachable. |
@@ -552,6 +583,8 @@ The client uses MCP Streamable HTTP. It tries protocol version 2026-07-28 first 
 | `storage` | The extension could not read or write its local storage. Reload the Options page. |
 | `unsupported-tool` | The tool's schema uses a keyword this extension does not support. It stays disabled in Options. |
 | `invalid-permission` | Choose **Ask every time** or **Allow read-only tools without asking**. |
+
+<!-- Browser differences: lead to complete after the installed sign-in checks in Chrome and Firefox. -->
 
 ## Skills
 
