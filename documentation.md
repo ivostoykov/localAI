@@ -308,7 +308,6 @@ A custom command is a saved prompt. For example, name it `summarise` and give it
 
 ## General Settings
 
-<!-- Screenshot placeholder for lead: replace media/options.png with the current Options screenshot showing the start panel and Check settings. -->
 <img src="media/options.png" width="1200" alt="Options"/>
 
 On a clean profile, a new install opens Options once; an update does not. Until settings are stored, a start panel at the top of General Settings links to the [install guide](docs/install.md), offers **Check settings**, and reminds you to choose a model and press **Save**. The panel goes after the first save or model choice.

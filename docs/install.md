@@ -41,10 +41,10 @@ The `ollama` command is now available in Command Prompt, PowerShell and Windows 
 3. Check that Ollama is running:
 
    ```bash
-   sudo systemctl status ollama
+   systemctl status ollama --no-pager
    ```
 
-   Type your password if asked; the characters do not appear on screen. You should see `active (running)` in the output. If it says it is stopped, start it with `sudo systemctl start ollama` and check again.
+   You should see `active (running)` in the output. If it says it is stopped, start it with `sudo systemctl start ollama` and check again.
 
 ## Allow the extension
 
@@ -100,21 +100,22 @@ Ollama must be restarted to read the new value. Ollama's documentation does not 
    Environment="OLLAMA_ORIGINS=chrome-extension://*,moz-extension://*,safari-web-extension://*"
    ```
 
-3. Save and close the editor using its usual save-and-exit keys. If Ollama is not running as a service, start it in a terminal with:
-
-   ```bash
-   OLLAMA_ORIGINS='chrome-extension://*,moz-extension://*,safari-web-extension://*' ollama serve
-   ```
-
-4. For the service, reload systemd and restart Ollama:
+3. Save and close the editor using its usual save-and-exit keys.
+4. Reload systemd and restart Ollama:
 
    ```bash
    sudo systemctl daemon-reload
    sudo systemctl restart ollama
-   sudo systemctl status ollama
+   systemctl status ollama --no-pager
    ```
 
    The last command should show `active (running)`.
+
+If Ollama is not running as a service, start it in a terminal with this command and leave the terminal open:
+
+```bash
+OLLAMA_ORIGINS='chrome-extension://*,moz-extension://*,safari-web-extension://*' ollama serve
+```
 
 ## Download a model
 
@@ -131,9 +132,10 @@ You can also choose and download a local model from the Ollama app's setup promp
 ## Finish in the extension
 
 1. Open Local AI Helper's **Options** page. On a first install it opens by itself; after an update, open it from the extension's menu.
-2. Press **Check settings**. It checks that the extension can reach Ollama and that a model is available. If it reports that website access is missing in Firefox, press **Allow access** and allow the request.
-3. In the **Model** list, choose `gemma4:e2b`.
+2. Press the reload button beside the **Model** list (the circular arrow). On a first install the list is empty until you press it.
+3. Choose `gemma4:e2b` from the **Model** list.
 4. Press **Save**. You should see **Settings saved**. The start panel disappears after your first save or model choice.
+5. Press **Check settings**. It reports a missing model until you have chosen one, so choose the model first. If it reports that website access is missing in Firefox, press **Allow access** and allow the request. You should see no problems listed.
 
 If Check settings reports a problem, follow the next step shown in its result. Saving still works even when a check finds a problem.
 
@@ -149,13 +151,13 @@ If your computer does not have enough memory for a local model, you can use Olla
    ```
 
    Follow the browser sign-in it opens.
-3. In the extension's Options page, choose a cloud model such as `gemma4:cloud`, then press **Save**.
+3. In the extension's Options page, press the reload button beside the **Model** list, choose a cloud model such as `gemma4:31b`, then press **Save**. Press **Check settings** afterwards.
 
-Your prompts then go to Ollama's cloud rather than running on your computer. Cloud use may cost money; see [Ollama pricing](https://ollama.com/pricing). We do not promise a free allowance.
+Your prompts then go to Ollama's cloud rather than running on your computer. Cloud use may cost money; see [Ollama pricing](https://ollama.com/pricing).
 
 ## If something goes wrong
 
-- **The endpoint does not answer:** Make sure Ollama is running (look for its icon, or run `sudo systemctl status ollama` on Linux). In Options, press **Check settings** and check that **Endpoint** is `http://localhost:11434/api/chat`.
+- **The endpoint does not answer:** Make sure Ollama is running (look for its icon, or run `systemctl status ollama --no-pager` on Linux). In Options, press **Check settings** and check that **Endpoint** is `http://localhost:11434/api/chat`.
 - **HTTP 403 Forbidden:** Ollama has refused the extension. Follow [Allow the extension](#allow-the-extension) for your system and restart Ollama. On macOS, if this happens after restarting the computer, repeat the `launchctl setenv` command.
 - **No model in the list:** Download a model with `ollama pull gemma4:e2b`, press the model list's reload button in Options, then choose a model and press **Save**.
-- **The model list loads but prompts fail:** This is usually the 403 error above; **Test connection** in Options now sends a POST request and reports it instead of showing success.
+- **The model list loads but prompts fail:** This is usually the 403 error above. **Test connection** in Options reports the 403.

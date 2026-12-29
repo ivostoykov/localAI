@@ -10,11 +10,11 @@ The quick way: open Options and press **Check settings**. If Firefox is missing 
 
 Or set it up by hand:
 
-1. Click the extensions button (the puzzle piece on the right of the address bar).
+1. Click the extensions button (the puzzle piece on the right of the address bar), then click **Manage extensions** at the bottom of the panel.
 
    <img src="media/01_manage.png" width="480" alt="Extensions panel with Local AI Helper and Manage extensions" title="Extensions panel"/>
 
-2. Find Local AI Helper, click the three horizontal dots on the right and choose **Manage**.
+2. On the Add-ons Manager page that opens, find Local AI Helper in the list, click the three horizontal dots on the right and choose **Manage**.
 
    <img src="media/02_manage.png" width="210" alt="Extension menu with Manage" title="Open Manage"/>
 
@@ -28,7 +28,7 @@ Or set it up by hand:
 
 Firefox may also show **Access local files on your computer**; this extension does not need it.
 
-This host permission lets the extension read the active page when you open the panel and read pages opened by the web search and link tools. The extension asks before sending a search query or page content, and shows the exact provider or URL. You can choose **Allow once**, **Cancel** or **Always allow**; an unanswered request expires after two minutes. Existing link-only permission still requires approval for searches.
+This host permission lets the extension read the current page when you choose a page or selection action from the right-click menu, when you use a page-reading tool with a tool-capable model, and read pages opened by the web search and link tools. Opening the panel does not read the page by itself. Page content used with a prompt goes to the AI endpoint configured in Options. The extension asks before sending a search query or opening a link, unless you chose **Always allow**, and shows the exact query and provider or full URL. You can choose **Allow once**, **Cancel** or **Always allow**; an unanswered request expires after two minutes. Existing link-only permission still requires approval for searches.
 
 ### Scripts (optional)
 
