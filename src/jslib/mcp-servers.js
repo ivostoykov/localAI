@@ -45,7 +45,7 @@ const mcpMessage = (() => {
     }
 
     const sessions = new Map(), pending = new Map();
-    const refreshing = new Map();
+    const refreshing = new Map(), signingIn = new Map();
     const running = new Set();
     let database, records, switches;
 
@@ -167,18 +167,22 @@ const mcpMessage = (() => {
         if (row.omitOrigin && row.auth !== 'oauth') await closing;
     }
 
-    async function stop(row) {
+    async function stop(row, keepAuth = false) {
         abortCalls(row.id);
         pending.get(row.id)?.abort();
         pending.delete(row.id);
-        refreshing.delete(row.id);
+        if (!keepAuth) {
+            signingIn.get(row.id)?.abort();
+            signingIn.delete(row.id);
+            refreshing.delete(row.id);
+        }
         await closeSession(row);
         if (row.omitOrigin) {
             try { await rule(row, false); }
             catch {
-                const failed = { ...row, token: '', oauth: null, status: 'error', error: failure('origin-rule') };
+                const failed = { ...row, token: '', oauth: keepAuth ? row.oauth : null, status: 'error', error: failure('origin-rule') };
                 await put(failed);
-                if (row.oauth) mcpOAuth.revoke(row.oauth);
+                if (!keepAuth && row.oauth) mcpOAuth.revoke(row.oauth);
                 throw new Error('origin-rule');
             }
         }
@@ -199,8 +203,13 @@ const mcpMessage = (() => {
             const current = records.get(row.id);
             if (!current || current.oauth !== row.oauth || current.revision !== row.revision) return;
             sessions.delete(row.id);
+            let code = 'sign-in-expired';
+            if (current.status === 'connected' && current.omitOrigin) {
+                try { await rule(current, false); } catch { code = 'origin-rule'; }
+            }
             await put({ ...current, oauth: null, permission: 'ask', ...(invalidClient && { registration: null }),
-                ...(current.status === 'connected' && { status: 'error', error: failure('sign-in-expired') }) });
+                ...(current.status === 'connected' && { status: 'error', error: failure(code) }) });
+            if (code === 'origin-rule') throw new mcpClient.ProtocolError(code);
         });
     }
 
@@ -253,6 +262,27 @@ const mcpMessage = (() => {
         return refreshing.get(row.id);
     }
 
+    async function signIn(row) {
+        const controller = new AbortController();
+        signingIn.set(row.id, controller);
+        try {
+            return await updateTokens(row, () => !controller.signal.aborted, controller.signal);
+        } finally {
+            if (signingIn.get(row.id) === controller) signingIn.delete(row.id);
+        }
+    }
+
+    async function waitForRotation(row, signal) {
+        if (signal.aborted) throw cancelled();
+        let abort;
+        const stopped = new Promise((_, reject) => {
+            abort = () => reject(cancelled());
+            signal.addEventListener('abort', abort, { once: true });
+        });
+        try { return await Promise.race([rotate(row), stopped]); }
+        finally { signal.removeEventListener('abort', abort); }
+    }
+
     async function exchange(row, controllerSignal, connect, call) {
         let signal = controllerSignal;
         const info = { name: 'localAI', version: chrome.runtime.getManifest().version };
@@ -265,21 +295,27 @@ const mcpMessage = (() => {
         if (row.auth !== 'oauth') return send();
         const due = row.oauth?.expires != null && row.oauth.expires <= Date.now() + (row.oauth.refresh ? 30000 : 0);
         const interactive = connect && (!row.oauth || (due && !row.oauth.refresh));
-        if (interactive) row = await updateTokens(row, () => !controllerSignal.aborted, controllerSignal);
-        signal = AbortSignal.any([signal, AbortSignal.timeout(60000)]);
+        if (interactive) row = await signIn(row);
+        signal = AbortSignal.any([controllerSignal, AbortSignal.timeout(60000)]);
         const rotated = !interactive && (due || !row.oauth || refreshing.has(row.id));
-        if (rotated) row = await rotate(row);
         try {
-            return await send();
-        } catch (error) {
-            if (error.message !== 'auth-required' || signal.aborted) throw error;
+            if (rotated) row = await waitForRotation(row, signal);
+            try { return await send(); }
+            catch (error) {
+                if (error.message !== 'auth-required' || signal.aborted) throw error;
+            }
             if (!rotated) {
-                row = await rotate(row);
+                row = await waitForRotation(row, signal);
                 try { return await send(); }
-                catch (retry) { if (retry.message !== 'auth-required') throw retry; }
+                catch (error) {
+                    if (error.message !== 'auth-required' || signal.aborted) throw error;
+                }
             }
             await expire(row);
             throw new mcpClient.ProtocolError('sign-in-expired');
+        } catch (error) {
+            if (signal.aborted && !controllerSignal.aborted) throw new mcpClient.ProtocolError('timeout');
+            throw error;
         }
     }
 
@@ -375,10 +411,8 @@ const mcpMessage = (() => {
             }
             if (action === 'mcpSave') {
                 const saved = settings(server, row);
-                if (row && (saved.revision !== row.revision || saved.omitOrigin !== row.omitOrigin ||
-                    (row.auth === 'oauth' && (pending.has(id) || refreshing.has(id))))) {
-                    await stop(row);
-                    if (saved.status === 'connecting') saved.status = 'disconnected';
+                if (row && (saved.revision !== row.revision || saved.omitOrigin !== row.omitOrigin)) {
+                    await stop(row, saved.revision === row.revision);
                 }
                 if (row && saved.name !== row.name) abortCalls(id);
                 await put(saved);
@@ -398,7 +432,7 @@ const mcpMessage = (() => {
                 if (row.oauth) mcpOAuth.revoke(row.oauth);
                 return { server: view(saved) };
             }
-            if (pending.has(id)) throw new Error('busy');
+            if (pending.has(id) || signingIn.has(id)) throw new Error('busy');
             if (action === 'mcpRefresh' && row.status === 'disconnected') throw new Error('cancelled');
             abortCalls(id);
             const connecting = { ...row, status: 'connecting', error: null };

@@ -179,7 +179,7 @@ const mcpClient = (() => {
                 }
                 if (server.auth === 'oauth' && [401, 403].includes(response.status)) {
                     const challenge = bearerChallenge(response.headers.get('www-authenticate'));
-                    if (call) call.sent = false;
+                    if (call && response.status === 401 && !challenge.insufficient_scope) call.sent = false;
                     if (challenge.insufficient_scope || response.status === 401) {
                         response.body?.cancel().catch(() => {});
                         if (challenge.insufficient_scope) {

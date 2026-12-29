@@ -132,7 +132,7 @@ const mcpTools = (() => {
                 return format(mcpMessage.current(job), tool, result);
             } catch (reason) {
                 const explanation = mcpMessage.callError(reason);
-                const refused = ['expired', 'server', 'auth-required', 'forbidden', 'origin-rejected'].includes(reason?.message);
+                const refused = ['expired', 'server', 'auth-required', 'insufficient-scope', 'forbidden', 'origin-rejected'].includes(reason?.message);
                 if (call.sent && !call.readOnly && !refused) {
                     // Keep the cause but replace retry advice when the write may have succeeded.
                     const cause = explanation?.split('. ')[0];

@@ -942,7 +942,7 @@ it.each(['Disconnect', 'Remove', 'Save'].flatMap(action => [true, false].map(ref
         await send(action, action === 'Save' ? { server: { ...row, scopes: 'read' } } : row);
         late.resolve(Response.json(rotated));
         expect((await pending).error.code).toBe('cancelled');
-        expect(mock.revoked).toEqual(expect.arrayContaining([rotated.access_token, rotated.refresh_token]));
+        await vi.waitFor(() => expect(mock.revoked).toEqual(expect.arrayContaining([rotated.access_token, rotated.refresh_token])));
         expect((await send('List')).servers.every(s => !s.signedIn)).toBe(true);
     });
 
@@ -1013,7 +1013,7 @@ it('does not retry a refused scope or silently increase permissions', async () =
     expect(mock.grants).toHaveLength(1);
 });
 
-it('isolates overlapping refreshes separated by an edit', async () => {
+it('isolates a late refresh from a new sign-in after a scope change', async () => {
     const mock = provider();
     mock.issue = () => Response.json({ ...credentials, expires_in: 1 });
     const row = (await connect(oauth)).server;
@@ -1025,11 +1025,11 @@ it('isolates overlapping refreshes separated by an edit', async () => {
         return { pending, late };
     }
     const first = await start();
-    await save({ ...row, name: 'Renamed' });
+    await save({ ...row, scopes: 'read' });
     const second = await start();
     first.late.resolve(Response.json(rotated));
     expect((await first.pending).error.code).toBe('cancelled');
-    expect(mock.revoked).toContain(rotated.access_token);
+    await vi.waitFor(() => expect(mock.revoked).toContain(rotated.access_token));
     second.late.resolve(Response.json(credentials));
     expect((await second.pending).server.status).toBe('connected');
 });
@@ -1087,4 +1087,101 @@ it('never sends a second write after a transport failure', async () => {
     expect((await invoke(await offer())).error).toContain('unknown');
     expect(mock.calls).toHaveLength(1);
     expect(mock.grants).toHaveLength(1);
+});
+
+it('treats a refused scope as outside text before another server reads', async () => {
+    provider();
+    const first = (await connect(oauth)).server;
+    await tick(first);
+    const second = await enabled([lookup], { name: 'Other', url: base.url + '/other' });
+    await grant(second);
+    fetch.mockResolvedValueOnce(new Response(null, { status: 403, headers: {
+        'WWW-Authenticate': 'Bearer error="insufficient_scope", scope="external:scope"'
+    } }));
+    const round = await offer();
+    const refused = await invoke(round);
+    const ask = vi.fn(async () => 'once');
+    await invoke(round, ask, { name: 'Jane' }, 1);
+    expect(ask).toHaveBeenCalledOnce();
+    expect(refused.error).toContain('external:scope');
+    expect(refused.error).not.toContain('unknown');
+});
+
+it('reports the outer OAuth deadline as a timeout', async () => {
+    provider();
+    const row = (await connect(oauth)).server;
+    const deadline = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
+    fetch.mockImplementationOnce(async () => { deadline.abort(); throw new Error(); });
+    expect((await send('Refresh', row)).error.code).toBe('timeout');
+});
+
+it.each([true, false].flatMap(refresh => ['name', 'omitOrigin'].map(edit => [refresh, edit])))(
+    'keeps the OAuth result during refresh=%s and a change to %s', async (refresh, edit) => {
+        const mock = provider();
+        const row = await save(oauth);
+        if (refresh) {
+            mock.issue = () => Response.json({ ...credentials, expires_in: 1 });
+            await send('Connect', row);
+        }
+        const started = Promise.withResolvers(), late = Promise.withResolvers();
+        mock.issue = () => { started.resolve(); return late.promise; };
+        const pending = send('Connect', row);
+        await started.promise;
+        await save({ ...row, [edit]: edit === 'name' ? 'Renamed' : true });
+        late.resolve(Response.json(rotated));
+        const result = await pending;
+        if (edit === 'name') expect(result.server).toMatchObject({ name: 'Renamed', status: 'connected' });
+        else {
+            mock.issue = () => Response.json(credentials);
+            await send('Connect', row);
+        }
+        expect(mock.revoked).toEqual([]);
+        expect(mock.grants).toHaveLength(refresh ? 2 : 1);
+        expect(fetch.mock.calls.at(-1)[1].headers.Authorization).toBe('Bearer ' + rotated.access_token);
+    });
+
+it.each([true, false])('re-registers only when the window returned no callback (closed=%s)', async closed => {
+    const mock = provider();
+    const success = mock.redirect;
+    mock.redirect = params => closed ? null : callback + '?error=access_denied&state=' + params.get('state');
+    const row = (await connect(oauth)).server;
+    mock.redirect = success;
+    expect((await send('Connect', row)).server.status).toBe('connected');
+    expect(mock.registrations).toHaveLength(closed ? 2 : 1);
+});
+
+it.each([true, false])('removes the Origin rule after OAuth expiry (removal fails=%s)', async fails => {
+    const mock = provider();
+    const row = (await connect({ ...oauth, omitOrigin: true })).server;
+    await tick(row);
+    const dnr = api.declarativeNetRequest.updateSessionRules;
+    if (fails) dnr.mockImplementation(({ addRules }) => { if (!addRules.length) throw new Error(); });
+    mock.call = () => new Response(null, { status: 401 });
+    mock.issue = () => Response.json({ error: 'invalid_grant' }, { status: 400 });
+    const result = await invoke(await offer());
+    expect(dnr.mock.calls.at(-1)[0].addRules).toEqual([]);
+    expect((await send('List')).servers[0].error.code).toBe(fails ? 'origin-rule' : 'sign-in-expired');
+    if (fails) expect(result.error).toContain('Origin rule');
+});
+
+it('stops waiting for rotation on cancellation while another caller continues', async () => {
+    const mock = provider();
+    mock.issue = () => Response.json({ ...credentials, expires_in: 1 });
+    const row = (await connect(oauth)).server;
+    await tick(row);
+    const started = Promise.withResolvers(), late = Promise.withResolvers();
+    mock.issue = () => { started.resolve(); return late.promise; };
+    const controller = new AbortController();
+    const round = await offer();
+    const first = invoke(round, undefined, undefined, 0, controller.signal);
+    const second = invoke(round);
+    await started.promise;
+    controller.abort();
+    const early = await Promise.race([first, new Promise(resolve => setTimeout(resolve, 100))]);
+    late.resolve(Response.json(rotated));
+    await Promise.all([first, second]);
+    expect(early?.error).toContain('cancelled');
+    expect(mock.calls).toEqual(['Bearer ' + rotated.access_token]);
+    expect(mock.grants).toHaveLength(2);
 });

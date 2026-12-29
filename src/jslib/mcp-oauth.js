@@ -109,7 +109,6 @@ const mcpOAuth = (() => {
     }
 
     function validate(result, callback, state, provider) {
-        if (!result) fail('sign-in-cancelled');
         if (!result.startsWith(callback + '?') || result.includes('#')) fail('sign-in-failed');
         const params = new URL(result).searchParams;
         if (new Set(params.keys()).size !== params.size || params.get('state') !== state ||
@@ -152,6 +151,10 @@ const mcpOAuth = (() => {
         endpoint.searchParams.delete('scope');
         for (const [key, value] of Object.entries(params)) endpoint.searchParams.set(key, value);
         const result = await launch(endpoint.href, signal);
+        if (!result) {
+            await remember(null);
+            fail('sign-in-cancelled');
+        }
         const code = validate(result, callback, state, provider);
         if (signal.aborted) fail('cancelled');
         return tokens(provider, clientId, { grant_type: 'authorization_code', code, redirect_uri: callback, code_verifier: verifier }, state);
