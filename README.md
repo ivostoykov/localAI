@@ -39,7 +39,7 @@ You’ll need enough hardware power, preferably with a GPU.
 
 A local AI tool—these are easy to set up, usually just download and run:
 
-* [Ollama](https://ollama.com/) — the recommended runtime, used as the API endpoint.
+* [Ollama](https://ollama.com/) — the recommended runtime, used as the API endpoint. New to Ollama? Follow the [install guide](docs/install.md) to install it, allow the extension and download a model.
 
 Ollama is local-first: everything runs on your machine, and the same endpoint can serve cloud models when you need more, without reconfiguring the extension or storing API keys in it.
 
