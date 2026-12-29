@@ -601,7 +601,12 @@ code, pre {
   }
 }
 
-#decisionModelGroup,
+@media (max-width: 1360px) {
+  #decisionModelGroup {
+    flex-wrap: wrap;
+  }
+}
+
 #general .group.checkboxes-sliders > div:last-child {
   flex-wrap: wrap;
 }

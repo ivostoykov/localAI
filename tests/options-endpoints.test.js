@@ -487,12 +487,68 @@ describe('First-run settings checks', () => {
         expect(fetch).not.toHaveBeenCalled();
     });
 
-    it('distinguishes an unreadable catalogue from an empty catalogue', async () => {
-        const { fetch, check, results } = await setup();
-        fetch.mockResolvedValueOnce(new Response()).mockResolvedValueOnce(new Response(null, { status: 405 }))
-            .mockResolvedValueOnce(new Response('invalid'));
+    it.each([true, false])('resolves a cloud-only choice on the unsaved endpoint (empty catalogue %s)', async empty => {
+        const { field, fetch, check, results, choose, catalogue } = await setup();
+        if (empty) catalogue.length = 0;
+        field('aiUrl').value = 'http://custom.test/api/chat';
+        choose('mistral-large-4');
+        const normal = fetch.getMockImplementation();
+        fetch.mockImplementation(async (url, init) => {
+            if (init.body && JSON.parse(init.body).model === 'mistral-large-4:cloud') return Response.json({});
+            return normal(url);
+        });
         await check();
-        expect(results.textContent).toContain('model list could not be read');
-        expect(results.textContent).not.toContain('No models');
+        expect(results.textContent).toContain('mistral-large-4” is available');
+        expect(fetch.mock.calls.every(([url]) => new URL(url).origin === 'http://custom.test')).toBe(true);
+        const probes = fetch.mock.calls.filter(([url]) => url.endsWith('/api/show')).slice(1);
+        expect(probes.map(([, init]) => JSON.parse(init.body).model)).toEqual(['mistral-large-4', 'mistral-large-4:cloud']);
+        expect(probes[0][1].signal).toBe(probes[1][1].signal);
+    });
+
+    it.each([404, 405, 'html', 'other JSON'])('reports no catalogue (%s) as information only', async reply => {
+        const { fetch, field, check, results } = await setup();
+        const normal = fetch.getMockImplementation();
+        fetch.mockImplementation(async url => {
+            if (!url.endsWith('/api/tags')) return normal(url);
+            if (typeof reply === 'number') return new Response(null, { status: reply });
+            return reply === 'html' ? new Response('<html>') : Response.json({ data: [] });
+        });
+        await check();
+        expect(results.textContent).toContain('Info: The model could not be checked');
+        expect(results.textContent).not.toContain('Problem:');
+        fetch.mockClear();
+        field('btnSaveForm').click();
+        await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+        expect(results.textContent).toBe('');
+    });
+
+    it.each([503, 'timeout'])('keeps catalogue %s as a problem', async failure => {
+        const { fetch, check, results } = await setup();
+        fetch.mockResolvedValueOnce(new Response()).mockResolvedValueOnce(new Response(null, { status: 404 }));
+        if (failure === 'timeout') fetch.mockRejectedValueOnce(new DOMException('Timed out', 'TimeoutError'));
+        else fetch.mockResolvedValueOnce(new Response(null, { status: failure }));
+        await check();
+        expect(results.firstElementChild.firstElementChild.textContent).toContain('Problem: The model list could not be read');
+    });
+
+    it('puts problems first and accepts optional services answering below 500', async () => {
+        const { field, fetch, check, results } = await setup();
+        field('embedUrl').value = 'https://embed.test/api/embed';
+        field('tika').value = 'https://convert.test/tika';
+        field('decisionModelEnabled').checked = true;
+        field('decisionModelUrl').value = 'https://decision.test/v1/systemone';
+        const normal = fetch.getMockImplementation();
+        fetch.mockImplementation(async url => {
+            if (url.includes('convert.test')) return new Response(null, { status: 404 });
+            if (url.includes('embed.test')) return new Response(null, { status: 401 });
+            if (url.includes('decision.test')) return new Response(null, { status: 500 });
+            return normal(url);
+        });
+        await check();
+        const rows = [...results.querySelectorAll('li')].map(item => item.textContent);
+        expect(rows.map(text => text.split(':')[0])).toEqual(['Problem', 'Problem', 'OK', 'OK', 'OK', 'OK', 'Info']);
+        expect(rows[1]).toContain('Decision model endpoint');
+        expect(rows[4]).toContain('Embedding endpoint');
+        expect(rows[5]).toContain('Document converter');
     });
 });

@@ -19,9 +19,12 @@ const settingsCheck = (() => {
 
     function render(rows) {
         const list = document.createElement('ul');
+        rows.sort((a, b) => Number(Boolean(b.problem)) - Number(Boolean(a.problem)));
         for (const row of rows) {
             const item = document.createElement('li');
-            item.textContent = row.text;
+            const label = document.createElement('strong');
+            label.textContent = row.problem ? 'Problem: ' : row.info ? 'Info: ' : 'OK: ';
+            item.append(label, row.text);
             if (row.permission) {
                 const button = document.createElement('button');
                 button.type = 'button';
@@ -43,6 +46,13 @@ const settingsCheck = (() => {
         results.replaceChildren(...(rows.length ? [list] : []));
     }
 
+    function showModel(origin, model, signal) {
+        return fetch(origin + '/api/show', {
+            method: 'POST', signal, redirect: 'error', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model })
+        });
+    }
+
     async function endpoint(value, label = 'Main endpoint', checkPost = true) {
         if (!value) return problem('The main endpoint is empty. Enter the Ollama address, usually http://localhost:11434/api/chat.');
         const url = URL.canParse(value) ? new URL(value) : null;
@@ -52,12 +62,12 @@ const settingsCheck = (() => {
         const { origin } = url;
         try {
             const response = await fetch(origin, { signal: deadline() });
-            if (!response.ok) return problem(`${label} returned HTTP ${response.status}. Check the address and server settings.`);
+            if (response.status >= 500 || (label === 'Main endpoint' && !response.ok)) {
+                return problem(`${label} returned HTTP ${response.status}. Check the address and server settings.`);
+            }
             if (checkPost) {
-                const show = await fetch(origin + '/api/show', {
-                    method: 'POST', signal: deadline(), headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ model: 'local-ai-connection-check' })
-                });
+                const show = await showModel(origin, 'local-ai-connection-check', deadline());
+                if (show.status >= 500) return problem(`${label} returned HTTP ${show.status}. Check the server and try again.`);
                 if (show.status === 403) {
                     return problem(`${label} refused the extension (HTTP 403). Allow the extension in Ollama and restart Ollama.`,
                         link(guide + '#allow-the-extension', 'How to allow the extension'));
@@ -70,10 +80,22 @@ const settingsCheck = (() => {
     }
 
     async function models(origin, selected) {
+        const unavailable = { info: true, text: 'The model could not be checked. This server does not provide an Ollama model list.' };
+        const signal = deadline();
         try {
-            const { payload } = await fetchModelCataloguePayload(origin, deadline());
-            if (!Array.isArray(payload?.models)) throw new Error();
+            const { payload } = await fetchModelCataloguePayload(origin, signal);
+            if (!Array.isArray(payload?.models) || payload.models.some(model =>
+                typeof (model?.name || model?.model) !== 'string')) return unavailable;
             const catalogue = buildCatalogueFromPayload(origin, payload);
+            if (selected) {
+                const available = { text: `The model “${selected}” is available.` };
+                if (findMatchingModelSummary(catalogue, selected)) return available;
+                for (const candidate of buildModelNameCandidates(selected, catalogue)) {
+                    const response = await showModel(origin, candidate, signal);
+                    if (response.ok) return available;
+                    if (response.status !== 404) return problem('The model could not be checked. Check the endpoint and try again.');
+                }
+            }
             if (!catalogue.models.length) {
                 return problem('No models are available. Download a model and check again.',
                     link(guide + '#download-a-model', 'How to download a model'));
@@ -81,11 +103,9 @@ const settingsCheck = (() => {
             if (!selected) {
                 return { ...problem('No model is selected. Choose one from the model list and select Save.'), choices: catalogue.models };
             }
-            if (!findMatchingModelSummary(catalogue, selected)) {
-                return problem(`The model “${selected}” was not found. Reload the model list and choose an available model.`);
-            }
-            return { text: `The model “${selected}” is available.` };
-        } catch {
+            return problem(`The model “${selected}” was not found. Reload the model list and choose an available model.`);
+        } catch (error) {
+            if (error.name === 'SyntaxError' || [404, 405].includes(error.status)) return unavailable;
             return problem('The model list could not be read. Check the endpoint and try Reload models.');
         }
     }
@@ -121,7 +141,7 @@ const settingsCheck = (() => {
         if (manual) {
             const allowed = await chrome.permissions.contains({ permissions: ['userScripts'] });
             const { scriptsEnabled } = await chrome.storage.local.get('scriptsEnabled');
-            rows.push({ text: `Scripts are optional. Script permission is ${allowed ? 'on' : 'off'}. Enable scripts is ${scriptsEnabled ? 'on' : 'off'}.` });
+            rows.push({ info: true, text: `Scripts are optional. Script permission is ${allowed ? 'on' : 'off'}. Enable scripts is ${scriptsEnabled ? 'on' : 'off'}.` });
         }
         return rows;
     }

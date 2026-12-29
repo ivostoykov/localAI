@@ -338,7 +338,9 @@ async function fetchModelCataloguePayload(apiUrl = '', signal) {
         }
     });
     if (!response.ok) {
-        throw new Error(`Failed to load models (${response.status}: ${response.statusText})`);
+        const error = new Error(`Failed to load models (${response.status}: ${response.statusText})`);
+        error.status = response.status;
+        throw error;
     }
 
     return {
