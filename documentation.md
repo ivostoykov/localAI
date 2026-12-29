@@ -578,7 +578,7 @@ The client uses MCP Streamable HTTP. It tries protocol version 2026-07-28 first 
 | `unsupported-tool` | The tool's schema uses a keyword this extension does not support. It stays disabled in Options. |
 | `invalid-permission` | Choose **Ask every time** or **Allow read-only tools without asking**. |
 
-Sign-in with Product Hunt was checked in Chrome 159. In Firefox 162 the sign-in window and its return to the extension were checked with a test provider only. Google may refuse to sign you in when the browser is under remote control, with the message "This browser or app may not be secure"; use a normally started browser.
+Sign-in with Product Hunt was checked in Chrome and Firefox. Google may refuse to sign you in when the browser is under remote control, with the message "This browser or app may not be secure"; use a normally started browser.
 
 ## Skills
 
