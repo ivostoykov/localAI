@@ -312,7 +312,7 @@ A custom command is a saved prompt. For example, name it `summarise` and give it
 
 On a clean profile, a new install opens Options once; an update does not. Until settings are stored, a start panel at the top of General Settings links to the [install guide](docs/install.md), offers **Check settings**, and reminds you to choose a model and press **Save**. The panel goes after the first save or model choice.
 
-**Check settings** runs a short list of checks and keeps the results on the page until the next check or save. It checks, in this order:
+**Check settings** runs a short list of checks and keeps the results on the page until the next check or save. Each result row starts with `OK:`, `Problem:` or `Info:`. It checks, in this order:
 
 - website access: if it is missing, **Allow access** asks the browser for it (in Firefox, see [ff.md](ff.md));
 - the **Endpoint**: empty, invalid or not answering within five seconds;

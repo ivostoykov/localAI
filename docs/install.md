@@ -132,12 +132,12 @@ You can also choose and download a local model from the Ollama app's setup promp
 ## Finish in the extension
 
 1. Open Local AI Helper's **Options** page. On a first install it opens by itself; after an update, open it from the extension's menu.
-2. Press the reload button beside the **Model** list (the circular arrow). On a first install the list is empty until you press it.
-3. Choose `gemma4:e2b` from the **Model** list.
-4. Press **Save**. You should see **Settings saved**. The start panel disappears after your first save or model choice.
-5. Press **Check settings**. It reports a missing model until you have chosen one, so choose the model first. If it reports that website access is missing in Firefox, press **Allow access** and allow the request. You should see no problems listed.
+2. Press **Check settings**. If it reports that website access is missing in Firefox, press **Allow access** and allow the request.
+3. On the first check, expect a `Problem:` row saying no model is selected. The check also fills the empty **Model** list with the models in your local Ollama.
+4. Choose `gemma4:e2b` from the **Model** list.
+5. Press **Save**. You should see **Settings saved**. The start panel disappears after your first save or model choice. You can press **Check settings** again to confirm the problem is gone.
 
-If Check settings reports a problem, follow the next step shown in its result. Saving still works even when a check finds a problem.
+Result rows start with `OK:`, `Problem:` or `Info:`. If Check settings reports a problem, follow the next step shown in its result. Saving still works even when a check finds a problem.
 
 ## Weak computer: use cloud models
 
@@ -151,7 +151,7 @@ If your computer does not have enough memory for a local model, you can use Olla
    ```
 
    Follow the browser sign-in it opens.
-3. In the extension's Options page, press the reload button beside the **Model** list, choose a cloud model such as `gemma4:31b`, then press **Save**. Press **Check settings** afterwards.
+3. In the extension's Options page, press the reload button beside the **Model** list (the circular arrow); **Check settings** does not load the cloud list. Choose a cloud model such as `gemma4:31b`, press **Save**, then press **Check settings**.
 
 Your prompts then go to Ollama's cloud rather than running on your computer. Cloud use may cost money; see [Ollama pricing](https://ollama.com/pricing).
 
