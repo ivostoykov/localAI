@@ -166,7 +166,7 @@ describe('lai-main.js', () => {
                     'closeAllDropDownRibbonMenus', 'closeQuickPromptListMenu', 'userInputClicked',
                     'userInputBlurred', 'showUserInputRibbon', 'hideUserInputRibbon',
                     'onUserInputDragEnter', 'onUserInputDragLeave', 'initRibbon',
-                    'hidePopups', 'laiSetImg', 'setModelNameLabel', 'buildMenuDropdowns',
+                    'hidePopups', 'laiSetImg', 'setModelNameLabel',
                     'debugBtnInit', 'pageFilterBtnInit', 'resetStatusbar'
                 ].map(name => [name, vi.fn()]))
             };

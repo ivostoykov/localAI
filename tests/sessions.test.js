@@ -359,7 +359,7 @@ describe('sessions.js', () => {
             expect(options).not.toHaveProperty('closeOnSendTo');
             expect(options).toMatchObject({
                 openPanelOnLoad: false,
-                aiUrl: '',
+                aiUrl: 'http://localhost:11434/api/chat',
                 aiModel: '',
                 embedUrl: '',
                 embeddingModel: '',
@@ -370,6 +370,13 @@ describe('sessions.js', () => {
                 personalInfo: '',
                 debug: false
             });
+        });
+
+        it('keeps a deliberately empty aiUrl', async () => {
+            await fakeBrowser.storage.sync.set({ [storageOptionKey]: { aiUrl: '' } });
+            const options = await funcs.getOptions();
+
+            expect(options.aiUrl).toBe('');
         });
     });
 

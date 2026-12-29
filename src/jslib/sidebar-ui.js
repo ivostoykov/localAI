@@ -135,30 +135,6 @@ function showMessage(messagesToShow, type, timeout) {
   }
 }
 
-async function buildMenuDropdowns() {
-  const shadowRoot = getShadowRoot();
-  const menuDropDowns = shadowRoot.querySelectorAll('#cogMenu select');
-  const laiOptions = await getOptions();
-  for (let i = 0; i < menuDropDowns.length; i++) {
-    const list = menuDropDowns[i];
-    const selectOption = list.querySelectorAll('option')[0];
-    list.replaceChildren();
-    list.appendChild(selectOption);
-    list.selectedIndex = 0;
-    let data = list.getAttribute('data-source');
-    if (!data) { continue; }
-    try { data = JSON.parse(data); }
-    catch (e) { continue; }
-    if (!laiOptions?.[data?.list]) { return; }
-    laiOptions[data?.list]?.forEach(m => {
-      const option = document.createElement('option');
-      option.value = option.text = m;
-      if (m === laiOptions[data?.selected]) { option.selected = true; }
-      list.appendChild(option);
-    });
-  }
-}
-
 function handleErrorButton() {
   if (lastRegisteredErrorMessage.length === lastRegisteredErrorMessage.lastLength) { return; }
   const shadowRoot = getShadowRoot();

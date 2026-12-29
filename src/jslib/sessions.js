@@ -467,7 +467,7 @@ async function setAiUserCommands() {
 async function getOptions() {
     const defaults = {
         "openPanelOnLoad": false,
-        "aiUrl": "",
+        "aiUrl": "http://localhost:11434/api/chat",
         "aiModel": "",
         "embedUrl": "",
         "embeddingModel": "",

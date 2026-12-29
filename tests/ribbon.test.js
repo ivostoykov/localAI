@@ -264,6 +264,32 @@ describe('ribbon.js model list', () => {
         expect(cloudPanel.classList.contains('invisible')).toBe(false);
     });
 
+    it('switches models from the ribbon when the cog-menu select is absent', async () => {
+        const shadowRoot = getShadowRoot();
+        shadowRoot.querySelector('#modelList').remove();
+
+        await exports.fillAndShowModelList({
+            groups: {
+                local: [
+                    { name: 'llama3.2', source: 'local' }
+                ],
+                cloud: [
+                    { name: 'gpt-oss:120b', source: 'cloud', availableLocally: true }
+                ]
+            }
+        });
+
+        const hiddenSelect = shadowRoot.querySelector('#modelList');
+        expect(hiddenSelect).not.toBeNull();
+        expect(hiddenSelect.hidden).toBe(true);
+        const cloudItem = Array.from(shadowRoot.querySelectorAll('.model-list-item'))
+            .find(item => item.dataset.modelName === 'gpt-oss:120b');
+        await cloudItem.dispatchEvent(
+            new document.defaultView.MouseEvent('click', { bubbles: true })
+        );
+        expect(swapActiveModel).toHaveBeenCalledWith(expect.anything(), 'gpt-oss:120b');
+    });
+
     it('selects a model item through swapActiveModel', async () => {
         await exports.fillAndShowModelList({
             groups: {

@@ -1738,7 +1738,7 @@ async function convertFileToText(fileAsB64) {
 async function getLaiOptions() {
     const defaults = {
         "openPanelOnLoad": false,
-        "aiUrl": "",
+        "aiUrl": "http://localhost:11434/api/chat",
         "aiModel": "",
         "embedUrl": "",
         "embeddingModel": "",

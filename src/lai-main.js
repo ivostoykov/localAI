@@ -312,7 +312,6 @@ async function initSidebar(deadline) {
     laiSetImg(shadowRoot.querySelector('#spinner'));
 
     setModelNameLabel({ "model": laiOptions.aiModel });
-    await buildMenuDropdowns();
 };
 
 function initDebugBtn(timeout, el){

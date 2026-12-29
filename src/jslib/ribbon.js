@@ -115,9 +115,6 @@ async function initRibbon() {
     ribbon?.querySelector('#laiSessionDeleteConfirmBtn')?.addEventListener('click', async e => await confirmDeleteActiveSession(e, shadowRoot), false);
     ribbon?.querySelector('#laiSessionDeleteCancelBtn')?.addEventListener('click', e => cancelSessionDelete(e), false);
     ribbon?.querySelector('#laiSessionControls')?.addEventListener('keydown', sessionDeleteConfirmKeydown, false);
-    ribbon?.querySelector('#apiUrlList')?.addEventListener('change', async e => await selectMenuChanged(e));
-    // ribbon?.querySelector('#modelList')?.addEventListener('change', async e => await modelChanged(e), false);
-    ribbon?.querySelector('#hookList')?.addEventListener('change', async e => await selectMenuChanged(e), false);
     ribbon?.querySelector('#laiModelName').addEventListener('mouseenter', e => {
         updateStatusBar('Click to toggle the list with available models.');
         setTimeout(resetStatusbar, 10000);
@@ -583,19 +580,6 @@ function closeSessionListDialog(dialog = null) {
     }
 }
 
-async function selectMenuChanged(e) {
-    const laiOptions = await getOptions();
-    const id = e.target.id;
-    switch (id) {
-        case 'apiUrlList':
-            laiOptions.aiUrl = e.target.options[e.target.selectedIndex].value;
-            await setOptions(laiOptions);
-            break;
-        case 'hookList':
-            break;
-    }
-}
-
 function popUserCommandList(el) {
     if (el?.value) {
         el.value = el?.value?.replace('/list', '');
@@ -845,7 +829,13 @@ async function refreshCloudModelListBtnClick(event) {
 async function fillAndShowModelList(modelPayload = []) {
     const shadowRoot = getShadowRoot();
     const modelList = shadowRoot.querySelector('#availableModelList');
-    const modelsDropDown = shadowRoot.querySelector('#modelList');
+    let modelsDropDown = shadowRoot.querySelector('#modelList');
+    if (!modelsDropDown) {
+        modelsDropDown = document.createElement('select');
+        modelsDropDown.id = 'modelList';
+        modelsDropDown.hidden = true;
+        shadowRoot.appendChild(modelsDropDown);
+    }
     const buildComparableNames = (modelName = '') => {
         const variants = [];
         const push = value => {
@@ -875,7 +865,7 @@ async function fillAndShowModelList(modelPayload = []) {
         const modelNames = new Set(getComparableModelNames(model));
         return buildComparableNames(modelName).some(name => modelNames.has(name));
     };
-    let opt = modelsDropDown.options[0];
+    let opt = modelsDropDown.options[0] || null;
     if (!modelList) {
         console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ERROR: Failed to find model list!`, modelList);
         showMessage('Failed to find model list!', 'error');
@@ -883,7 +873,7 @@ async function fillAndShowModelList(modelPayload = []) {
     }
 
     modelsDropDown.replaceChildren();
-    modelsDropDown.appendChild(opt);
+    if (opt) { modelsDropDown.appendChild(opt); }
     const laiOptions = await getOptions();
     const groups = Array.isArray(modelPayload)
         ? {

@@ -1108,6 +1108,18 @@ describe('getLaiOptions defaults', () => {
         expect((await getLaiOptions()).closeOnClickOut).toBe(false);
     });
 
+    it('defaults aiUrl to the local Ollama chat endpoint when missing', async () => {
+        const getLaiOptions = loadGetLaiOptions(async () => ({}));
+
+        expect((await getLaiOptions()).aiUrl).toBe('http://localhost:11434/api/chat');
+    });
+
+    it('keeps a deliberately empty aiUrl', async () => {
+        const getLaiOptions = loadGetLaiOptions(async () => ({ aiUrl: '' }));
+
+        expect((await getLaiOptions()).aiUrl).toBe('');
+    });
+
     it('keeps a stored closeOnClickOut true', async () => {
         const getLaiOptions = loadGetLaiOptions(async () => ({ closeOnClickOut: true }));
 
