@@ -962,7 +962,7 @@ async function swapActiveModel(e, modelName) {
     availableModelList?.querySelectorAll('.model-list-item').forEach(item => {
         item.classList.toggle('active-model-list-item', item.dataset.modelName === modelName);
     });
-    showMessage(`${oldModel} replaced with ${modelName}.`, 'success');
+    showMessage(oldModel ? `${oldModel} replaced with ${modelName}.` : `${modelName} selected.`, 'success');
 }
 
 async function onToolFunctionsBtnClick(e) {
