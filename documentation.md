@@ -479,6 +479,8 @@ Tools with many options, such as this one, need a capable model. A small local m
 3. Click **Save server**, then **Sign in and connect**. A sign-in window opens on Product Hunt; finish the consent there and return to Options. The server's tools appear when sign-in ends.
 4. Tick the tools you want to offer and choose **When tools are called**, as in the example above.
 
+![A signed-in MCP server in Options](media/mcp_sign_in.png)
+
 The server row shows whether you are signed in and the permissions the provider granted, when it states them. While sign-in is in progress, the row asks you to finish in the sign-in window; **Disconnect** cancels it. Closing and reopening Options shows the same state.
 
 **Permissions to request** is optional and space-separated. Leaving it blank asks for whatever the server requests: the challenge sent by the server, otherwise the permissions it advertises. The consent page may let you adjust them. Changing this field signs you out and keeps the cached tools; the next sign-in resets the server permission to **Ask every time**, and unchanged tools keep their ticks.
@@ -584,7 +586,7 @@ The client uses MCP Streamable HTTP. It tries protocol version 2026-07-28 first 
 | `unsupported-tool` | The tool's schema uses a keyword this extension does not support. It stays disabled in Options. |
 | `invalid-permission` | Choose **Ask every time** or **Allow read-only tools without asking**. |
 
-<!-- Browser differences: lead to complete after the installed sign-in checks in Chrome and Firefox. -->
+Sign-in with Product Hunt was checked in Chrome 159. In Firefox 162 the sign-in window and its return to the extension were checked with a test provider only. Google may refuse to sign you in when the browser is under remote control, with the message "This browser or app may not be secure"; use a normally started browser.
 
 ## Skills
 
