@@ -40,6 +40,7 @@
 
         <div id="generalRibbon" class="ribbon">
           <button type="submit" id="btnSaveForm">Save</button>
+          <button type="button" id="checkSettings">Check settings</button>
           <button type="button" id="cancelButton">Close</button>
           <button type="button" id="exportAllBtn">Export All</button>
           <button type="button" id="importAllBtn">Import All</button>
@@ -49,9 +50,19 @@
         </div>
 
 
+        <div id="settingsResults" role="status" aria-live="polite" aria-atomic="true"></div>
+
         <!-- Panels -->
         <section id="general" class="content-section">
           <div class="container">
+            <div id="startPanel" hidden>
+              <h2>Get started</h2>
+              <ol>
+                <li><a href="https://github.com/ivostoykov/localAI/blob/main/docs/install.md" target="_blank" rel="noopener">Install Ollama</a> and download a model.</li>
+                <li>Select <strong>Check settings</strong> above to check the connection.</li>
+                <li>Choose <a href="#aiModel">a model</a> and select <strong>Save</strong>.</li>
+              </ol>
+            </div>
             <div class="group checkboxes-sliders">
               <div>
                 <input type="checkbox" id="showEmbeddedButton" />
@@ -501,6 +512,8 @@
   <script src="jslib/user-scripts.js"></script>
   <script src="options-scripts.js"></script>
   <script src="options-mcp.js"></script>
+  <script src="jslib/model-catalogue.js"></script>
+  <script src="options-check.js"></script>
   <script src="options.js"></script>
 </body>
 

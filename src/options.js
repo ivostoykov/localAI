@@ -121,7 +121,6 @@ setTimeout(() => {
         document.dispatchEvent(new CustomEvent('pendingChanges'));
     });
 }, 500)
-document.getElementById('btnSaveForm').addEventListener('click', () => document.getElementById('laiOptionsForm').requestSubmit());
 document.getElementById('cancelButton').addEventListener('click', e => {
     if (e.target.textContent === 'Close') { window.close(); }
 });
@@ -292,7 +291,7 @@ async function saveSettings(e) {
         if (webAccess) { delete webAccess.dataset.permissionChanged; }
         clearSavedUrlNotice();
         showMessage('Settings saved', 'success');
-        document.dispatchEvent(new CustomEvent('changesSaved'));
+        document.dispatchEvent(new CustomEvent('changesSaved', { detail: { submission: e, optionsData } }));
     } catch (err) {
         console.error(`>>> [${getLineNumber()}] - Error saving data:`, err);
         showMessage(`Failed to save data - ${err?.message}`, 'error');
@@ -823,6 +822,11 @@ async function testConnection(e) {
         } else {
             const idx = el.selectedIndex >= 0 ? el.selectedIndex : 0;
             url = el.options[idx]?.value || '';
+        }
+        if (el.id === 'aiUrl') {
+            const result = await settingsCheck.endpoint(url);
+            showMessage(result.text, result.problem ? 'error' : 'success');
+            return;
         }
         if (!url || !url.startsWith('http')) { throw new Error(`Invalid API endpoint - ${url}!`); }
         url = (new URL(url)).origin;

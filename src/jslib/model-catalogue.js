@@ -312,7 +312,7 @@ async function clearModelInfoFailures(apiUrl = '') {
     await writeModelInfoFailureCache(cache);
 }
 
-async function fetchModelCataloguePayload(apiUrl = '') {
+async function fetchModelCataloguePayload(apiUrl = '', signal) {
     let tagsUrl = '';
     let endpointKey = '';
 
@@ -332,12 +332,15 @@ async function fetchModelCataloguePayload(apiUrl = '') {
     }
 
     const response = await fetch(tagsUrl, {
+        ...(signal && { signal }),
         headers: {
             'Content-Type': 'application/json; charset=utf-8'
         }
     });
     if (!response.ok) {
-        throw new Error(`Failed to load models (${response.status}: ${response.statusText})`);
+        const error = new Error(`Failed to load models (${response.status}: ${response.statusText})`);
+        error.status = response.status;
+        throw error;
     }
 
     return {

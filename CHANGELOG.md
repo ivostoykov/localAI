@@ -1,5 +1,22 @@
 # Local AI - Changelog
 
+## [1.35.19] - 2026-12-29
+
+### New
+
+- A new installation opens Options with a short start panel: install Ollama, check the settings, choose a model (#243).
+- **Check settings** in Options says what is missing and how to fix it: website access, the endpoint, a refusal by Ollama (HTTP 403), the model and the optional endpoints. The same check runs after each save and shows only problems; it never blocks saving (#243).
+- [Install guide](docs/install.md) for Ollama on Windows, macOS and Linux (#243).
+
+### Changes
+
+- The guide now allows only browser extensions in Ollama instead of `OLLAMA_ORIGINS=*`, which lets any website use it (#243).
+- The [Firefox guide](ff.md) is rewritten, with new screenshots (#243).
+
+### Fixes
+
+- **Test connection** on the main endpoint no longer reports success when Ollama refuses the extension (#243).
+
 ## [1.35.18] - 2026-12-29
 
 ### Changes
