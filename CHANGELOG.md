@@ -1,5 +1,17 @@
 # Local AI - Changelog
 
+## [1.35.18] - 2026-12-29
+
+### Changes
+
+- In Options, **Endpoint** and **Embedding Endpoint** are now plain address fields instead of lists. Your current addresses stay. Any others you saved appear in a notice so that you can copy them; they are removed when you next save (#240).
+- A new installation starts with the usual local Ollama address, `http://localhost:11434/api/chat` (#240).
+- The endpoint, model and webhook lists are gone from the sidebar menu. Choose the model by its name at the top of the sidebar, which now says **Choose a model** until you pick one (#240).
+
+### Fixes
+
+- Saving an address without `http://` or `https://` now shows which field is wrong. Before, Save could do nothing without saying why (#240).
+
 ## [1.35.17] - 2026-12-29
 
 ### New

@@ -125,11 +125,7 @@ describe('decision-model options', () => {
     });
 
     function selectEndpoint(document, value) {
-        const select = document.getElementById('aiUrl');
-        const option = document.createElement('option');
-        option.value = value;
-        select.appendChild(option);
-        select.value = value;
+        document.getElementById('aiUrl').value = value;
     }
 
     const waitForInitialised = sendMessage => vi.waitFor(() => {

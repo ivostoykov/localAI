@@ -115,9 +115,6 @@ async function initRibbon() {
     ribbon?.querySelector('#laiSessionDeleteConfirmBtn')?.addEventListener('click', async e => await confirmDeleteActiveSession(e, shadowRoot), false);
     ribbon?.querySelector('#laiSessionDeleteCancelBtn')?.addEventListener('click', e => cancelSessionDelete(e), false);
     ribbon?.querySelector('#laiSessionControls')?.addEventListener('keydown', sessionDeleteConfirmKeydown, false);
-    ribbon?.querySelector('#apiUrlList')?.addEventListener('change', async e => await selectMenuChanged(e));
-    // ribbon?.querySelector('#modelList')?.addEventListener('change', async e => await modelChanged(e), false);
-    ribbon?.querySelector('#hookList')?.addEventListener('change', async e => await selectMenuChanged(e), false);
     ribbon?.querySelector('#laiModelName').addEventListener('mouseenter', e => {
         updateStatusBar('Click to toggle the list with available models.');
         setTimeout(resetStatusbar, 10000);
@@ -583,19 +580,6 @@ function closeSessionListDialog(dialog = null) {
     }
 }
 
-async function selectMenuChanged(e) {
-    const laiOptions = await getOptions();
-    const id = e.target.id;
-    switch (id) {
-        case 'apiUrlList':
-            laiOptions.aiUrl = e.target.options[e.target.selectedIndex].value;
-            await setOptions(laiOptions);
-            break;
-        case 'hookList':
-            break;
-    }
-}
-
 function popUserCommandList(el) {
     if (el?.value) {
         el.value = el?.value?.replace('/list', '');
@@ -845,7 +829,6 @@ async function refreshCloudModelListBtnClick(event) {
 async function fillAndShowModelList(modelPayload = []) {
     const shadowRoot = getShadowRoot();
     const modelList = shadowRoot.querySelector('#availableModelList');
-    const modelsDropDown = shadowRoot.querySelector('#modelList');
     const buildComparableNames = (modelName = '') => {
         const variants = [];
         const push = value => {
@@ -875,15 +858,12 @@ async function fillAndShowModelList(modelPayload = []) {
         const modelNames = new Set(getComparableModelNames(model));
         return buildComparableNames(modelName).some(name => modelNames.has(name));
     };
-    let opt = modelsDropDown.options[0];
     if (!modelList) {
         console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ERROR: Failed to find model list!`, modelList);
         showMessage('Failed to find model list!', 'error');
         return;
     }
 
-    modelsDropDown.replaceChildren();
-    modelsDropDown.appendChild(opt);
     const laiOptions = await getOptions();
     const groups = Array.isArray(modelPayload)
         ? {
@@ -905,14 +885,6 @@ async function fillAndShowModelList(modelPayload = []) {
     modelList.querySelectorAll('.model-list-tab').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.tab === activeTab);
     });
-
-    for (let idx = 0; idx < models.length; idx++) {
-        const model = models[idx];
-        opt = document.createElement('option');
-        opt.text = opt.value = model.name;
-        opt.selected = model.name === selectedModelName;
-        modelsDropDown.appendChild(opt);
-    }
 
     ['local', 'cloud'].forEach(tabName => {
         const panel = modelList.querySelector(`.model-list-panel[data-panel="${tabName}"]`);
@@ -966,10 +938,6 @@ async function fillAndShowModelList(modelPayload = []) {
             item.addEventListener('click', async event => {
                 event.stopPropagation();
                 closeModelListMenu();
-                const matchingOption = Array.from(modelsDropDown.options).findIndex(option => option.value === model.name);
-                if (matchingOption > -1) {
-                    modelsDropDown.selectedIndex = matchingOption;
-                }
                 await swapActiveModel(event, model.name);
             });
             panel.appendChild(item);
@@ -994,7 +962,7 @@ async function swapActiveModel(e, modelName) {
     availableModelList?.querySelectorAll('.model-list-item').forEach(item => {
         item.classList.toggle('active-model-list-item', item.dataset.modelName === modelName);
     });
-    showMessage(`${oldModel} replaced with ${modelName}.`, 'success');
+    showMessage(oldModel ? `${oldModel} replaced with ${modelName}.` : `${modelName} selected.`, 'success');
 }
 
 async function onToolFunctionsBtnClick(e) {

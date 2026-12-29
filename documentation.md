@@ -93,20 +93,17 @@ Click to toggle the menu
 
 <img src="src/img/cog.svg" height="48" alt="Menu"/>
 
-The changes made here are temporary for the session, (until reload) and for the current tab only.
-
 ![Submenus](media/menu.png)
 
-* On the top is the API endpoint where AI prompts are sent to.
-* If [Ollama](https://ollama.com/) is used as an endpont, next dropdown will be populated with the available model names. **It is mandatory** to select one, otherwise an error will be trown.
 * Create a new prompt and save it for future use.
-* Show a list of predefiend and save prompts.
-* Show a list of the availabel system commands.
-* The last menu will open extension's options in a new tab.
+* Show a list of predefined and saved prompts.
+* Show a list of the available system commands.
+* Start or delete the current session and open the script run log.
+* Open the extension's options in a new tab or its help page.
 
 #### Changing [Ollama](https://ollama.com/) model
 
-You can switch models in two ways: through the [Menu](#menu) or by hover the mouse over the current model name at the top of the [Ribbon](#ribbon). The model you're using will have a checkmark beside it.
+Switch the model by hovering over or clicking the current model name at the top of the [Ribbon](#ribbon). The model you're using is highlighted in the list.
 
 ![Model list](media/modelslist.png)
 
@@ -358,15 +355,17 @@ Page-state check: when the decision model is enabled in Options, a small auxilia
 
 ### End Points
 
-Add the end point used to query the LLM. Use the buttons to `add` ( <img src="src/img/add.svg" height="25" alt="Add" title="Add"/> ), `delete` ( <img src="src/img/remove.svg" height="25" alt="Remove" title="Remove"/> ), `delete all` ( <img src="src/img/remove-all.svg" height="25" alt="Remove All" title="Remove All"/> ) `sort ascending` ( <img src="src/img/a-z.svg" height="25" alt="Sort Asc" title="Sort Asc"/> ) or `descending` ( <img src="src/img/z-a.svg" height="25" alt="Sort Desc" title="Sort Desc"/> ), and `copy` ( <img src="src/img/copy.svg" height="25" alt="Copy" title="Copy"/> ).
+Enter the endpoint used to query the LLM in the **Endpoint** field. A fresh profile starts with `http://localhost:11434/api/chat`; if you clear the field and save, it stays empty and you are responsible for entering an address. The **Embedding Endpoint** field works the same way; when it is empty, embeddings use the main endpoint with `/chat` replaced by `/embed`.
 
-Check if the provided url is accessible using the `test connection` button ( <img src="src/img/testnet.svg" height="25" alt="test connection" title="test connection"/> )
+Copy the value with the `copy` button ( <img src="src/img/copy.svg" height="25" alt="Copy" title="Copy"/> ). Check if the provided URL is accessible using the `test connection` button ( <img src="src/img/testnet.svg" height="25" alt="test connection" title="test connection"/> ).
 
-The model list, determined by the endpoint, includes an additional reload button ( <img src="src/img/reload.svg" height="25" alt="Reload" title="Reload"/> ). Reloading reads the endpoint currently selected in the End Point list without saving it, so a newly added endpoint can be tried before `Save`. Deleting or adding models is not possible within this interface and depends on the associated tool.
+If an older version stored several endpoints, the active one stays in the **Endpoint** field and the others appear in a notice above the fields, naming the field each belongs to. Copy any you want to keep. The notice stays until your next successful **Save**, when the old lists are removed from storage; closing Options without saving changes nothing.
+
+The model list, determined by the endpoint, includes an additional reload button ( <img src="src/img/reload.svg" height="25" alt="Reload" title="Reload"/> ). Reloading reads the endpoint currently entered in the **Endpoint** field without saving it, so a new address can be tried before **Save**. Deleting or adding models is not possible within this interface and depends on the associated tool.
 
 #### Models
 
-If [Ollama](https://ollama.com/) is defined as [End Point](#end-points), Model list will be automatically populated. Open the list and click the preferable model. You can temporary change it from the [Menu](#menu) in the [Ribbon](#ribbon).
+If [Ollama](https://ollama.com/) is defined as [End Point](#end-points), Model list will be automatically populated. Open the list and click the preferable model. You can switch the model from the [Ribbon](#ribbon) by clicking its name.
 
 #### Generative Model
 

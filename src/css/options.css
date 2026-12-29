@@ -175,6 +175,12 @@ h1#pageTitle {
   justify-content: flex-start;
 }
 
+.saved-url-notice {
+  margin: .5rem 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .el-holder {
   display: flex;
   align-items: center;

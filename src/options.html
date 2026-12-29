@@ -36,7 +36,7 @@
 
     <!-- Right panel -->
     <main class="content-area">
-      <form id="laiOptionsForm" class="container">
+      <form id="laiOptionsForm" class="container" novalidate>
 
         <div id="generalRibbon" class="ribbon">
           <button type="submit" id="btnSaveForm">Save</button>
@@ -109,29 +109,16 @@
             <!--  -->
             <hr class="separator">
             <!--  -->
+            <p id="savedUrlNotice" class="help-text saved-url-notice" hidden></p>
             <div class="group selects-inputs">
               <!-- Left Column: Chat Configuration -->
               <div>
                 <div class="el-holder">
                   <label for="aiUrl">Endpoint:</label>
-                  <select id="aiUrl" data-list="urlList">
-                    <option value="" selected="selected">Select End Point</option>
-                  </select>
+                  <input type="url" id="aiUrl" placeholder="http://localhost:11434/api/chat" autocomplete="off" />
                   <div id="urlButtons">
                     <img src="img/testnet.svg" class="model-icon-button" data-action="test-connection"
                       alt="Test connection" title="Test connection">
-                    <img src="img/edit2.svg" class="model-icon-button" data-action="edit" alt="Edit selected"
-                      title="Edit selected">
-                    <img src="img/add.svg" class="model-icon-button" data-action="add" alt="Add to list"
-                      title="Add to list">
-                    <img src="img/remove.svg" class="model-icon-button" data-action="remove" alt="Remove from list"
-                      title="Remove from list">
-                    <img src="img/remove-all.svg" class="model-icon-button" data-action="removeAll" alt="Remove all"
-                      title="Remove the list">
-                    <img src="img/a-z.svg" class="model-icon-button" data-action="asc" alt="Soft Asc"
-                      title="Soft list Asc">
-                    <img src="img/z-a.svg" class="model-icon-button" data-action="desc" alt="Soft Desc"
-                      title="Soft List Desc">
                     <img src="img/copy.svg" class="model-icon-button" data-action="copy" alt="Copy" title="Copy">
                     <a href="https://github.com/ivostoykov/localAI/blob/main/documentation.md#end-points"
                       target="_blank">
@@ -195,24 +182,10 @@
               <div>
                 <div class="el-holder">
                   <label for="embedUrl">Embedding Endpoint:</label>
-                  <select id="embedUrl" data-list="embedUrlList">
-                    <option value="" selected="selected">Select Embedding End Point</option>
-                  </select>
+                  <input type="url" id="embedUrl" autocomplete="off" />
                   <div id="embedUrlButtons">
                     <img src="img/testnet.svg" class="model-icon-button" data-action="test-connection"
                       alt="Test connection" title="Test connection">
-                    <img src="img/edit2.svg" class="model-icon-button" data-action="edit" alt="Edit selected"
-                      title="Edit selected">
-                    <img src="img/add.svg" class="model-icon-button" data-action="add" alt="Add to list"
-                      title="Add to list">
-                    <img src="img/remove.svg" class="model-icon-button" data-action="remove" alt="Remove from list"
-                      title="Remove from list">
-                    <img src="img/remove-all.svg" class="model-icon-button" data-action="removeAll" alt="Remove all"
-                      title="Remove the list">
-                    <img src="img/a-z.svg" class="model-icon-button" data-action="asc" alt="Soft Asc"
-                      title="Soft list Asc">
-                    <img src="img/z-a.svg" class="model-icon-button" data-action="desc" alt="Soft Desc"
-                      title="Soft List Desc">
                     <img src="img/copy.svg" class="model-icon-button" data-action="copy" alt="Copy" title="Copy">
                     <a href="https://github.com/ivostoykov/localAI/blob/main/documentation.md#embedding-endpoints"
                       target="_blank">

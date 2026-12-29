@@ -5,6 +5,7 @@ async function getOptions() {
     const stored = await chrome.storage.sync.get('laiOptions');
     return {
         closeOnClickOut: false,
+        aiUrl: 'http://localhost:11434/api/chat',
         ...getDecisionModelDefaults(),
         ...(stored.laiOptions || {})
     };
@@ -166,7 +167,7 @@ async function loadSettings(e) {
         }
 
         console.debug(`[${getLineNumber()}]: Stored form data`, formData);
-        const dataLists = ['modelList', 'urlList', 'embeddingModelList', 'embedUrlList', 'titleGeneratorModelList', 'decisionModelList'];
+        const dataLists = ['modelList', 'embeddingModelList', 'titleGeneratorModelList', 'decisionModelList'];
         for (let i = 0; i < dataLists.length; i++) {
             const list = dataLists[i];
             console.debug(`[${getLineNumber()}]: Stored form data`, { i, list, dataLists: dataLists[i] });
@@ -200,6 +201,7 @@ async function loadSettings(e) {
         }
 
         document.getElementById("tempInput").dispatchEvent(new Event('input', { bubbles: true }));
+        renderSavedUrlNotice(formData);
 
     } catch (err) {
         console.error(`>>> [${getLineNumber()}] - Error loading data:`, err);
@@ -216,6 +218,13 @@ async function saveSettings(e) {
         if (!elements) {
             showMessage(`Failed to save changes!`, 'error');
             console.error(`[${getLineNumber()}]: Form element not found or empty: ${e.target?.id}`, e.target);
+            return;
+        }
+
+        const invalidControls = Array.from(elements).filter(element =>
+            element.willValidate !== false && !element.checkValidity());
+        if (invalidControls.length > 0) {
+            await showInvalidFormFields(invalidControls);
             return;
         }
 
@@ -244,7 +253,7 @@ async function saveSettings(e) {
             }
         }
 
-        const dataLists = ['modelList', 'urlList', 'embeddingModelList', 'embedUrlList', 'titleGeneratorModelList', 'decisionModelList'];
+        const dataLists = ['modelList', 'embeddingModelList', 'titleGeneratorModelList', 'decisionModelList'];
         for (let i = 0; i < dataLists.length; i++) {
             const list = dataLists[i];
             const el = document.querySelector(`select[data-list="${list}"]`);
@@ -281,6 +290,7 @@ async function saveSettings(e) {
         console.debug(`>>> [${getLineNumber()}] - Options Data:`, optionsData);
         await chrome.storage.sync.set({ 'laiOptions': optionsData });
         if (webAccess) { delete webAccess.dataset.permissionChanged; }
+        clearSavedUrlNotice();
         showMessage('Settings saved', 'success');
         document.dispatchEvent(new CustomEvent('changesSaved'));
     } catch (err) {
@@ -334,6 +344,77 @@ function attachListeners(e) {
     document.getElementById("dlgBtnCancel").addEventListener('click', e => { e.preventDefault(); closeDialog(e); });
 
     document.getElementById('fileInput').addEventListener('change', importFromFile);
+}
+
+function invalidFieldLabel(control) {
+    const label = control.labels?.[0]?.textContent || control.getAttribute('aria-label') || control.id || 'field';
+    return label.trim().replace(/:$/, '') || 'field';
+}
+
+async function showInvalidFormFields(invalidControls) {
+    const first = invalidControls[0];
+    const section = first.closest('.content-section');
+    if (section && section.classList.contains('invisible')) {
+        await selectOptionsSection(section.id);
+    }
+    first.focus();
+    const urlFields = invalidControls.filter(control => control.type === 'url');
+    const otherFields = invalidControls.filter(control => control.type !== 'url');
+    const parts = [];
+    if (urlFields.length > 0) {
+        const names = urlFields.map(invalidFieldLabel);
+        parts.push(names.length === 1
+            ? `${names[0]} needs an address starting with http:// or https://`
+            : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} need addresses starting with http:// or https://`);
+    }
+    if (otherFields.length > 0) {
+        const names = otherFields.map(invalidFieldLabel);
+        parts.push(`${names.join(', ')} ${names.length === 1 ? 'needs a valid value' : 'need valid values'}`);
+    }
+    showMessage(`${parts.join('. ')}.`, 'error');
+}
+
+function savedUrlNoticeEntries(formData = {}) {
+    const fields = [
+        { label: 'Endpoint', values: formData.urlList, active: formData.aiUrl },
+        { label: 'Embedding endpoint', values: formData.embedUrlList, active: formData.embedUrl }
+    ];
+    const entries = new Map();
+    for (const { label, values, active } of fields) {
+        if (!Array.isArray(values)) { continue; }
+        const activeValue = typeof active === 'string' ? active.trim() : '';
+        for (const item of values) {
+            if (typeof item !== 'string') { continue; }
+            const value = item.trim();
+            if (!value || value === activeValue) { continue; }
+            if (!entries.has(value)) { entries.set(value, []); }
+            if (!entries.get(value).includes(label)) { entries.get(value).push(label); }
+        }
+    }
+    return entries;
+}
+
+function renderSavedUrlNotice(formData = {}) {
+    const notice = document.getElementById('savedUrlNotice');
+    if (!notice) { return; }
+    const entries = savedUrlNoticeEntries(formData);
+    if (entries.size === 0) {
+        clearSavedUrlNotice();
+        return;
+    }
+    const lines = ['These saved addresses will be removed when you next save. Copy any you want to keep.'];
+    for (const [value, labels] of entries) {
+        lines.push(`${labels.join(' and ')}: ${value}`);
+    }
+    notice.textContent = lines.join('\n');
+    notice.hidden = false;
+}
+
+function clearSavedUrlNotice() {
+    const notice = document.getElementById('savedUrlNotice');
+    if (!notice) { return; }
+    notice.textContent = '';
+    notice.hidden = true;
 }
 
 function addSelectOptions(selectEl, objData) {
@@ -411,7 +492,7 @@ async function getAiUserCommands() {
 
 async function attachDataListListeners(e) {
 
-    const containers = ['modelButtons', 'urlButtons', 'hookButtons', 'tikaButtons', 'embeddingModelButtons', 'embedUrlButtons', 'titleGeneratorModelButtons', 'decisionModelButtons'];
+    const containers = ['modelButtons', 'urlButtons', 'tikaButtons', 'embeddingModelButtons', 'embedUrlButtons', 'titleGeneratorModelButtons', 'decisionModelButtons'];
     for (let x = 0; x < containers.length; x++) {
         const container = document.querySelector(`#${containers[x]}`);
         if (!container) { continue; }
@@ -433,7 +514,6 @@ async function attachDataListListeners(e) {
                     b.addEventListener('click', runIfEnabled(copyValue));
                     break;
                 case 'remove':
-                case 'removeall':
                     b.addEventListener('click', runIfEnabled(shrinkList));
                     break;
                 case 'asc':
@@ -1056,18 +1136,10 @@ function shrinkList(e) {
     datalist = datalist?.querySelector('select');
     if (!datalist || datalist?.options.length < 2) { return; }
 
-    const action = e.target.getAttribute('data-action')?.toLowerCase();
-    if (action === 'removeall') {
-        const op0 = datalist.options[0];
-        datalist.replaceChildren();
-        datalist.appendChild(op0);
-        showMessage("The whole list was removed.", "success");
-    } else {
-        const idx = datalist.selectedIndex;
-        if (idx < 1) { return; }
-        datalist.remove(idx);
-        showMessage("The element was removed from the list.", "success");
-    }
+    const idx = datalist.selectedIndex;
+    if (idx < 1) { return; }
+    datalist.remove(idx);
+    showMessage("The element was removed from the list.", "success");
 }
 
 async function sortDatalist(e) {
@@ -1101,11 +1173,12 @@ async function sortDatalist(e) {
 }
 
 function copyValue(e) {
-    let datalist = e.target.closest('div.el-holder');
-    datalist = datalist?.querySelector('select');
-    if (!datalist) { return; }
-    const idx = datalist.selectedIndex >= 0 ? datalist.selectedIndex : 0;
-    const value = datalist.options[idx]?.value || '';
+    const container = e.target.closest('div.el-holder');
+    const field = container?.querySelector('select, input[type="url"]');
+    if (!field) { return; }
+    const value = field.tagName === 'INPUT'
+        ? field.value || ''
+        : field.options[field.selectedIndex >= 0 ? field.selectedIndex : 0]?.value || '';
     const getParentEvent = () => e;
     navigator.clipboard.writeText(value)
         .then(() => { showHint(getParentEvent()); })
