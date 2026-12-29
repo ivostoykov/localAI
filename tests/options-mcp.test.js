@@ -1001,6 +1001,24 @@ describe('Options MCP Servers', () => {
         expect(button(row, 'Disconnect').disabled).toBe(false);
     });
 
+    it('hides the previous error while a new connection runs', async () => {
+        const connect = deferred();
+        const error = { code: 'sign-in-cancelled', message: 'Sign-in was cancelled.' };
+        const failed = serverView({ auth: 'oauth', status: 'error', error });
+        const replies = [Promise.resolve({ error, server: failed }), connect.promise];
+        const env = await loadPage(async message => message.action === 'mcpList' ? { servers: [failed] } : replies.shift());
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(1));
+        const row = rows(env.document)[0];
+        button(row, 'Sign in and connect').click();
+        await vi.waitFor(() => expect(field('mcpStatus').textContent).toContain('Sign-in was cancelled.'));
+        expect(row.querySelector('.mcp-server-error').hidden).toBe(false);
+        button(row, 'Sign in and connect').click();
+        expect(row.querySelector('.mcp-server-error').hidden).toBe(true);
+        expect(field('mcpStatus').textContent).toBe('');
+        connect.resolve({ error, server: failed });
+        await vi.waitFor(() => expect(row.querySelector('.mcp-server-error').hidden).toBe(false));
+    });
+
     it('mentions the sign-in when removing an OAuth server', async () => {
         const env = await loadPage(async () => ({
             servers: [serverView({ auth: 'oauth', signedIn: true })]

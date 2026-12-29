@@ -514,7 +514,7 @@ function attachOptionsMcp() {
             : '';
 
         const errorElement = row.querySelector('.mcp-server-error');
-        if (server.error) {
+        if (server.error && !['mcpConnect', 'mcpRefresh'].includes(pendingAction)) {
             errorElement.hidden = false;
             errorElement.textContent = describeError(server.error);
         } else {
@@ -641,6 +641,7 @@ function attachOptionsMcp() {
             const allowed = action === 'mcpDisconnect' && (active === 'mcpConnect' || active === 'mcpRefresh');
             if (!allowed) { return; }
         }
+        setStatus('');
         const token = beginOperation(id, action);
         const reply = await send({ action, id });
         if (!isCurrent(id, token)) { return; }
