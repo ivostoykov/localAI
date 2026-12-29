@@ -66,6 +66,12 @@ const skillRecipeRunner = typeof createSkillRecipeRunner === 'function'
     ? createSkillRecipeRunner({ registry: sidebarFrameRegistry, library: createSkillLibrary(), tabs: chrome.tabs })
     : null;
 
+chrome.runtime.onInstalled.addListener(async details => {
+    if (details.reason !== 'install') return;
+    const stored = await chrome.storage.sync.get(storageOptionKey);
+    if (stored[storageOptionKey] === undefined) await chrome.runtime.openOptionsPage();
+});
+
 chrome.runtime.onInstalled.addListener(handleFunctionsRemovalCleanup);
 
 async function handleFunctionsRemovalCleanup(details) {

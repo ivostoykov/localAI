@@ -517,3 +517,102 @@ code, pre {
 #optionsSkillError {
     color: #a12020;
 }
+
+#generalRibbon {
+  flex-wrap: wrap;
+}
+
+#startPanel,
+#settingsResults:not(:empty) {
+  padding: .75rem 1rem;
+  background: #edf5ff;
+  border-left: 4px solid #28558c;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+#startPanel {
+  margin-bottom: 1rem;
+}
+
+#startPanel h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+#startPanel ol,
+#settingsResults ul {
+  margin: .25rem 0;
+  padding-left: 1.3rem;
+}
+
+#settingsResults {
+  max-height: 26vh;
+  overflow-y: auto;
+}
+
+#settingsResults button {
+  width: auto;
+}
+
+@media (max-width: 768px) {
+  .sidebar {
+    flex: none;
+  }
+
+  .sidebar .menu {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .sidebar .menu-item {
+    padding: .5rem;
+  }
+
+  .sidebar .keyboard-hints {
+    display: none;
+  }
+
+  .content-area {
+    flex: 1;
+    min-height: 0;
+  }
+
+  #generalRibbon button {
+    width: auto;
+    min-width: 0;
+    padding: .5rem;
+  }
+
+  #general .el-holder,
+  #general .group.checkboxes-sliders > div {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  #general .el-holder label {
+    text-align: left;
+  }
+
+  #general .el-holder input[type="url"],
+  #general .el-holder select {
+    min-width: 0;
+    flex-basis: 100%;
+  }
+}
+
+#decisionModelGroup,
+#general .group.checkboxes-sliders > div:last-child {
+  flex-wrap: wrap;
+}
+
+#decisionModelGroup label[for="decisionModelEnabled"]:nth-of-type(2) {
+  flex-basis: auto;
+}
+
+@media (max-width: 480px) {
+  #generalRibbon {
+    padding-inline: .5rem;
+    gap: .3rem;
+  }
+}

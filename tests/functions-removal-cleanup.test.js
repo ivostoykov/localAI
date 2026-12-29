@@ -73,3 +73,19 @@ describe('Functions data cleanup on extension update', () => {
         expect(await fakeBrowser.storage.sync.get('laiOptions')).toEqual({ laiOptions: 'broken' });
     });
 });
+
+describe('First install', () => {
+    const start = background.indexOf('chrome.runtime.onInstalled.addListener(async details');
+    const register = new Function('chrome', 'storageOptionKey', background.slice(start, listenerStart));
+    it.each([
+        ['install', {}, 1],
+        ['install', { laiOptions: {} }, 0],
+        ['update', {}, 0],
+        ['chrome_update', {}, 0]
+    ])('opens Options only on a fresh %s with %j', async (reason, stored, count) => {
+        const runtime = { onInstalled: { addListener: vi.fn() }, openOptionsPage: vi.fn() };
+        register({ runtime, storage: { sync: { get: async () => stored } } }, 'laiOptions');
+        await runtime.onInstalled.addListener.mock.calls[0][0]({ reason });
+        expect(runtime.openOptionsPage).toHaveBeenCalledTimes(count);
+    });
+});

@@ -7,16 +7,17 @@ import { JSDOM } from 'jsdom';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf-8');
-const OPTIONS_SOURCE = read('src/options.js');
+const OPTIONS_SOURCE = [read('src/jslib/model-catalogue.js'), read('src/options-check.js'), read('src/options.js')].join('\n');
 const EXPORTED_API = ['loadSettings', 'saveSettings', 'attachDataListListeners', 'getOptions', 'importAllFromFile'];
 
-async function loadPage() {
-    const dom = new JSDOM(read('src/options.html'), { runScripts: 'outside-only' });
+async function loadPage(url = 'https://example.org/options.html') {
+    const dom = new JSDOM(read('src/options.html'), { runScripts: 'outside-only', url });
     const { window } = dom;
     const sendMessage = vi.fn(async message => message?.action === 'getDecisionModels'
         ? { status: 'success', models: [], groups: { local: [], cloud: [] } }
         : { status: 'unreachable' });
     window.chrome = {
+        permissions: { contains: vi.fn(async () => true), request: vi.fn(async () => false) },
         runtime: { getManifest: () => ({ name: 'Local AI helper', version: '1.35.17' }), sendMessage },
         storage: { ...fakeBrowser.storage, onChanged: { addListener: vi.fn() } }
     };
@@ -291,10 +292,207 @@ describe('Options endpoint fields', () => {
         expect(window.navigator.clipboard.writeText).toHaveBeenCalledWith('http://localhost:11434/api/embed');
 
         document.querySelector('#urlButtons [data-action="test-connection"]').click();
-        await vi.waitFor(() => expect(window.fetch).toHaveBeenCalledWith('http://localhost:11434'));
-        await vi.waitFor(() => expect(document.querySelector('.message-box').textContent).toContain('Connection to http://localhost:11434 successfull'));
+        await vi.waitFor(() => expect(window.fetch).toHaveBeenCalledWith('http://localhost:11434/api/show', expect.objectContaining({ method: 'POST' })));
+        await vi.waitFor(() => expect(document.querySelector('.message-box').textContent).toContain('Main endpoint responded at http://localhost:11434'));
         window.fetch.mockClear();
         document.querySelector('#embedUrlButtons [data-action="test-connection"]').click();
         await vi.waitFor(() => expect(window.fetch).toHaveBeenCalledWith('http://localhost:11434'));
+    });
+});
+
+describe('First-run settings checks', () => {
+    beforeEach(async () => {
+        await fakeBrowser.storage.sync.clear();
+        await fakeBrowser.storage.local.clear();
+    });
+
+    async function setup(url) {
+        const { window, document, api } = await loadPage(url);
+        const field = id => document.getElementById(id);
+        const results = field('settingsResults');
+        const catalogue = [{ name: 'local:latest' }];
+        const fetch = window.fetch.mockImplementation(async url => {
+            if (url.endsWith('/api/tags')) return Response.json({ models: catalogue });
+            return new Response(null, { status: url.endsWith('/api/show') ? 404 : 200 });
+        });
+        const choose = name => field('aiModel').add(new window.Option(name, name, true, true));
+        const check = async () => {
+            field('checkSettings').click();
+            await vi.waitFor(() => expect(results.querySelector('li')).not.toBeNull());
+        };
+        return { window, field, results, fetch, check, choose, catalogue, api };
+    }
+
+    it('uses the stored key and hides the panel on a sidebar model choice', async () => {
+        const { field, window } = await setup();
+        expect(field('startPanel').hidden).toBe(false);
+        for (const [listener] of window.chrome.storage.onChanged.addListener.mock.calls) {
+            listener({ laiOptions: { newValue: { aiModel: 'local' } } }, 'sync');
+        }
+        expect(field('startPanel').hidden).toBe(true);
+        await fakeBrowser.storage.sync.set({ laiOptions: {} });
+        expect((await setup()).field('startPanel').hidden).toBe(true);
+    });
+
+    it('stops at website access, requests it on click and checks again on grant in Firefox', async () => {
+        const { window, check, results, fetch } = await setup('moz-extension://local/options.html');
+        const { contains, request } = window.chrome.permissions;
+        contains.mockResolvedValueOnce(false);
+        request.mockResolvedValueOnce(true);
+        await check();
+        expect(fetch).not.toHaveBeenCalled();
+        expect(results.querySelector('a').href).toMatch(/ff\.md$/);
+        results.querySelector('button').click();
+        expect(request).toHaveBeenCalledWith({ origins: ['*://*/*'] });
+        await vi.waitFor(() => expect(results.textContent).toContain('Website access is on'));
+    });
+
+    it.each([['', 'empty'], ['bad', 'invalid'], ['ftp://bad', 'invalid'], ['https://offline.test/api/chat', 'did not respond']])(
+        'stops after the main endpoint %s fails', async (value, message) => {
+            const { field, fetch, check, results } = await setup();
+            field('aiUrl').value = value;
+            field('tika').value = 'https://converter.test';
+            fetch.mockRejectedValue(new Error());
+            await check();
+            expect(results.textContent).toContain(message);
+            expect(fetch).toHaveBeenCalledTimes(value.includes('offline') ? 1 : 0);
+        });
+
+    it('uses a bounded show POST on the unsaved endpoint for Check settings and Test connection', async () => {
+        const { field, fetch, check, results, window } = await setup();
+        const timeout = vi.spyOn(window.AbortSignal, 'timeout');
+        field('aiUrl').value = 'http://custom.test/api/chat';
+        fetch.mockImplementation(async (_, init) => new Response(null, { status: init.method === 'POST' ? 403 : 200 }));
+        await check();
+        expect(fetch).toHaveBeenCalledTimes(2);
+        expect(fetch).toHaveBeenLastCalledWith('http://custom.test/api/show', expect.objectContaining({ method: 'POST' }));
+        expect(results.querySelector('a').hash).toBe('#allow-the-extension');
+        field('urlButtons').querySelector('[data-action="test-connection"]').click();
+        await vi.waitFor(() => expect(window.document.querySelector('.message-box').textContent).toContain('403'));
+        expect(timeout.mock.calls.map(([ms]) => ms)).toEqual([5000, 5000, 5000, 5000]);
+    });
+
+    it('accepts a missing show route, offers available models and distinguishes missing choices safely', async () => {
+        const { field, results, check, catalogue, choose } = await setup();
+        await check();
+        expect(results.textContent).toContain('No model is selected');
+        expect(field('aiModel').options[1].value).toBe('local:latest');
+        choose('<img src=x>');
+        await check();
+        expect(results.textContent).toContain('was not found');
+        expect(results.querySelector('img')).toBeNull();
+        catalogue.length = 0;
+        await check();
+        expect(results.querySelector('a').hash).toBe('#download-a-model');
+    });
+
+    it('matches remote model names and reports both script switches without loading a model', async () => {
+        const { window, check, results, catalogue, choose, fetch } = await setup();
+        catalogue.push({ name: 'example:cloud', remote_model: 'example:32b', remote_host: 'https://ollama.com' });
+        choose('example:32b-cloud');
+        await fakeBrowser.storage.local.set({ scriptsEnabled: true });
+        window.chrome.permissions.contains.mockImplementation(async details => Boolean(details.origins));
+        await check();
+        expect(results.textContent).toContain('is available');
+        expect(results.textContent).toContain('Script permission is off. Enable scripts is on');
+        expect(fetch.mock.calls.map(([url]) => url)).toEqual(['http://localhost:11434', 'http://localhost:11434/api/show', 'http://localhost:11434/api/tags']);
+    });
+
+    it('checks configured optional services in order, probing only a different embedding origin', async () => {
+        const { field, results, check, fetch } = await setup();
+        field('embedUrl').value = 'https://embed.test/api/embed';
+        field('tika').value = 'https://convert.test/tika';
+        field('decisionModelUrl').value = 'https://decide.test/v1/systemone';
+        field('decisionModelEnabled').checked = true;
+        const normal = fetch.getMockImplementation();
+        fetch.mockImplementation(async url => {
+            if (url === 'https://embed.test/api/show') return new Response(null, { status: 403 });
+            if (url.includes('convert.test') || url.includes('decide.test')) throw new Error();
+            return normal(url);
+        });
+        await check();
+        expect(results.textContent).toMatch(/Embedding endpoint refused.*Document converter did not respond.*Decision model endpoint did not respond/);
+        field('embedUrl').value = 'http://localhost:11434/api/embed';
+        field('decisionModelEnabled').checked = false;
+        fetch.mockClear();
+        await check();
+        expect(fetch.mock.calls.filter(([url]) => url.endsWith('/api/show'))).toHaveLength(1);
+        expect(results.textContent).not.toContain('Decision model endpoint');
+    });
+
+    it('saves once before a slow check, ignores its stale result and survives a throwing check', async () => {
+        const { window, field, results, fetch, check, choose } = await setup();
+        const late = Promise.withResolvers();
+        fetch.mockReturnValueOnce(late.promise);
+        choose('local');
+        const writes = vi.spyOn(window.chrome.storage.sync, 'set').mockClear();
+        field('btnSaveForm').click();
+        await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+        expect(writes).toHaveBeenCalledOnce();
+        expect((await fakeBrowser.storage.sync.get('laiOptions')).laiOptions.aiModel).toBe('local');
+        expect(field('startPanel').hidden).toBe(true);
+        expect(window.document.querySelector('.message-box').textContent).toBe('Settings saved');
+        await check();
+        late.reject(new Error());
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(results.textContent).toContain('is available');
+        window.chrome.permissions.contains.mockRejectedValueOnce(new Error());
+        field('btnSaveForm').click();
+        await vi.waitFor(() => expect(results.textContent).toContain('could not finish'));
+        expect(window.document.querySelector('.message-box').textContent).toBe('Settings saved');
+        writes.mockRestore();
+    });
+
+    it('shows only problems on save, clears them on success and skips imports', async () => {
+        const { window, field, results, api, fetch, choose } = await setup();
+        field('btnSaveForm').click();
+        await vi.waitFor(() => expect(results.textContent).toContain('No model is selected'));
+        expect(results.querySelectorAll('li')).toHaveLength(1);
+        choose('local');
+        fetch.mockClear();
+        field('btnSaveForm').click();
+        await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+        expect(results.textContent).toBe('');
+        fetch.mockClear();
+        await api.importAllFromFile(makeFile(window, fullEnvelope({ aiModel: 'another' })));
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('keeps a newer manual check when an earlier storage write finishes late', async () => {
+        const { window, field, check, results, fetch } = await setup();
+        const started = Promise.withResolvers(), late = Promise.withResolvers();
+        const write = vi.spyOn(window.chrome.storage.sync, 'set').mockImplementationOnce(() => {
+            started.resolve();
+            return late.promise;
+        });
+        field('btnSaveForm').click();
+        await started.promise;
+        field('aiUrl').value = '';
+        await check();
+        late.resolve();
+        await vi.waitFor(() => expect(window.document.querySelector('.message-box').textContent).toBe('Settings saved'));
+        expect(results.textContent).toContain('empty');
+        expect(fetch).not.toHaveBeenCalled();
+        write.mockRestore();
+    });
+
+    it('keeps the permission button after refusal without probing any server', async () => {
+        const { window, check, results, fetch } = await setup();
+        window.chrome.permissions.contains.mockResolvedValue(false);
+        await check();
+        results.querySelector('button').click();
+        await Promise.resolve();
+        expect(results.querySelector('button').textContent).toBe('Allow access');
+        expect(results.querySelector('a')).toBeNull();
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('distinguishes an unreadable catalogue from an empty catalogue', async () => {
+        const { fetch, check, results } = await setup();
+        fetch.mockResolvedValueOnce(new Response()).mockResolvedValueOnce(new Response(null, { status: 405 }))
+            .mockResolvedValueOnce(new Response('invalid'));
+        await check();
+        expect(results.textContent).toContain('model list could not be read');
+        expect(results.textContent).not.toContain('No models');
     });
 });
