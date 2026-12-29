@@ -308,7 +308,21 @@ A custom command is a saved prompt. For example, name it `summarise` and give it
 
 ## General Settings
 
+<!-- Screenshot placeholder for lead: replace media/options.png with the current Options screenshot showing the start panel and Check settings. -->
 <img src="media/options.png" width="1200" alt="Options"/>
+
+On a clean profile, a new install opens Options once; an update does not. Until settings are stored, a start panel at the top of General Settings links to the [install guide](docs/install.md), offers **Check settings**, and reminds you to choose a model and press **Save**. The panel goes after the first save or model choice.
+
+**Check settings** runs a short list of checks and keeps the results on the page until the next check or save. It checks, in this order:
+
+- website access: if it is missing, **Allow access** asks the browser for it (in Firefox, see [ff.md](ff.md));
+- the **Endpoint**: empty, invalid or not answering within five seconds;
+- Ollama refusing the extension with HTTP 403: the next step is in [Allow the extension](docs/install.md#allow-the-extension);
+- models: none available, none chosen, or the chosen model missing (cloud names are resolved in the same way as local names);
+- filled optional endpoints: **Embedding Endpoint**, **Document Converter** and an enabled **Decision Model** that do not answer;
+- scripts: whether the optional permission and switch are on. This is information only.
+
+The check stops where later checks would not make sense. **Save** always stores your settings first, then runs the same checks except the scripts line and shows only problems as a warning, so a failed or slow check never blocks or loses a save. A newer Save or check discards an older result.
 
 Skills have their own section in Options; see [Skills in Options](docs/skills.md#skills-in-options).
 
@@ -357,7 +371,7 @@ Page-state check: when the decision model is enabled in Options, a small auxilia
 
 Enter the endpoint used to query the LLM in the **Endpoint** field. A fresh profile starts with `http://localhost:11434/api/chat`; if you clear the field and save, it stays empty and you are responsible for entering an address. The **Embedding Endpoint** field works the same way; when it is empty, embeddings use the main endpoint with `/chat` replaced by `/embed`.
 
-Copy the value with the `copy` button ( <img src="src/img/copy.svg" height="25" alt="Copy" title="Copy"/> ). Check if the provided URL is accessible using the `test connection` button ( <img src="src/img/testnet.svg" height="25" alt="test connection" title="test connection"/> ).
+Copy the value with the `copy` button ( <img src="src/img/copy.svg" height="25" alt="Copy" title="Copy"/> ). Use **Test connection** on the Endpoint to check it before saving. It sends a small POST to `/api/show`, the same check as **Check settings**, so an Ollama that refuses the extension reports the 403 instead of success.
 
 If an older version stored several endpoints, the active one stays in the **Endpoint** field and the others appear in a notice above the fields, naming the field each belongs to. Copy any you want to keep. The notice stays until your next successful **Save**, when the old lists are removed from storage; closing Options without saving changes nothing.
 
@@ -414,27 +428,7 @@ After installing or updating [Ollama](https://ollama.com/) it is likely to hit [
 
 ### 403 Error
 
-1. Edit Ollama service
-```
-sudo nano /etc/systemd/system/ollama.service
-```
-or with the preferable editor, i.e.:
-```
-sudo vim /etc/systemd/system/ollama.service
-```
-
-2. Add this line in the mentioned section
-
-```
-[Service]
-Environment="OLLAMA_ORIGINS=*"
-```
-3. Save and exit
-4. restart the service
-
-```
-sudo systemctl daemon-reload && sudo systemctl restart ollama
-```
+Ollama refuses requests from browser extensions by default, which appears as HTTP 403 Forbidden. The model list can still load while prompts fail. Follow [Allow the extension](docs/install.md#allow-the-extension) for Windows, macOS or Linux. Do not use `OLLAMA_ORIGINS=*`: it lets any website use your Ollama.
 
 ## Scripts
 
