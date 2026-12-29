@@ -545,7 +545,7 @@ Some servers refuse browser extensions. Ticking **Connect without the Origin hea
 
 ### What is sent and stored
 
-Connecting, refreshing and running tools contact the configured server directly: its URL receives MCP protocol requests, the bearer token in the `Authorization` header when one is set, the exact tool arguments whenever a call runs (including a read-only call allowed without asking), and the extension's `Origin` header unless you ticked the checkbox. The model writes the arguments, so they can contain anything in the request, including prompts, conversations, page content or other servers' data. This is why calls with outside text always ask for approval. The tool result then goes to the configured AI endpoint, which may be a cloud model. As with any web request, the server sees your IP address.
+Connecting, refreshing and running tools contact the configured server directly: its URL receives MCP protocol requests, the bearer token or OAuth access token in the `Authorization` header when one is set, the exact tool arguments whenever a call runs (including a read-only call allowed without asking), and the extension's `Origin` header unless you ticked the checkbox. The model writes the arguments, so they can contain anything in the request, including prompts, conversations, page content or other servers' data. This is why calls with outside text always ask for approval. The tool result then goes to the configured AI endpoint, which may be a cloud model. As with any web request, the server sees your IP address.
 
 With **Sign in (OAuth)**, the first sign-in registers this extension with the provider through its registration endpoint, sending the extension's callback address and client details. Signing in opens the provider's authorisation page with the requested permissions, then exchanges the returned code at the provider's token endpoint. A token refresh contacts the provider's token endpoint. **Disconnect**, **Remove** and credential changes send a revocation request where the provider supports it. Signing in at the provider carries its own cookies and account details, as with any normal sign-in.
 
@@ -568,7 +568,7 @@ The client uses MCP Streamable HTTP. It tries protocol version 2026-07-28 first 
 | `sign-in-cancelled` | The sign-in window was closed or consent was refused. Choose **Connect** to try again. |
 | `sign-in-failed` | The sign-in reply was invalid or did not match this request. Choose **Connect** to try again. |
 | `sign-in-expired` | The sign-in expired or was revoked. Choose **Connect** to sign in again. |
-| `insufficient-scope` | The server refused the granted permissions; the message names the missing permission. Disconnect, then Connect and grant it. |
+| `insufficient-scope` | The server refused the granted permissions; the message names the missing permission. Edit the server, add the missing permission to **Permissions to request** (saving signs you out), then choose **Sign in and connect**. |
 | `origin-rejected` | The server rejected the extension `Origin` header. If you trust it, edit the server and tick **Connect without the Origin header**. |
 | `forbidden` | The server returned 403 for another reason. Check its access rules. |
 | `unreachable` / `timeout` | Check that the server is running, the URL is correct and the network is reachable. |

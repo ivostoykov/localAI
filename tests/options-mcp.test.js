@@ -971,6 +971,36 @@ describe('Options MCP Servers', () => {
         expect(reopened.calls[1]).toEqual({ action: 'mcpDisconnect', id: 'a' });
     });
 
+    it('hides the sign-in hint when a signed-in server connects', async () => {
+        const connect = deferred();
+        const env = await loadPage(async message => {
+            if (message.action === 'mcpList') {
+                return { servers: [serverView({ auth: 'oauth', signedIn: true, status: 'disconnected' })] };
+            }
+            return connect.promise;
+        });
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(1));
+        let row = rows(env.document)[0];
+        expect(actionLabels(row)[0]).toBe('Connect');
+        button(row, 'Connect').click();
+        await vi.waitFor(() => expect(env.calls).toHaveLength(2));
+        expect(row.querySelector('.mcp-server-status').textContent).toBe('Connecting…');
+        expect(row.querySelector('.mcp-server-hint').hidden).toBe(true);
+        expect(actionLabels(row)).toEqual(['Disconnect']);
+        expect(button(row, 'Disconnect').disabled).toBe(false);
+        connect.resolve({ server: serverView({ auth: 'oauth', signedIn: true, status: 'connected' }) });
+        await vi.waitFor(() => expect(rows(env.document)[0].querySelector('.mcp-server-status').textContent).toBe('Connected'));
+
+        const reopened = await loadPage(async () => ({
+            servers: [serverView({ auth: 'oauth', signedIn: true, status: 'connecting' })]
+        }));
+        await vi.waitFor(() => expect(rows(reopened.document)).toHaveLength(1));
+        row = rows(reopened.document)[0];
+        expect(row.querySelector('.mcp-server-hint').hidden).toBe(true);
+        expect(actionLabels(row)).toEqual(['Disconnect']);
+        expect(button(row, 'Disconnect').disabled).toBe(false);
+    });
+
     it('mentions the sign-in when removing an OAuth server', async () => {
         const env = await loadPage(async () => ({
             servers: [serverView({ auth: 'oauth', signedIn: true })]

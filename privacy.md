@@ -39,7 +39,7 @@ The extension does not encrypt the data it stores. Anyone with access to your br
 | You attach a document that needs converting | The document | The document converter you configure |
 | You dictate a prompt (Chrome) | Your voice, which the browser may process online | The browser's speech service |
 | You run a script | Whatever the script itself sends, if anything | Decided by the script you saved |
-| You connect to an MCP server, refresh its tools or disconnect | MCP protocol requests for discovery and the tool list; the bearer token if you configured one; the extension's `Origin` header unless you chose to omit it | The MCP server you configure |
+| You connect to an MCP server, refresh its tools or disconnect | MCP protocol requests for discovery and the tool list; the bearer token or OAuth access token if you have one; the extension's `Origin` header unless you chose to omit it | The MCP server you configure |
 | You first sign in to an MCP server with OAuth | A registration request containing the extension's callback address and client details | The provider's registration endpoint |
 | You sign in to an MCP server with OAuth | An authorisation request with the requested permissions, then a token request with the authorisation code; the provider handles the sign-in in its own window | The provider's authorisation and token endpoints |
 | An OAuth token is refreshed | The refresh token and client ID | The provider's token endpoint |

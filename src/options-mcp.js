@@ -506,7 +506,8 @@ function attachOptionsMcp() {
         row.querySelector('.mcp-server-meta').textContent = meta.join(' · ');
 
         const hintElement = row.querySelector('.mcp-server-hint');
-        const signInPending = server.auth === 'oauth' && (pendingAction === 'mcpConnect' || server.status === 'connecting');
+        const signInPending = server.auth === 'oauth' && !server.signedIn &&
+            (pendingAction === 'mcpConnect' || server.status === 'connecting');
         hintElement.hidden = !signInPending;
         hintElement.textContent = signInPending
             ? 'Finish signing in in the window that opened. Disconnect cancels the sign-in.'
