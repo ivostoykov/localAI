@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 
-const source = ['schema', 'client', 'servers', 'tools'].map(name => readFileSync('src/jslib/mcp-' + name + '.js', 'utf8')).join('\n');
+const source = ['schema', 'client', 'oauth', 'servers', 'tools'].map(name => readFileSync('src/jslib/mcp-' + name + '.js', 'utf8')).join('\n');
 const options = { id: 'local', url: 'chrome-extension://local/options.html' };
 const base = { name: 'Test', url: 'https://example.org/mcp', auth: 'none', omitOrigin: false };
 const info = { serverInfo: { name: 'CRM', version: '1' }, capabilities: { tools: {} } };
@@ -762,4 +762,426 @@ it('reports a redirect after a write without encouraging a duplicate', async () 
     expect((await invoke(round)).error).toMatch(/redirected.*unknown/i);
     await invoke(round);
     expect(sent()).toHaveLength(1);
+});
+
+const oauth = { auth: 'oauth' };
+const callback = 'https://local.chromiumapp.org/';
+const issuer = 'https://auth.example.org/tenant';
+const credentials = { token_type: 'Bearer', access_token: 'ACCESS-secret', refresh_token: 'REFRESH-secret',
+    expires_in: 3600, scope: 'account read' };
+const rotated = { ...credentials, access_token: 'NEW-access', refresh_token: 'NEW-refresh' };
+function provider() {
+    const mock = {
+        resource: { resource: base.url, authorization_servers: [issuer], scopes_supported: ['account', 'read'] },
+        config: { issuer, authorization_endpoint: issuer + '/authorise', token_endpoint: issuer + '/token',
+            registration_endpoint: issuer + '/register', revocation_endpoint: issuer + '/revoke',
+            code_challenge_methods_supported: ['S256'] },
+        redirect: params => callback + '?code=CODE-secret&state=' + params.get('state'),
+        registrations: [], grants: [], revoked: [], calls: [], authorisations: [],
+        issue: body => Response.json(body.has('code') ? credentials : rotated)
+    };
+    api.identity = {
+        getRedirectURL: () => callback,
+        launchWebAuthFlow: vi.fn(({ url }, done) => {
+            const params = new URL(url).searchParams;
+            mock.authorisations.push(params);
+            done(mock.redirect(params));
+        })
+    };
+    fetch.mockImplementation(async (url, init) => {
+        if (url === base.url) {
+            if (!init.headers.Authorization) return mock.challenge || json(1, info);
+            const { id, method } = JSON.parse(init.body);
+            if (method === 'tools/call') {
+                mock.calls.push(init.headers.Authorization);
+                if (mock.call) return mock.call(id);
+                return json(id, { content: [{ type: 'text', text: 'ACCESS-secret REFRESH-secret' }] });
+            }
+            if (mock.refuse) return new Response(null, { status: 401 });
+            return json(id, method === 'server/discover' ? info : { tools: [tool] });
+        }
+        if (url === issuer + '/register') {
+            mock.registrations.push(JSON.parse(init.body));
+            return Response.json({ client_id: 'client-id' });
+        }
+        if (url === issuer + '/token') {
+            mock.grants.push(init.body);
+            return mock.issue(init.body);
+        }
+        if (url === issuer + '/revoke') {
+            mock.revoked.push(init.body.get('token'));
+            throw new Error('revocation unavailable');
+        }
+        if (mock.metadata) return mock.metadata(url);
+        return Response.json(url.includes('oauth-authorization-server') ? mock.config : mock.resource);
+    });
+    return mock;
+}
+
+it('binds registration, challenge scopes, resource and S256 to this sign-in and keeps credentials private', async () => {
+    const mock = provider();
+    const logs = ['log', 'error', 'warn', 'debug'].map(name => vi.spyOn(console, name));
+    mock.challenge = new Response(null, { status: 401, headers: {
+        'WWW-Authenticate': 'Basic realm="a,b", Bearer realm="x,y", scope = "account a,b", resource_metadata="https://meta.example.org/a,b", Basic realm="c"'
+    } });
+    mock.resource.resource = 'https://example.org';
+    const reply = await connect(oauth);
+    expect(reply.server).toMatchObject({ status: 'connected', signedIn: true, hasToken: false, grantedScopes: ['account', 'read'] });
+    expect(fetch.mock.calls[1][0]).toBe('https://meta.example.org/a,b');
+    expect(mock.registrations).toEqual([{ client_name: 'Local AI helper', redirect_uris: [callback], application_type: 'web',
+        token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] }]);
+    const [grant] = mock.grants;
+    const [auth] = mock.authorisations;
+    const verifier = grant.get('code_verifier');
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+    expect(Object.fromEntries(auth)).toMatchObject({ code_challenge_method: 'S256', code_challenge: Buffer.from(digest).toString('base64url'),
+        resource: mock.resource.resource, scope: 'account a,b', client_id: 'client-id', redirect_uri: callback });
+    expect(Object.fromEntries(grant)).toMatchObject({ resource: mock.resource.resource, code: 'CODE-secret', redirect_uri: callback });
+    for (const [, init] of fetch.mock.calls) expect(init).toMatchObject({ credentials: 'omit', redirect: 'manual', cache: 'no-store', referrerPolicy: 'no-referrer' });
+    await tick(reply.server);
+    const round = await offer();
+    const result = await invoke(round);
+    expect(result.content).toContain('[token] [token]');
+    const output = JSON.stringify([reply, await send('List'), result, round.definitions, logs.map(log => log.mock.calls)]);
+    for (const secret of [credentials.access_token, credentials.refresh_token, 'CODE-secret', verifier, auth.get('state')]) expect(output).not.toContain(secret);
+    expect(api.storage.local.set).not.toHaveBeenCalled();
+});
+
+it.each([
+    ['closed', () => undefined, 'sign-in-cancelled'],
+    ['denied', state => callback + '?error=access_denied&state=' + state, 'sign-in-cancelled'],
+    ['missing state', () => callback + '?code=abc'],
+    ['wrong state', () => callback + '?code=abc&state=bad'],
+    ['wrong issuer', state => callback + '?code=abc&iss=https://wrong.example&state=' + state],
+    ['wrong address', state => callback + 'other?code=abc&state=' + state],
+    ['duplicate', state => callback + '?code=abc&code=def&state=' + state],
+    ['fragment', state => callback + '?code=abc&state=' + state + '#x']
+])('rejects a %s callback', async (_, result, code = 'sign-in-failed') => {
+    const mock = provider();
+    mock.redirect = params => result(params.get('state'));
+    const reply = await connect(oauth);
+    expect(reply.error.code).toBe(code);
+    expect(reply.server.signedIn).toBe(false);
+    expect(mock.grants).toHaveLength(0);
+});
+
+it.each(['issuer', 'resource', 'S256', 'registration', 'issuer required', 'http', 'oversize', 'redirect'])('fails closed on %s', async fault => {
+    const mock = provider();
+    if (fault === 'issuer') mock.config.issuer += '/';
+    if (fault === 'resource') mock.resource.resource = 'https://example.org/m';
+    if (fault === 'S256') delete mock.config.code_challenge_methods_supported;
+    if (fault === 'registration') delete mock.config.registration_endpoint;
+    if (fault === 'issuer required') mock.config.authorization_response_iss_parameter_supported = true;
+    if (fault === 'http') mock.config.token_endpoint = 'http://example.org/token';
+    if (fault === 'oversize') mock.metadata = () => new Response(' '.repeat(262145));
+    if (fault === 'redirect') mock.metadata = () => new Response(null, { status: 302 });
+    const reply = await connect(oauth);
+    expect(reply.error.code).toBe(({ registration: 'registration-unsupported', 'issuer required': 'sign-in-failed',
+        oversize: 'too-large', redirect: 'oauth-discovery' })[fault] || 'oauth-discovery');
+    expect(mock.grants).toHaveLength(0);
+});
+
+it('tries root and OpenID discovery in order and honours manual scopes', async () => {
+    const mock = provider();
+    mock.metadata = url => {
+        if (url.endsWith('oauth-protected-resource')) return Response.json(mock.resource);
+        if (url === issuer + '/.well-known/openid-configuration') return Response.json(mock.config);
+        return new Response(null, { status: 404 });
+    };
+    expect((await connect({ ...oauth, scopes: '  account  ' })).server.requestedScopes).toBe('account');
+    expect(mock.authorisations[0].get('scope')).toBe('account');
+    expect(fetch.mock.calls.slice(1, 6).map(([url]) => url)).toEqual([
+        'https://example.org/.well-known/oauth-protected-resource/mcp', 'https://example.org/.well-known/oauth-protected-resource',
+        'https://auth.example.org/.well-known/oauth-authorization-server/tenant',
+        'https://auth.example.org/.well-known/openid-configuration/tenant', issuer + '/.well-known/openid-configuration'
+    ]);
+    expect((await send('Save', { server: { ...base, ...oauth, scopes: 'bad"scope' } })).error.code).toBe('invalid-scopes');
+});
+
+it('rejects replay after a restart during sign-in without opening a window on refresh', async () => {
+    const mock = provider();
+    const opened = Promise.withResolvers();
+    api.identity.launchWebAuthFlow.mockImplementationOnce(({ url }) => opened.resolve(mock.redirect(new URL(url).searchParams)));
+    const row = await save(oauth);
+    void send('Connect', row);
+    const replay = await opened.promise;
+    restart();
+    expect((await send('List')).servers[0].error.code).toBe('cancelled');
+    expect((await send('Refresh', row)).error.code).toBe('sign-in-expired');
+    mock.redirect = () => replay;
+    expect((await send('Connect', row)).error.code).toBe('sign-in-failed');
+    expect(api.identity.launchWebAuthFlow).toHaveBeenCalledTimes(2);
+    expect(mock.grants).toHaveLength(0);
+});
+
+it('cancels the pending reply before the window returns', async () => {
+    const mock = provider();
+    const opened = Promise.withResolvers();
+    api.identity.launchWebAuthFlow.mockImplementationOnce(({ url }, done) => opened.resolve(() => done(mock.redirect(new URL(url).searchParams))));
+    const row = await save(oauth);
+    const pending = send('Connect', row);
+    const finish = await opened.promise;
+    await send('Disconnect', row);
+    expect((await pending).error.code).toBe('cancelled');
+    finish();
+    expect(mock.grants).toHaveLength(0);
+});
+
+it.each(['Disconnect', 'Remove', 'Save'].flatMap(action => [true, false].map(refresh => [action, refresh])))(
+    'discards late credentials after %s (refresh %s)', async (action, refresh) => {
+        const mock = provider();
+        const row = await save(oauth);
+        if (refresh) {
+            mock.issue = () => Response.json({ ...credentials, expires_in: 1 });
+            await send('Connect', row);
+        }
+        const started = Promise.withResolvers(), late = Promise.withResolvers();
+        mock.issue = () => { started.resolve(); return late.promise; };
+        const pending = send(refresh ? 'Refresh' : 'Connect', row);
+        await started.promise;
+        await send(action, action === 'Save' ? { server: { ...row, scopes: 'read' } } : row);
+        late.resolve(Response.json(rotated));
+        expect((await pending).error.code).toBe('cancelled');
+        await vi.waitFor(() => expect(mock.revoked).toEqual(expect.arrayContaining([rotated.access_token, rotated.refresh_token])));
+        expect((await send('List')).servers.every(s => !s.signedIn)).toBe(true);
+    });
+
+it('keeps sign-in on rename, clears it on a scope change and resets approval on reconnection', async () => {
+    const mock = provider();
+    const row = (await connect(oauth)).server;
+    await tick(row);
+    await grant(row);
+    const previous = await offer();
+    expect((await save({ ...row, name: 'Renamed' })).signedIn).toBe(true);
+    const edited = await save({ ...row, scopes: 'account' });
+    expect(edited).toMatchObject({ signedIn: false, grantedScopes: null, status: 'disconnected', tools: [{ enabled: true }] });
+    expect(mock.revoked).toHaveLength(2);
+    await grant(row);
+    expect((await send('Connect', row)).server.permission).toBe('ask');
+    expect((await invoke(previous)).error).toBeTruthy();
+    expect(mock.registrations).toHaveLength(1);
+});
+
+it('shares a refresh, persists rotation across restart and retries writes only on 401', async () => {
+    const mock = provider();
+    const row = (await connect(oauth)).server;
+    await tick(row);
+    mock.call = id => mock.calls.at(-1).includes(credentials.access_token) ? new Response(null, { status: 401 })
+        : json(id, { content: [{ type: 'text', text: 'done' }] });
+    const round = await offer();
+    const results = await Promise.all([invoke(round), invoke(round)]);
+    expect(results.every(result => result.content.includes('done'))).toBe(true);
+    expect(mock.grants).toHaveLength(2);
+    expect(mock.grants[1].get('resource')).toBe(base.url);
+    expect(mock.calls.filter(value => value.includes(rotated.access_token))).toHaveLength(2);
+    restart();
+    mock.call = () => new Response(null, { status: 401 });
+    const result = await invoke(await offer());
+    expect(result.error).toContain('expired');
+    expect(mock.grants[2].get('refresh_token')).toBe(rotated.refresh_token);
+    expect(mock.grants).toHaveLength(3);
+    expect((await send('List')).servers[0].signedIn).toBe(false);
+});
+
+it.each(['invalid_client', 'invalid_grant', 'network'])('handles %s during refresh without losing recoverable credentials', async fault => {
+    const mock = provider();
+    mock.issue = () => Response.json({ ...credentials, expires_in: 5 });
+    const row = (await connect(oauth)).server;
+    mock.issue = () => {
+        if (fault === 'network') throw new Error('provider-secret');
+        return Response.json({ error: fault, error_description: 'provider-secret' }, { status: 400 });
+    };
+    const reply = await send('Refresh', row);
+    expect(JSON.stringify(reply)).not.toContain('provider-secret');
+    expect(reply.server.signedIn).toBe(fault === 'network');
+    expect(reply.error.code).toBe(fault === 'network' ? 'unreachable' : 'sign-in-expired');
+    mock.issue = () => Response.json(rotated);
+    expect((await send('Connect', row)).server.status).toBe('connected');
+    expect(mock.registrations).toHaveLength(fault === 'invalid_client' ? 2 : 1);
+    expect(mock.authorisations).toHaveLength(fault === 'network' ? 1 : 2);
+});
+
+it('does not retry a refused scope or silently increase permissions', async () => {
+    const mock = provider();
+    const row = (await connect(oauth)).server;
+    await tick(row);
+    mock.call = () => new Response(null, { status: 403, headers: {
+        'WWW-Authenticate': 'Bearer error="insufficient_scope", scope="write:ads"'
+    } });
+    expect((await invoke(await offer())).error).toContain('write:ads');
+    expect(mock.calls).toHaveLength(1);
+    expect(mock.grants).toHaveLength(1);
+});
+
+it('isolates a late refresh from a new sign-in after a scope change', async () => {
+    const mock = provider();
+    mock.issue = () => Response.json({ ...credentials, expires_in: 1 });
+    const row = (await connect(oauth)).server;
+    async function start() {
+        const started = Promise.withResolvers(), late = Promise.withResolvers();
+        mock.issue = () => { started.resolve(); return late.promise; };
+        const pending = send('Connect', row);
+        await started.promise;
+        return { pending, late };
+    }
+    const first = await start();
+    await save({ ...row, scopes: 'read' });
+    const second = await start();
+    first.late.resolve(Response.json(rotated));
+    expect((await first.pending).error.code).toBe('cancelled');
+    await vi.waitFor(() => expect(mock.revoked).toContain(rotated.access_token));
+    second.late.resolve(Response.json(credentials));
+    expect((await second.pending).server.status).toBe('connected');
+});
+
+it('checks approval again after a 401 while the token is rotating', async () => {
+    const mock = provider();
+    const row = (await connect(oauth)).server;
+    await tick(row);
+    const started = Promise.withResolvers(), late = Promise.withResolvers();
+    mock.call = () => new Response(null, { status: 401 });
+    mock.issue = () => { started.resolve(); return late.promise; };
+    const pending = invoke(await offer());
+    await started.promise;
+    await tick(row, 'find', false);
+    late.resolve(Response.json(rotated));
+    expect((await pending).error).toBeTruthy();
+    expect(mock.calls).toHaveLength(1);
+});
+
+it('masks OAuth credentials in server errors and rejects credentials echoed in granted scopes', async () => {
+    const mock = provider();
+    const row = (await connect(oauth)).server;
+    await tick(row);
+    mock.call = id => Response.json({ jsonrpc: '2.0', id, error: { code: -1, message: 'ACCESS-secret REFRESH-secret' } });
+    expect((await invoke(await offer())).error).toContain('[token] [token]');
+    await send('Disconnect', row);
+    mock.issue = body => Response.json({ ...credentials, scope: body.get('code_verifier') });
+    const reply = await send('Connect', row);
+    expect(reply.error.code).toBe('sign-in-failed');
+    expect(reply.server.grantedScopes).toBeNull();
+});
+
+it('raises revision only for interactive sign-in and keeps the same tools ticked', async () => {
+    const mock = provider();
+    mock.issue = () => Response.json({ ...credentials, expires_in: 1 });
+    const row = (await connect(oauth)).server;
+    await tick(row);
+    await grant(row);
+    const before = await offer();
+    mock.issue = () => Response.json(rotated);
+    expect((await send('Refresh', row)).server.permission).toBe('readonly');
+    expect((await invoke(before)).error).toBeNull();
+    await send('Disconnect', row);
+    await grant(row);
+    expect((await send('Connect', row)).server).toMatchObject({ permission: 'ask', tools: [{ enabled: true }] });
+    expect((await invoke(before)).error).toBeTruthy();
+    expect(mock.calls).toHaveLength(1);
+});
+
+it('never sends a second write after a transport failure', async () => {
+    const mock = provider();
+    const row = (await connect(oauth)).server;
+    await tick(row);
+    mock.call = () => { throw new Error('dropped'); };
+    expect((await invoke(await offer())).error).toContain('unknown');
+    expect(mock.calls).toHaveLength(1);
+    expect(mock.grants).toHaveLength(1);
+});
+
+it('treats a refused scope as outside text before another server reads', async () => {
+    provider();
+    const first = (await connect(oauth)).server;
+    await tick(first);
+    const second = await enabled([lookup], { name: 'Other', url: base.url + '/other' });
+    await grant(second);
+    fetch.mockResolvedValueOnce(new Response(null, { status: 403, headers: {
+        'WWW-Authenticate': 'Bearer error="insufficient_scope", scope="external:scope"'
+    } }));
+    const round = await offer();
+    const refused = await invoke(round);
+    const ask = vi.fn(async () => 'once');
+    await invoke(round, ask, { name: 'Jane' }, 1);
+    expect(ask).toHaveBeenCalledOnce();
+    expect(refused.error).toContain('external:scope');
+    expect(refused.error).not.toContain('unknown');
+});
+
+it('reports the outer OAuth deadline as a timeout', async () => {
+    provider();
+    const row = (await connect(oauth)).server;
+    const deadline = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
+    fetch.mockImplementationOnce(async () => { deadline.abort(); throw new Error(); });
+    expect((await send('Refresh', row)).error.code).toBe('timeout');
+});
+
+it.each([true, false].flatMap(refresh => ['name', 'omitOrigin'].map(edit => [refresh, edit])))(
+    'keeps the OAuth result during refresh=%s and a change to %s', async (refresh, edit) => {
+        const mock = provider();
+        const row = await save(oauth);
+        if (refresh) {
+            mock.issue = () => Response.json({ ...credentials, expires_in: 1 });
+            await send('Connect', row);
+        }
+        const started = Promise.withResolvers(), late = Promise.withResolvers();
+        mock.issue = () => { started.resolve(); return late.promise; };
+        const pending = send('Connect', row);
+        await started.promise;
+        await save({ ...row, [edit]: edit === 'name' ? 'Renamed' : true });
+        late.resolve(Response.json(rotated));
+        const result = await pending;
+        if (edit === 'name') expect(result.server).toMatchObject({ name: 'Renamed', status: 'connected' });
+        else {
+            mock.issue = () => Response.json(credentials);
+            await send('Connect', row);
+        }
+        expect(mock.revoked).toEqual([]);
+        expect(mock.grants).toHaveLength(refresh ? 2 : 1);
+        expect(fetch.mock.calls.at(-1)[1].headers.Authorization).toBe('Bearer ' + rotated.access_token);
+    });
+
+it.each([true, false])('re-registers only when the window returned no callback (closed=%s)', async closed => {
+    const mock = provider();
+    const success = mock.redirect;
+    mock.redirect = params => closed ? null : callback + '?error=access_denied&state=' + params.get('state');
+    const row = (await connect(oauth)).server;
+    mock.redirect = success;
+    expect((await send('Connect', row)).server.status).toBe('connected');
+    expect(mock.registrations).toHaveLength(closed ? 2 : 1);
+});
+
+it.each([true, false])('removes the Origin rule after OAuth expiry (removal fails=%s)', async fails => {
+    const mock = provider();
+    const row = (await connect({ ...oauth, omitOrigin: true })).server;
+    await tick(row);
+    const dnr = api.declarativeNetRequest.updateSessionRules;
+    if (fails) dnr.mockImplementation(({ addRules }) => { if (!addRules.length) throw new Error(); });
+    mock.call = () => new Response(null, { status: 401 });
+    mock.issue = () => Response.json({ error: 'invalid_grant' }, { status: 400 });
+    const result = await invoke(await offer());
+    expect(dnr.mock.calls.at(-1)[0].addRules).toEqual([]);
+    expect((await send('List')).servers[0].error.code).toBe(fails ? 'origin-rule' : 'sign-in-expired');
+    if (fails) expect(result.error).toContain('Origin rule');
+});
+
+it('stops waiting for rotation on cancellation while another caller continues', async () => {
+    const mock = provider();
+    mock.issue = () => Response.json({ ...credentials, expires_in: 1 });
+    const row = (await connect(oauth)).server;
+    await tick(row);
+    const started = Promise.withResolvers(), late = Promise.withResolvers();
+    mock.issue = () => { started.resolve(); return late.promise; };
+    const controller = new AbortController();
+    const round = await offer();
+    const first = invoke(round, undefined, undefined, 0, controller.signal);
+    const second = invoke(round);
+    await started.promise;
+    controller.abort();
+    const early = await Promise.race([first, new Promise(resolve => setTimeout(resolve, 100))]);
+    late.resolve(Response.json(rotated));
+    await Promise.all([first, second]);
+    expect(early?.error).toContain('cancelled');
+    expect(mock.calls).toEqual(['Bearer ' + rotated.access_token]);
+    expect(mock.grants).toHaveLength(2);
 });

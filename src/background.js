@@ -51,6 +51,7 @@ importBackgroundScript('jslib/skill-recipe.js');
 importBackgroundScript('jslib/skill-library.js');
 importBackgroundScript('jslib/mcp-schema.js');
 importBackgroundScript('jslib/mcp-client.js');
+importBackgroundScript('jslib/mcp-oauth.js');
 importBackgroundScript('jslib/mcp-servers.js');
 importBackgroundScript('jslib/mcp-tools.js');
 importBackgroundScript('jslib/skill-recipe-run.js');

@@ -38,6 +38,7 @@
 }
 .mcp-server-url,
 .mcp-server-meta,
+.mcp-server-hint,
 .mcp-server-error,
 .mcp-server-summary {
     margin: .25rem 0;

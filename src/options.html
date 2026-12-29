@@ -373,7 +373,7 @@
           <div class="container">
             <h1>MCP Servers</h1>
             <p>Ticked tools on connected servers are offered to tool-capable models. Arguments are sent to the server, and results go to the configured model, which may be a cloud model.</p>
-            <p class="help-text">Use HTTPS, or HTTP only for localhost, 127.0.0.0/8 or [::1]. Bearer tokens are sent only over HTTPS.</p>
+            <p class="help-text">Use HTTPS, or HTTP only for localhost, 127.0.0.0/8 or [::1]. Bearer tokens and sign-in require HTTPS.</p>
             <p id="mcpStatus" role="status"></p>
             <p id="mcpTotalSummary"></p>
             <p id="mcpTotalWarning" class="mcp-warning" hidden></p>
@@ -385,9 +385,14 @@
             <label>Authentication<select form="optionsMcpForm" id="mcpAuth">
               <option value="none">None</option>
               <option value="bearer">Bearer token</option>
+              <option value="oauth">Sign in (OAuth)</option>
             </select></label>
             <label id="mcpTokenRow" hidden>Bearer token<input form="optionsMcpForm" type="password" id="mcpToken" autocomplete="off"> <span id="mcpTokenSaved" hidden>Token saved.</span></label>
-            <p class="help-text">Leave the token blank to keep a saved one. Disconnecting, or changing the URL or authentication, deletes it.</p>
+            <p class="help-text">Leave the token blank to keep a saved one. Disconnecting, removing, or changing the URL, authentication or permissions deletes the saved token or sign-in.</p>
+            <div id="mcpScopesRow" hidden>
+              <label>Permissions to request<input form="optionsMcpForm" type="text" id="mcpScopes" autocomplete="off"></label>
+              <p class="help-text">Leave blank to request whatever the server asks for, which can include write access. Changing this signs you out.</p>
+            </div>
             <label><input form="optionsMcpForm" type="checkbox" id="mcpOmitOrigin"> Connect without the Origin header</label>
             <p class="help-text">Some servers refuse browser extensions. This hides from that server that the request comes from an extension. Use it only for servers you trust.</p>
             <div class="mcp-form-actions">
@@ -412,6 +417,7 @@
       </div>
       <p class="mcp-server-url"></p>
       <p class="mcp-server-meta"></p>
+      <p class="mcp-server-hint" hidden></p>
       <p class="mcp-server-error" hidden></p>
       <div class="mcp-server-actions"></div>
       <label>When tools are called

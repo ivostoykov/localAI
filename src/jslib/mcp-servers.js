@@ -1,9 +1,17 @@
 const mcpMessage = (() => {
     const messages = {
+        'invalid-scopes': 'Enter permissions as space-separated names without quotes or backslashes.',
+        'oauth-discovery': 'The sign-in settings could not be verified. Check the server URL and PKCE support.',
+        'registration-unsupported': 'This provider does not support dynamic registration. Choose another authentication method.',
+        'registration-failed': 'The provider could not register this extension. Check whether it accepts browser extensions.',
+        'sign-in-cancelled': 'Sign-in was cancelled. Choose Connect to try again.',
+        'sign-in-failed': 'Sign-in could not be verified. Check the server settings and connect again.',
+        'sign-in-expired': 'Sign-in has expired. Choose Connect to sign in again.',
+        'insufficient-scope': 'Access was refused. Check the requested permissions and reconnect.',
         'unsupported-tool': 'This tool uses an unsupported schema. Choose another tool.',
         'invalid-permission': 'This permission is invalid. Choose a listed permission.',
         'invalid-name': 'The server name is missing. Enter a name.',
-        'invalid-url': 'The server URL is invalid. Use HTTPS or loopback HTTP without credentials or a fragment. Bearer authentication requires HTTPS.',
+        'invalid-url': 'The server URL is invalid. Use HTTPS or loopback HTTP without credentials or a fragment. Bearer authentication and OAuth require HTTPS.',
         'invalid-token': 'The authentication details are invalid. Use a bearer token containing printable ASCII characters without spaces.',
         'token-required': 'No bearer token is saved. Save one before connecting.',
         'auth-required': 'The server refused the sign-in (HTTP 401). Check the authentication method and bearer token.',
@@ -25,6 +33,8 @@ const mcpMessage = (() => {
     function failure(code, detail) {
         if (code === 'origin-conflict') return { code: 'origin-rule',
             message: 'Another server with the same URL uses the opposite Origin setting. Disconnect it or use the same setting.' };
+        if (code === 'insufficient-scope' && detail) return { code,
+            message: `The server requires these permissions “${detail}”. Update the requested permissions and reconnect.` };
         if (code === 'busy') return { code: 'cancelled',
             message: 'A connection or refresh is already running. Wait for it to finish or disconnect.' };
         if (code === 'http') return { code, message: `The request failed (HTTP ${detail}). Check the endpoint and try again.` };
@@ -35,6 +45,7 @@ const mcpMessage = (() => {
     }
 
     const sessions = new Map(), pending = new Map();
+    const refreshing = new Map(), signingIn = new Map();
     const running = new Set();
     let database, records, switches;
 
@@ -94,19 +105,27 @@ const mcpMessage = (() => {
     function view(row) {
         const { id, name, url, auth, omitOrigin, status, protocolVersion, serverInfo, toolsUpdatedAt, error } = row;
         return { id, name, url, auth, omitOrigin, status, protocolVersion, serverInfo, toolsUpdatedAt, error,
-            permission: row.permission, hasToken: Boolean(row.token), tools: mcpTools.views(row) };
+            requestedScopes: row.requestedScopes || '', signedIn: Boolean(row.oauth), grantedScopes: row.oauth?.scopes ?? null,
+            permission: row.permission, hasToken: row.auth === 'bearer' && Boolean(row.token), tools: mcpTools.views(row) };
     }
 
     function settings(input, old) {
         if (typeof input?.name !== 'string' || !input.name.trim()) throw new Error('invalid-name');
         const { auth, omitOrigin = false } = input;
-        if (!['none', 'bearer'].includes(auth)) throw new Error('invalid-token');
+        if (!['none', 'bearer', 'oauth'].includes(auth)) throw new Error('invalid-token');
         let url;
         try { url = new URL(input.url); } catch { throw new Error('invalid-url'); }
         const local = ['localhost', '[::1]'].includes(url.hostname) || /^127(\.\d+){3}$/.test(url.hostname);
         if (url.username || url.password || url.href.includes('#') ||
             !(url.protocol === 'https:' || (url.protocol === 'http:' && local && auth === 'none'))) throw new Error('invalid-url');
         const changed = old?.auth !== auth || old?.url !== url.href;
+        let requestedScopes = '';
+        if (auth === 'oauth') {
+            const scopes = input.scopes ?? (changed ? '' : old.requestedScopes);
+            if (!mcpOAuth.validScopes(scopes)) throw new Error('invalid-scopes');
+            requestedScopes = scopes.trim().replace(/ +/g, ' ');
+        }
+        const signOut = !changed && requestedScopes !== (old.requestedScopes || '');
         let token = '';
         if (auth === 'bearer') {
             token = input.token ?? '';
@@ -118,8 +137,11 @@ const mcpMessage = (() => {
             revision: 0, ruleId: Math.max(0, ...Array.from(records.values(), item => item.ruleId)) + 1 };
         return {
             ...row, name: input.name.trim(), auth, token, url: url.href, omitOrigin: omitOrigin === true,
+            requestedScopes,
+            ...(reset && { registration: null, oauth: null }),
+            ...(signOut && { permission: 'ask', oauth: null, revision: row.revision + 1 }),
             ...(reset && { permission: 'ask', tools: [], serverInfo: null, protocolVersion: null, toolsUpdatedAt: null, revision: row.revision + 1 }),
-            ...((reset || old?.omitOrigin !== (omitOrigin === true)) && { status: 'disconnected', error: null })
+            ...((reset || signOut || old?.omitOrigin !== (omitOrigin === true)) && { status: 'disconnected', error: null })
         };
     }
 
@@ -142,19 +164,25 @@ const mcpMessage = (() => {
         const session = sessions.get(row.id);
         sessions.delete(row.id);
         const closing = mcpClient.close(row, session, fetch);
-        if (row.omitOrigin) await closing;
+        if (row.omitOrigin && row.auth !== 'oauth') await closing;
     }
 
-    async function stop(row) {
+    async function stop(row, keepAuth = false) {
         abortCalls(row.id);
         pending.get(row.id)?.abort();
         pending.delete(row.id);
+        if (!keepAuth) {
+            signingIn.get(row.id)?.abort();
+            signingIn.delete(row.id);
+            refreshing.delete(row.id);
+        }
         await closeSession(row);
         if (row.omitOrigin) {
             try { await rule(row, false); }
             catch {
-                const failed = { ...row, token: '', status: 'error', error: failure('origin-rule') };
+                const failed = { ...row, token: '', oauth: keepAuth ? row.oauth : null, status: 'error', error: failure('origin-rule') };
                 await put(failed);
+                if (!keepAuth && row.oauth) mcpOAuth.revoke(row.oauth);
                 throw new Error('origin-rule');
             }
         }
@@ -168,14 +196,133 @@ const mcpMessage = (() => {
         return result;
     }
 
-    async function run(row, controller) {
+    const cancelled = () => new mcpClient.ProtocolError('cancelled');
+
+    async function expire(row, invalidClient = false) {
+        return serial(async () => {
+            const current = records.get(row.id);
+            if (!current || current.oauth !== row.oauth || current.revision !== row.revision) return;
+            sessions.delete(row.id);
+            let code = 'sign-in-expired';
+            if (current.status === 'connected' && current.omitOrigin) {
+                try { await rule(current, false); } catch { code = 'origin-rule'; }
+            }
+            await put({ ...current, oauth: null, permission: 'ask', ...(invalidClient && { registration: null }),
+                ...(current.status === 'connected' && { status: 'error', error: failure(code) }) });
+            if (code === 'origin-rule') throw new mcpClient.ProtocolError(code);
+        });
+    }
+
+    async function updateTokens(row, valid, signal) {
+        const interactive = Boolean(signal);
+        const { id } = row;
+        const remember = registration => serial(async () => {
+            if (!valid()) throw cancelled();
+            await put({ ...records.get(id), registration });
+        });
+        let oauth;
+        try {
+            oauth = interactive ? await mcpOAuth.signIn(row, signal, remember) : await mcpOAuth.refresh(row.oauth);
+            return await serial(async () => {
+                if (!valid()) throw cancelled();
+                const saved = { ...records.get(id), oauth };
+                if (interactive) {
+                    sessions.delete(id);
+                    saved.revision++;
+                    saved.permission = 'ask';
+                }
+                await put(saved);
+                return saved;
+            });
+        } catch (error) {
+            if (oauth) mcpOAuth.revoke(oauth);
+            if (!valid()) throw cancelled();
+            if (error.message === 'invalid-client' || error.message === 'sign-in-expired') {
+                await expire(row, error.message === 'invalid-client');
+                throw new mcpClient.ProtocolError('sign-in-expired');
+            }
+            throw error;
+        }
+    }
+
+    function rotate(row) {
+        const current = records.get(row.id);
+        if (!current || current.revision !== row.revision) throw cancelled();
+        if (current.oauth !== row.oauth) {
+            if (!current.oauth) throw new mcpClient.ProtocolError('sign-in-expired');
+            return current;
+        }
+        if (!refreshing.has(row.id)) {
+            const valid = () => refreshing.get(row.id) === work && records.get(row.id)?.oauth === row.oauth;
+            const work = Promise.resolve().then(() => updateTokens(row, valid)).finally(() => {
+                if (refreshing.get(row.id) === work) refreshing.delete(row.id);
+            });
+            refreshing.set(row.id, work);
+        }
+        return refreshing.get(row.id);
+    }
+
+    async function signIn(row) {
+        const controller = new AbortController();
+        signingIn.set(row.id, controller);
+        try {
+            return await updateTokens(row, () => !controller.signal.aborted, controller.signal);
+        } finally {
+            if (signingIn.get(row.id) === controller) signingIn.delete(row.id);
+        }
+    }
+
+    async function waitForRotation(row, signal) {
+        if (signal.aborted) throw cancelled();
+        let abort;
+        const stopped = new Promise((_, reject) => {
+            abort = () => reject(cancelled());
+            signal.addEventListener('abort', abort, { once: true });
+        });
+        try { return await Promise.race([rotate(row), stopped]); }
+        finally { signal.removeEventListener('abort', abort); }
+    }
+
+    async function exchange(row, controllerSignal, connect, call) {
+        let signal = controllerSignal;
+        const info = { name: 'localAI', version: chrome.runtime.getManifest().version };
+        const setSession = session => {
+            if (signal.aborted) return;
+            if (session) sessions.set(row.id, session);
+            else sessions.delete(row.id);
+        };
+        const send = () => (call ? mcpClient.call : mcpClient.discover)(row, sessions.get(row.id), fetch, signal, info, setSession, call);
+        if (row.auth !== 'oauth') return send();
+        const due = row.oauth?.expires != null && row.oauth.expires <= Date.now() + (row.oauth.refresh ? 30000 : 0);
+        const interactive = connect && (!row.oauth || (due && !row.oauth.refresh));
+        if (interactive) row = await signIn(row);
+        signal = AbortSignal.any([controllerSignal, AbortSignal.timeout(60000)]);
+        const rotated = !interactive && (due || !row.oauth || refreshing.has(row.id));
+        try {
+            if (rotated) row = await waitForRotation(row, signal);
+            try { return await send(); }
+            catch (error) {
+                if (error.message !== 'auth-required' || signal.aborted) throw error;
+            }
+            if (!rotated) {
+                row = await waitForRotation(row, signal);
+                try { return await send(); }
+                catch (error) {
+                    if (error.message !== 'auth-required' || signal.aborted) throw error;
+                }
+            }
+            await expire(row);
+            throw new mcpClient.ProtocolError('sign-in-expired');
+        } catch (error) {
+            if (signal.aborted && !controllerSignal.aborted) throw new mcpClient.ProtocolError('timeout');
+            throw error;
+        }
+    }
+
+    async function run(row, controller, connect) {
         let discovery, error;
         try {
-            discovery = await mcpClient.discover(row, sessions.get(row.id), fetch, controller.signal,
-                { name: 'localAI', version: chrome.runtime.getManifest().version }, session => {
-                    if (session) sessions.set(row.id, session);
-                    else sessions.delete(row.id);
-                });
+            discovery = await exchange(row, controller.signal, connect);
         } catch (reason) {
             error = reason instanceof mcpClient.ProtocolError
                 ? failure(reason.message === 'expired' ? 'http' : reason.message, reason.detail)
@@ -188,7 +335,7 @@ const mcpMessage = (() => {
                 return { error: failure('cancelled'), ...(current && { server: view(current) }) };
             }
             pending.delete(row.id);
-            if (error) await closeSession(row);
+            if (error) await closeSession(current);
             if (error && row.omitOrigin) {
                 try { await rule(row, false); } catch { error = failure('origin-rule'); }
             }
@@ -264,9 +411,12 @@ const mcpMessage = (() => {
             }
             if (action === 'mcpSave') {
                 const saved = settings(server, row);
-                if (row && (saved.revision !== row.revision || saved.omitOrigin !== row.omitOrigin)) await stop(row);
+                if (row && (saved.revision !== row.revision || saved.omitOrigin !== row.omitOrigin)) {
+                    await stop(row, saved.revision === row.revision);
+                }
                 if (row && saved.name !== row.name) abortCalls(id);
                 await put(saved);
+                if (row?.oauth && !saved.oauth) mcpOAuth.revoke(row.oauth);
                 return { server: view(saved) };
             }
             if (action === 'mcpRemove' || action === 'mcpDisconnect') {
@@ -274,13 +424,15 @@ const mcpMessage = (() => {
                 if (action === 'mcpRemove') {
                     await transaction('readwrite', store => store.delete(id));
                     records.delete(id);
+                    if (row.oauth) mcpOAuth.revoke(row.oauth);
                     return { removed: true };
                 }
-                const saved = { ...row, permission: 'ask', status: 'disconnected', error: null, token: '' };
+                const saved = { ...row, permission: 'ask', status: 'disconnected', error: null, token: '', oauth: null };
                 await put(saved);
+                if (row.oauth) mcpOAuth.revoke(row.oauth);
                 return { server: view(saved) };
             }
-            if (pending.has(id)) throw new Error('busy');
+            if (pending.has(id) || signingIn.has(id)) throw new Error('busy');
             if (action === 'mcpRefresh' && row.status === 'disconnected') throw new Error('cancelled');
             abortCalls(id);
             const connecting = { ...row, status: 'connecting', error: null };
@@ -303,7 +455,7 @@ const mcpMessage = (() => {
             }
             const controller = new AbortController();
             pending.set(id, controller);
-            return { work: run(connecting, controller) };
+            return { work: () => run(connecting, controller, action === 'mcpConnect') };
         } catch (reason) {
             return { error: failure(reason.message), ...(row && { server: view(records.get(id)) }) };
         }
@@ -316,7 +468,7 @@ const mcpMessage = (() => {
                 : isOptionsPageSender(sender) && sender.url.split(/[?#]/)[0] === chrome.runtime.getURL('options.html');
             if (sender?.id !== chrome.runtime.id || !allowed) return { error: failure('forbidden') };
             const response = await serial(() => dispatch(request));
-            return response.work ? await response.work : response;
+            return response.work ? await response.work() : response;
         } catch (error) { return { error: failure(error.message) }; }
     }
 
@@ -344,11 +496,7 @@ const mcpMessage = (() => {
         if (!row || !call.check()) throw new Error('stale');
         if (row.omitOrigin) await rule(row, true);
         if (!call.check()) throw new Error('stale');
-        return mcpClient.call(row, sessions.get(row.id), fetch, job.signal,
-            { name: 'localAI', version: chrome.runtime.getManifest().version }, session => {
-                if (session) sessions.set(row.id, session);
-                else sessions.delete(row.id);
-            }, call);
+        return exchange(row, job.signal, false, call);
     };
     return handle;
 })();

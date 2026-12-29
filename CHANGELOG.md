@@ -1,5 +1,18 @@
 # Local AI - Changelog
 
+## [1.35.17] - 2026-12-29
+
+### New
+
+- **Sign in (OAuth)** in **Options → MCP Servers** connects to servers that need an account, such as Product Hunt, without pasting a key (#236). See the [guide](documentation.md#worked-example-product-hunt-with-sign-in).
+- **Permissions to request** limits what the extension asks the provider for. Left blank, it asks for whatever the server wants, which can include write access (#236).
+- **Disconnect** deletes the sign-in and asks the provider to withdraw access where it supports that. Each new sign-in returns the server to **Ask every time** (#236).
+
+### Changes
+
+- New permission `identity`, used only to open the provider's sign-in window (#236).
+- An old connection error no longer stays on screen while a new connection is running (#236).
+
 ## [1.35.16] - 2026-12-28
 
 ### New
