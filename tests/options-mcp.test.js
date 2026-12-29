@@ -26,7 +26,8 @@ const toolView = overrides => ({
 const serverView = overrides => ({
     id: 'a', name: 'CRM', url: 'https://crm.example.test/mcp', auth: 'none', hasToken: false,
     omitOrigin: false, status: 'disconnected', protocolVersion: null, serverInfo: null,
-    permission: 'ask', tools: [], toolsUpdatedAt: null, error: null, ...overrides
+    permission: 'ask', tools: [], toolsUpdatedAt: null, error: null,
+    requestedScopes: '', signedIn: false, grantedScopes: null, ...overrides
 });
 
 async function loadPage(reply = async () => ({ servers: [] })) {
@@ -819,6 +820,263 @@ describe('Options MCP Servers', () => {
         expect(items[0].querySelector('.mcp-tool-name').textContent).toBe(hostile);
         expect(items[0].querySelector('.mcp-tool-description').textContent).toBe(hostile);
         expect(items[1].querySelector('.mcp-tool-reason').textContent).toBe(`Unsupported: <b>${hostile}</b>`);
+    });
+
+    it('round-trips the OAuth form, scopes field and payload', async () => {
+        const env = await loadPage();
+        await vi.waitFor(() => expect(env.calls).toHaveLength(1));
+        expect(field('mcpScopesRow').hidden).toBe(true);
+        expect(Array.from(field('mcpAuth').options, option => option.value)).toEqual(['none', 'bearer', 'oauth']);
+        expect(Array.from(field('mcpAuth').options, option => option.textContent)).toEqual(['None', 'Bearer token', 'Sign in (OAuth)']);
+
+        field('mcpAuth').value = 'oauth';
+        field('mcpAuth').dispatchEvent(new env.window.Event('change'));
+        expect(field('mcpScopesRow').hidden).toBe(false);
+        expect(field('mcpTokenRow').hidden).toBe(true);
+        expect(field('mcpScopes').value).toBe('');
+
+        field('mcpName').value = 'Product Hunt';
+        field('mcpUrl').value = 'https://mcp.producthunt.com/mcp';
+        field('mcpScopes').value = 'mcp:account launches:read';
+        field('mcpOmitOrigin').checked = true;
+        env.setRespond(async () => ({
+            server: serverView({
+                id: 'new', name: 'Product Hunt', url: 'https://mcp.producthunt.com/mcp',
+                auth: 'oauth', omitOrigin: true, requestedScopes: 'mcp:account launches:read', signedIn: false
+            })
+        }));
+        field('mcpSave').click();
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(1));
+        expect(env.calls[1]).toEqual({
+            action: 'mcpSave',
+            server: {
+                name: 'Product Hunt', url: 'https://mcp.producthunt.com/mcp', auth: 'oauth',
+                omitOrigin: true, scopes: 'mcp:account launches:read'
+            }
+        });
+        expect(field('mcpAuth').value).toBe('none');
+        expect(field('mcpScopes').value).toBe('');
+        expect(field('mcpScopesRow').hidden).toBe(true);
+    });
+
+    it('edits an OAuth server keeping its type and scopes', async () => {
+        const env = await loadPage(async () => ({
+            servers: [serverView({
+                auth: 'oauth', status: 'connected',
+                requestedScopes: 'mcp:account', signedIn: true, grantedScopes: ['mcp:account']
+            })]
+        }));
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(1));
+        const row = rows(env.document)[0];
+        expect(actionLabels(row)).toEqual(['Refresh tools', 'Disconnect', 'Edit', 'Remove']);
+        expect(row.querySelector('.mcp-server-meta').textContent).toContain('Sign in (OAuth) · Signed in · Permissions: mcp:account');
+        button(row, 'Edit').click();
+        expect(field('mcpAuth').value).toBe('oauth');
+        expect(field('mcpScopesRow').hidden).toBe(false);
+        expect(field('mcpScopes').value).toBe('mcp:account');
+        expect(field('mcpTokenRow').hidden).toBe(true);
+
+        env.setRespond(async () => ({
+            server: serverView({
+                auth: 'oauth', requestedScopes: 'mcp:account launches:read', signedIn: true, grantedScopes: ['mcp:account']
+            })
+        }));
+        field('mcpScopes').value = 'mcp:account launches:read';
+        field('mcpSave').click();
+        await vi.waitFor(() => expect(env.calls).toHaveLength(2));
+        expect(env.calls[1]).toEqual({
+            action: 'mcpSave',
+            server: {
+                id: 'a', name: 'CRM', url: 'https://crm.example.test/mcp', auth: 'oauth',
+                omitOrigin: false, scopes: 'mcp:account launches:read'
+            }
+        });
+    });
+
+    it('shows each OAuth row state and safely renders scope text', async () => {
+        const hostile = '<img src=x onerror="alert(1)">';
+        const env = await loadPage(async () => ({
+            servers: [
+                serverView({ id: 'a', auth: 'oauth', signedIn: false, grantedScopes: null }),
+                serverView({ id: 'b', auth: 'oauth', signedIn: true, grantedScopes: ['mcp:account', 'launches:read'] }),
+                serverView({ id: 'c', auth: 'oauth', signedIn: true, grantedScopes: [] }),
+                serverView({ id: 'd', auth: 'oauth', signedIn: true, grantedScopes: null, requestedScopes: hostile }),
+                serverView({ id: 'e', auth: 'oauth', signedIn: true, grantedScopes: [hostile] })
+            ]
+        }));
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(5));
+        const [notSignedIn, granted, emptyGrant, unknownGrant, hostileGrant] = rows(env.document);
+        expect(actionLabels(notSignedIn)).toEqual(['Sign in and connect', 'Edit', 'Remove']);
+        expect(notSignedIn.querySelector('.mcp-server-meta').textContent).toContain('Not signed in');
+        expect(notSignedIn.querySelector('.mcp-server-meta').textContent).not.toContain('Permissions:');
+        expect(actionLabels(granted)[0]).toBe('Connect');
+        expect(granted.querySelector('.mcp-server-meta').textContent).toContain('Permissions: mcp:account launches:read');
+        expect(emptyGrant.querySelector('.mcp-server-meta').textContent).toContain('Permissions: none');
+        expect(unknownGrant.querySelector('.mcp-server-meta').textContent).toContain('Signed in');
+        expect(unknownGrant.querySelector('.mcp-server-meta').textContent).not.toContain('Permissions:');
+        expect(hostileGrant.querySelectorAll('img, script')).toHaveLength(0);
+        expect(hostileGrant.querySelector('.mcp-server-meta').textContent).toContain(`Permissions: ${hostile}`);
+
+        button(hostileGrant, 'Edit').click();
+        expect(field('mcpScopes').value).toBe('');
+        expect(hostileGrant.querySelectorAll('img, script')).toHaveLength(0);
+    });
+
+    it('shows a pending sign-in, cancels it with Disconnect and shows it again after reopening', async () => {
+        const connect = deferred();
+        const disconnect = deferred();
+        const env = await loadPage(async message => {
+            if (message.action === 'mcpList') { return { servers: [serverView({ auth: 'oauth', signedIn: false })] }; }
+            if (message.action === 'mcpConnect') { return connect.promise; }
+            return disconnect.promise;
+        });
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(1));
+        let row = rows(env.document)[0];
+        expect(row.querySelector('.mcp-server-hint').hidden).toBe(true);
+        button(row, 'Sign in and connect').click();
+        await vi.waitFor(() => expect(env.calls).toHaveLength(2));
+        expect(env.calls[1]).toEqual({ action: 'mcpConnect', id: 'a' });
+        expect(row.querySelector('.mcp-server-status').textContent).toBe('Connecting…');
+        expect(row.querySelector('.mcp-server-hint').hidden).toBe(false);
+        expect(row.querySelector('.mcp-server-hint').textContent).toContain('Finish signing in in the window that opened');
+        expect(actionLabels(row)).toEqual(['Disconnect']);
+        expect(button(row, 'Disconnect').disabled).toBe(false);
+
+        button(row, 'Disconnect').click();
+        await vi.waitFor(() => expect(env.calls).toHaveLength(3));
+        expect(env.calls[2]).toEqual({ action: 'mcpDisconnect', id: 'a' });
+        disconnect.resolve({ server: serverView({ auth: 'oauth', signedIn: false, status: 'disconnected' }) });
+        await vi.waitFor(() => expect(row.querySelector('.mcp-server-status').textContent).toBe('Disconnected'));
+        connect.resolve({
+            error: { code: 'cancelled', message: 'The sign-in was cancelled.' },
+            server: serverView({ auth: 'oauth', signedIn: false, status: 'disconnected' })
+        });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(row.querySelector('.mcp-server-status').textContent).toBe('Disconnected');
+        expect(row.querySelector('.mcp-server-hint').hidden).toBe(true);
+
+        const reopened = await loadPage(async message => {
+            if (message.action === 'mcpList') {
+                return { servers: [serverView({ auth: 'oauth', signedIn: false, status: 'connecting' })] };
+            }
+            return { server: serverView({ auth: 'oauth', signedIn: false, status: 'disconnected' }) };
+        });
+        await vi.waitFor(() => expect(rows(reopened.document)).toHaveLength(1));
+        row = rows(reopened.document)[0];
+        expect(row.querySelector('.mcp-server-status').textContent).toBe('Connecting…');
+        expect(row.querySelector('.mcp-server-hint').hidden).toBe(false);
+        expect(actionLabels(row)).toEqual(['Disconnect']);
+        button(row, 'Disconnect').click();
+        await vi.waitFor(() => expect(reopened.calls).toHaveLength(2));
+        expect(reopened.calls[1]).toEqual({ action: 'mcpDisconnect', id: 'a' });
+    });
+
+    it('hides the sign-in hint when a signed-in server connects', async () => {
+        const connect = deferred();
+        const env = await loadPage(async message => {
+            if (message.action === 'mcpList') {
+                return { servers: [serverView({ auth: 'oauth', signedIn: true, status: 'disconnected' })] };
+            }
+            return connect.promise;
+        });
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(1));
+        let row = rows(env.document)[0];
+        expect(actionLabels(row)[0]).toBe('Connect');
+        button(row, 'Connect').click();
+        await vi.waitFor(() => expect(env.calls).toHaveLength(2));
+        expect(row.querySelector('.mcp-server-status').textContent).toBe('Connecting…');
+        expect(row.querySelector('.mcp-server-hint').hidden).toBe(true);
+        expect(actionLabels(row)).toEqual(['Disconnect']);
+        expect(button(row, 'Disconnect').disabled).toBe(false);
+        connect.resolve({ server: serverView({ auth: 'oauth', signedIn: true, status: 'connected' }) });
+        await vi.waitFor(() => expect(rows(env.document)[0].querySelector('.mcp-server-status').textContent).toBe('Connected'));
+
+        const reopened = await loadPage(async () => ({
+            servers: [serverView({ auth: 'oauth', signedIn: true, status: 'connecting' })]
+        }));
+        await vi.waitFor(() => expect(rows(reopened.document)).toHaveLength(1));
+        row = rows(reopened.document)[0];
+        expect(row.querySelector('.mcp-server-hint').hidden).toBe(true);
+        expect(actionLabels(row)).toEqual(['Disconnect']);
+        expect(button(row, 'Disconnect').disabled).toBe(false);
+    });
+
+    it('mentions the sign-in when removing an OAuth server', async () => {
+        const env = await loadPage(async () => ({
+            servers: [serverView({ auth: 'oauth', signedIn: true })]
+        }));
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(1));
+        env.window.confirm.mockReturnValueOnce(false);
+        button(rows(env.document)[0], 'Remove').click();
+        expect(env.window.confirm).toHaveBeenLastCalledWith('Remove CRM? This deletes its saved sign-in and cached tools.');
+    });
+
+    it('keeps unexpected MCP reply secrets out of the page, storage and export', async () => {
+        const secrets = ['secret-access', 'secret-refresh', 'secret-token', 'secret-client'];
+        const env = await loadPage(async () => ({
+            servers: [serverView({
+                auth: 'oauth', signedIn: true, grantedScopes: ['mcp:account'],
+                accessToken: secrets[0], refreshToken: secrets[1], token: secrets[2],
+                tokens: { access_token: secrets[0], refresh_token: secrets[1] },
+                clientSecret: secrets[3]
+            })]
+        }));
+        await vi.waitFor(() => expect(rows(env.document)).toHaveLength(1));
+        const rowText = rows(env.document)[0].textContent;
+        for (const secret of secrets) {
+            expect(rowText).not.toContain(secret);
+        }
+
+        const chrome = {
+            storage: {
+                sync: { get: async () => ({}), set: vi.fn() },
+                local: { get: async () => ({}) }
+            }
+        };
+        const source = read('src/options.js').match(/async function saveSettings\([\s\S]*?\n}\n/)[0];
+        const save = new Function('chrome', 'storageOptionKey', 'getLineNumber', 'showMessage',
+            `${source}\nreturn saveSettings;`)(chrome, 'laiOptions', () => 0, vi.fn());
+        field('mcpName').value = 'CRM';
+        field('mcpUrl').value = 'https://crm.example.test/mcp';
+        field('mcpAuth').value = 'oauth';
+        field('mcpScopes').value = 'mcp:account';
+        const mainForm = env.document.getElementById('laiOptionsForm');
+        await save({ target: mainForm, preventDefault() {} });
+        expect(chrome.storage.sync.set).toHaveBeenCalledTimes(1);
+        const { laiOptions } = chrome.storage.sync.set.mock.calls[0][0];
+        expect(Object.keys(laiOptions).filter(key => /mcp/i.test(key))).toEqual([]);
+
+        const collections = read('src/options.js').match(/const FULL_EXPORT_COLLECTIONS = \[[^\]]*\];/)[0];
+        const labels = read('src/options.js').match(/const FULL_EXPORT_LABELS = \{[^}]*\};/)[0];
+        const build = read('src/options.js').match(/function buildFullExport\([\s\S]*?\n}\n/)[0];
+        const suffix = read('src/options.js').match(/function exportDateSuffix\([\s\S]*?\n}\n/)[0];
+        const exported = read('src/options.js').match(/async function exportAllAsFile\([\s\S]*?\n}\n/)[0];
+        let downloaded;
+        const exportAll = new Function('chrome', 'manifest', 'storageSkillsKey', 'downloadJson', 'showMessage', 'getLineNumber',
+            `${collections}\n${labels}\n${build}\n${suffix}\n${exported}\nreturn exportAllAsFile;`)(
+            {
+                storage: {
+                    sync: { get: async () => ({ laiOptions: { debug: true } }) },
+                    local: { get: vi.fn(async () => ({
+                        aiUserCommands: [], aiSkills: [], scripts: [],
+                        mcpServers: [{ accessToken: secrets[0], refreshToken: secrets[1], token: secrets[2], clientSecret: secrets[3] }]
+                    })) }
+                }
+            },
+            { version: '1.36.0' },
+            'aiSkills',
+            (json, name) => { downloaded = { json, name }; },
+            vi.fn(),
+            () => 0
+        );
+        await exportAll();
+        const stored = JSON.stringify(chrome.storage.sync.set.mock.calls[0][0]);
+        const output = JSON.stringify(downloaded.json);
+        for (const secret of secrets) {
+            expect(stored).not.toContain(secret);
+            expect(output).not.toContain(secret);
+        }
+        expect(Object.keys(downloaded.json.data).filter(key => /mcp/i.test(key))).toEqual([]);
     });
 
     it('ignores a tick reply after the server was removed', async () => {
