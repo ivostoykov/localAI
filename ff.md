@@ -28,7 +28,7 @@ Or set it up by hand:
 
 Firefox may also show **Access local files on your computer**; this extension does not need it.
 
-This host permission lets the extension read the current page when you choose a page or selection action from the right-click menu, when you use a page-reading tool with a tool-capable model, and read pages opened by the web search and link tools. Opening the panel does not read the page by itself. Page content used with a prompt goes to the AI endpoint configured in Options. The extension asks before sending a search query or opening a link, unless you chose **Always allow**, and shows the exact query and provider or full URL. You can choose **Allow once**, **Cancel** or **Always allow**; an unanswered request expires after two minutes. Existing link-only permission still requires approval for searches.
+This host permission lets the extension read the current page when you choose a page or selection action from the right-click menu, when a tool-capable model uses a page-reading tool, and when you run a skill recipe or a script. It also lets the extension read pages opened by the web search and link tools. Opening the panel does not read the page by itself. Page content used with a prompt goes to the AI endpoint configured in Options. The extension asks before sending a search query or opening a link, unless you chose **Always allow**, and shows the exact query and provider or full URL. You can choose **Allow once**, **Cancel** or **Always allow**; an unanswered request expires after two minutes. Existing link-only permission still requires approval for searches.
 
 ### Scripts (optional)
 

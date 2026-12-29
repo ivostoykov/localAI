@@ -29,7 +29,7 @@
 
 # Usage
 
-Upon installation of this extension, you'll see the icon in the bottom-right corner. It will respond to mouse hover/over.
+Click the extension's icon in the browser toolbar to open the panel on the current page. To have an icon on every page as well, tick **Show embedded button** in [Options](#options) and save. It is off by default, sits in the bottom-right corner and responds to the mouse.
 
 ![Main Icon](media/main_icon.gif)
 

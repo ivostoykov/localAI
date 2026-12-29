@@ -136,6 +136,7 @@ You can also choose and download a local model from the Ollama app's setup promp
 3. On the first check, expect a `Problem:` row saying no model is selected. The check also fills the empty **Model** list with the models in your local Ollama.
 4. Choose `gemma4:e2b` from the **Model** list.
 5. Press **Save**. You should see **Settings saved**. The start panel disappears after your first save or model choice. You can press **Check settings** again to confirm the problem is gone.
+6. Open any web page and click the Local AI Helper icon in the browser toolbar to open the chat panel. If you do not see the icon, click the puzzle piece first. Tabs that were open before the installation may need reloading.
 
 Result rows start with `OK:`, `Problem:` or `Info:`. If Check settings reports a problem, follow the next step shown in its result. Saving still works even when a check finds a problem.
 
