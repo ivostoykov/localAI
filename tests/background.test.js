@@ -30,6 +30,7 @@ const isUiReceiverUnavailableErrorCode = backgroundCode.match(/function isUiRece
 const sendStreamChunkToUiCode = backgroundCode.match(/async function sendStreamChunkToUi\([\s\S]*?\n}\n/)[0];
 const consumeStreamResponseCode = backgroundCode.match(/async function consumeStreamResponse\([\s\S]*?\n}\n/)[0];
 const parsePositiveIntegerCode = backgroundCode.match(/function parsePositiveInteger\([\s\S]*?\n}\n/)[0];
+const automaticContextWindowLimitCode = backgroundCode.match(/const AUTOMATIC_CONTEXT_WINDOW_LIMIT = \d+;\nconst CONTEXT_NEARLY_FULL_RATIO = [\d.]+;\n/)[0];
 const getAutomaticContextWindowCode = backgroundCode.match(/async function getAutomaticContextWindow\([\s\S]*?\n}\n/)[0];
 const applyAutomaticModelOptionsCode = backgroundCode.match(/async function applyAutomaticModelOptions\([\s\S]*?\n}\n/)[0];
 const handleResponseCode = backgroundCode.match(/async function handleResponse\([\s\S]*?\n}\n/)[0];
@@ -56,7 +57,7 @@ const roleBoundaryCode = [
     ...['selectSystemInstructions', 'enforceSystemRoleBoundary', 'normaliseModelReplyMessage']
         .map(name => backgroundCode.match(new RegExp(`function ${name}\\([\\s\\S]*?\\n}\\n`))[0])
 ].join('\n');
-const toolGateCode = `${backgroundCode.match(/const MAX_REJECTED_TOOL_ROUNDS = \d+;/)[0]}\n${getOfferedToolNamesCode}\n${toolCallRejectionCode}`;
+const toolGateCode = `${backgroundCode.match(/const MAX_REJECTED_TOOL_ROUNDS = \d+;/)[0]}\n${parsePositiveIntegerCode}\n${getOfferedToolNamesCode}\n${toolCallRejectionCode}`;
 
 const testFunctionsCode = `
 ${processTextChunkCode}
@@ -69,6 +70,7 @@ ${mergeStreamChunkBodyCode}
 ${getStreamChunkUiPayloadCode}
 ${isUiReceiverUnavailableErrorCode}
 ${parsePositiveIntegerCode}
+${automaticContextWindowLimitCode}
 ${getAutomaticContextWindowCode}
 ${applyAutomaticModelOptionsCode}
 ${handleResponseCode}
@@ -90,6 +92,7 @@ const loadConsumeStreamResponse = new Function('deps', `with (deps) { ${normalis
 const loadTitleGeneration = new Function('deps', `with (deps) {
 ${normaliseGeneratedTitleCode}
 ${stripReasoningFromContentCode}
+${parsePositiveIntegerCode}
 ${generateSessionTitleCode}
 return { generateSessionTitle };
 }`);
@@ -589,6 +592,17 @@ describe('background.js', () => {
             expect(result).toBe(8192);
         });
 
+        it('caps a larger local model window at the automatic limit', async () => {
+            global.getModelInfo.mockResolvedValue({
+                source: 'local',
+                contextWindow: 131072
+            });
+
+            const result = await getAutomaticContextWindow('phi4:latest');
+
+            expect(result).toBe(16384);
+        });
+
         it('returns null for cloud models', async () => {
             global.getModelInfo.mockResolvedValue({
                 source: 'cloud',
@@ -648,8 +662,29 @@ describe('background.js', () => {
 
             const result = await applyAutomaticModelOptions(requestData, 'phi4:latest');
 
-            expect(result.options.num_ctx).toBe(32768);
+            expect(result.options.num_ctx).toBe(16384);
             expect(result.options.temperature).toBe(0.2);
+        });
+
+        it('keeps a smaller local model window below the automatic limit', async () => {
+            global.getModelInfo.mockResolvedValue({
+                source: 'local',
+                contextWindow: 8192
+            });
+            const requestData = {};
+
+            const result = await applyAutomaticModelOptions(requestData, 'phi4:latest');
+
+            expect(result.options.num_ctx).toBe(8192);
+        });
+
+        it('keeps an explicit num_ctx above the automatic limit', async () => {
+            const requestData = { options: { num_ctx: 131072 } };
+
+            const result = await applyAutomaticModelOptions(requestData, 'phi4:latest');
+
+            expect(result.options.num_ctx).toBe(131072);
+            expect(global.getModelInfo).not.toHaveBeenCalled();
         });
 
         it('does not inject num_ctx for cloud models', async () => {
@@ -759,7 +794,7 @@ describe('background.js', () => {
     });
 
     describe('generateSessionTitle', () => {
-        const createTitleGenerator = (response) => {
+        const createTitleGenerator = (response, overrides = {}) => {
             const fetch = vi.fn(async () => ({ json: async () => response }));
             const console = { debug: vi.fn(), error: vi.fn() };
             const { generateSessionTitle } = loadTitleGeneration({
@@ -772,7 +807,8 @@ describe('background.js', () => {
                 getLineNumber: () => 'test:1',
                 manifest: { name: 'Test' },
                 fetch,
-                console
+                console,
+                ...overrides
             });
             return { generateSessionTitle, fetch, console };
         };
@@ -792,6 +828,38 @@ describe('background.js', () => {
             expect(body.options.num_predict).toBe(512);
             expect(body.options.max_tokens).toBeUndefined();
             expect(body.think).toBe(false);
+        });
+
+        it('carries the chat num_ctx when the title model is the chat model', async () => {
+            const { generateSessionTitle, fetch } = createTitleGenerator({
+                message: { content: 'Nginx reverse proxy' },
+                done_reason: 'stop'
+            }, {
+                getTitleGenerator: async () => 'llama3.2:latest',
+                getAiModel: async () => 'llama3.2:latest',
+                modelCanThink: async () => false
+            });
+
+            await generateSessionTitle('Configure nginx', undefined, { numCtx: 16384, chatModel: 'llama3.2:latest' });
+            const body = JSON.parse(fetch.mock.calls[0][1].body);
+
+            expect(body.options.num_ctx).toBe(16384);
+        });
+
+        it('does not carry num_ctx when the title model is a different model', async () => {
+            const { generateSessionTitle, fetch } = createTitleGenerator({
+                message: { content: 'Nginx reverse proxy' },
+                done_reason: 'stop'
+            }, {
+                getTitleGenerator: async () => 'other-model:latest',
+                getAiModel: async () => 'llama3.2:latest',
+                modelCanThink: async () => false
+            });
+
+            await generateSessionTitle('Configure nginx', undefined, { numCtx: 16384, chatModel: 'llama3.2:latest' });
+            const body = JSON.parse(fetch.mock.calls[0][1].body);
+
+            expect(body.options.num_ctx).toBeUndefined();
         });
 
         it('rejects a title response truncated at the output limit', async () => {

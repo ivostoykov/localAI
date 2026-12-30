@@ -836,6 +836,9 @@ function parsePositiveInteger(value) {
     return Math.floor(parsedValue);
 }
 
+const AUTOMATIC_CONTEXT_WINDOW_LIMIT = 16384;
+const CONTEXT_NEARLY_FULL_RATIO = 0.9;
+
 async function getAutomaticContextWindow(modelName = '') {
     if (!modelName) { return null; }
 
@@ -844,7 +847,8 @@ async function getAutomaticContextWindow(modelName = '') {
         if (modelData?.error) { return null; }
         if ((modelData?.source || '').toLowerCase() === 'cloud') { return null; }
 
-        return parsePositiveInteger(modelData?.contextWindow);
+        const contextWindow = parsePositiveInteger(modelData?.contextWindow);
+        return contextWindow ? Math.min(AUTOMATIC_CONTEXT_WINDOW_LIMIT, contextWindow) : null;
     } catch (error) {
         console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Failed to resolve automatic context window`, error);
         return null;
@@ -877,6 +881,58 @@ async function applyAutomaticModelOptions(requestData = {}, modelName = '') {
     currentOptions.num_ctx = automaticNumCtx;
     requestData.options = currentOptions;
     return requestData;
+}
+
+function getTokenCount(value) {
+    if (value === null || value === undefined || value === '' || typeof value === 'boolean') { return null; }
+    const count = Number(value);
+    return Number.isFinite(count) ? count : null;
+}
+
+function getContextErrorMessage(body = {}) {
+    const error = body?.error;
+    if (typeof error === 'string') { return error; }
+    if (typeof error?.message === 'string') { return error.message; }
+    return error ? JSON.stringify(error) : '';
+}
+
+function isContextOverflowError(body = {}) {
+    const message = getContextErrorMessage(body);
+    return /context\s+(?:size|length)/i.test(message) && /exceed/i.test(message);
+}
+
+function formatContextOverflowWarning(body = {}) {
+    const message = getContextErrorMessage(body);
+    const tokens = [...message.matchAll(/(\d[\d,]*)\s*tokens?\b/gi)]
+        .map(match => Number(match[1].replace(/,/g, '')))
+        .filter(Number.isFinite);
+    const advice = 'Ollama leaves out part of the text. Raise the context size (num_ctx), or send less text.';
+    if (tokens.length >= 2) {
+        return `This prompt needs ${tokens[0].toLocaleString('en-GB')} tokens, but the context size is ${tokens[1].toLocaleString('en-GB')}. ${advice}`;
+    }
+    return `This prompt needs more tokens than the context size allows. ${advice}`;
+}
+
+function formatNearlyFullContextWarning(body = {}, numCtx = 0) {
+    const contextSize = parsePositiveInteger(numCtx);
+    if (!contextSize) { return ''; }
+    const promptTokens = getTokenCount(body?.prompt_eval_count);
+    const replyTokens = getTokenCount(body?.eval_count);
+    if (promptTokens === null || replyTokens === null) { return ''; }
+    const usedTokens = promptTokens + replyTokens;
+    if (usedTokens < contextSize * CONTEXT_NEARLY_FULL_RATIO) { return ''; }
+    return `This conversation uses ${usedTokens.toLocaleString('en-GB')} of ${contextSize.toLocaleString('en-GB')} context tokens. Older text will soon be left out. Raise the context size (num_ctx), or start a new session.`;
+}
+
+async function isCloudModelRequest(modelNames = [], apiUrl = '') {
+    const names = modelNames.filter(name => typeof name === 'string' && name.trim());
+    for (const name of names) {
+        try {
+            const cached = await getCachedModelInfo(apiUrl, name);
+            if (cached?.source) { return String(cached.source).toLowerCase() === 'cloud'; }
+        } catch {}
+    }
+    return names.some(name => /(?:-cloud|:cloud)$/i.test(name));
 }
 
 async function handleResponse(responseData = '', senderTabId, requestId = '', senderTab = null) {
@@ -1183,6 +1239,7 @@ async function fetchDataAction(request, sender) {
             }
         }
         await applyAutomaticModelOptions(request.data, model);
+        const requestNumCtx = parsePositiveInteger(request.data?.options?.num_ctx);
 
         request.data["stream"] = true;
         request["format"] = "json";
@@ -1425,6 +1482,8 @@ async function fetchDataAction(request, sender) {
             headers: { 'Content-Type': 'application/json' },
             signal: controller.signal,
         };
+        let promptContextChecked = Boolean(requestNumCtx);
+        let contextOverflowWarned = false;
         try {
             await throwIfRequestCancelled(controller, tabId);
             navigationSession = createNavigationSession(tabId, controller.signal);
@@ -1440,6 +1499,11 @@ async function fetchDataAction(request, sender) {
                 }
                 const offeredToolNames = getOfferedToolNames(request.data.tools);
                 request.data.messages = enforceSystemRoleBoundary(request.data.messages, systemInstructions);
+                if (promptContextChecked) {
+                    request.data.truncate = false;
+                } else {
+                    delete request.data.truncate;
+                }
                 reqOpt.body = JSON.stringify(request.data);
                 response = await fetch(url, reqOpt);
                 if (request.data.stream && response.ok) {
@@ -1469,6 +1533,15 @@ async function fetchDataAction(request, sender) {
                     body = await response.json();
                 }
                 await throwIfRequestCancelled(controller, tabId);
+                if (promptContextChecked) {
+                    promptContextChecked = false;
+                    delete request.data.truncate;
+                    if (response.status === 400 && isContextOverflowError(body)) {
+                        contextOverflowWarned = true;
+                        await showUIMessage(formatContextOverflowWarning(body), 'warning', sender?.tab);
+                        continue;
+                    }
+                }
                 if (!mcp) console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - response received.`, responseText);
                 responseMessage = normaliseModelReplyMessage(body?.message);
                 if (!mcp) console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - response as JSON`, body);
@@ -1605,10 +1678,17 @@ async function fetchDataAction(request, sender) {
                 }
             // }
 
+            if (!contextOverflowWarned && requestNumCtx && !(await isCloudModelRequest([model, request.data?.model], url))) {
+                const nearlyFullWarning = formatNearlyFullContextWarning(body, requestNumCtx);
+                if (nearlyFullWarning) {
+                    await showUIMessage(nearlyFullWarning, 'warning', sender?.tab);
+                }
+            }
+
             // The answer has already been delivered here, so cancellation only skips the title instead of aborting the stream.
             const cancelledAfterAnswer = await throwIfRequestCancelled(controller, tabId).then(() => false, () => true);
             if (!cancelledAfterAnswer && turnNumber === 1 && !activeSession?.titleGenerated && !activeSession?.titleManual) {
-                await generateAndUpdateSessionTitle(userInput, activeSession.id, sender.tab);
+                await generateAndUpdateSessionTitle(userInput, activeSession.id, sender.tab, requestNumCtx, request.data?.model);
             }
         }
         catch (e) {
@@ -2065,9 +2145,12 @@ async function getTitleGenerator() {
     return model && model.trim() ? model : null;
 }
 
-async function generateAndUpdateSessionTitle(text, sessionId, tab) {
+async function generateAndUpdateSessionTitle(text, sessionId, tab, numCtx = null, chatModel = '') {
     if (!sessionId) { return false; }
-    const titleSeed = await generateSessionTitle(text, tab);
+    const titleNumCtx = parsePositiveInteger(numCtx);
+    const titleSeed = titleNumCtx
+        ? await generateSessionTitle(text, tab, { numCtx: titleNumCtx, chatModel })
+        : await generateSessionTitle(text, tab);
     if (!titleSeed) { return false; }
     return queueSessionMutation(async () => {
         const sessions = await getAllSessions();
@@ -2118,7 +2201,7 @@ function stripReasoningFromContent(content = '') {
     return text;
 }
 
-async function generateSessionTitle(text, tab) {
+async function generateSessionTitle(text, tab, context = null) {
     if (!text || text === '') { return null; }
     let url = await getAiUrl();
     let model = await getTitleGenerator() ?? await getAiModel();
@@ -2159,6 +2242,12 @@ ${`${text}`.replace(/\s+/g, ' ').trim()}
             }
         ]
     };
+
+    const titleNumCtx = parsePositiveInteger(context?.numCtx);
+    const chatModel = context?.chatModel || '';
+    if (titleNumCtx && chatModel && model === chatModel) {
+        jsonPrompt.options.num_ctx = titleNumCtx;
+    }
 
     if (await modelCanThink(model)) { jsonPrompt["think"] = false; }
 

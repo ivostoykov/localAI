@@ -24,7 +24,7 @@ const roleBoundaryCode = [
 ].join('\n');
 const onRemovedListenerCode = backgroundCode.match(/chrome\.tabs\.onRemoved\.addListener\(async \(tabId\) => \{[\s\S]*?\n\}\);\n/)[0];
 
-const requestHelpersCode = [backgroundCode.match(/const MAX_REJECTED_TOOL_ROUNDS = \d+;/)[0], ...['registerRequestController', 'unregisterRequestController', 'throwIfRequestCancelled', 'sendStreamAbort', 'createStreamRequestId', 'sendStreamError', 'wasTerminalMessageDelivered', 'getOfferedToolNames', 'getToolCallRejection', 'getRejectedToolCallMessage']
+const requestHelpersCode = [backgroundCode.match(/const MAX_REJECTED_TOOL_ROUNDS = \d+;/)[0], backgroundCode.match(/function parsePositiveInteger\([\s\S]*?\n}\n/)[0], ...['registerRequestController', 'unregisterRequestController', 'throwIfRequestCancelled', 'sendStreamAbort', 'createStreamRequestId', 'sendStreamError', 'wasTerminalMessageDelivered', 'getOfferedToolNames', 'getToolCallRejection', 'getRejectedToolCallMessage']
     .map(name => backgroundCode.match(new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n}\\n`))[0])]
     .join('\n');
 
@@ -839,7 +839,8 @@ describe('concurrent first prompts with real session storage (#29)', () => {
         `${sessionsCode}; return { ${sessionsExports} };`
     )(latentStorageChrome, global.manifest, global.getLineNumber, global.allSessionsStorageKey, global.activeSessionIdKey, global.storageUserCommandsKey, global.storageOptionKey, global.activePageStorageKey, []);
     const titleCode = backgroundCode.match(/async function generateAndUpdateSessionTitle\([\s\S]*?\n}\n/)[0];
-    const loadTitleUpdater = new Function('deps', `with (deps) { ${titleCode}; return generateAndUpdateSessionTitle; }`);
+    const parsePositiveIntegerCode = backgroundCode.match(/function parsePositiveInteger\([\s\S]*?\n}\n/)[0];
+    const loadTitleUpdater = new Function('deps', `with (deps) { ${parsePositiveIntegerCode}\n${titleCode}; return generateAndUpdateSessionTitle; }`);
 
     beforeEach(() => {
         localStore.clear();
