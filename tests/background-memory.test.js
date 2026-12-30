@@ -17,15 +17,23 @@ const sessionsCode = fs.readFileSync(
 // The background loads sessions.js into the same scope, and the console helpers read the
 // session catalogue through its getAllSessions.
 const executeMemoryCode = new Function(
-    'indexedDB', 'manifest', 'chrome', 'allSessionsStorageKey',
+    'indexedDB', 'manifest', 'chrome', 'allSessionsStorageKey', 'cloudKey', 'storageOptionKey',
+    'function migrateModelOptions(options) { return options; }\n' +
     sessionsCode + '\n' + memoryCode + '; return { BackgroundMemory, backgroundMemory, STORES, dbHelpers: globalThis.dbHelpers, debugShowMemory: globalThis.debugShowMemory, isCleanMessage };'
 );
 
-let BackgroundMemory, backgroundMemory, STORES, dbHelpers, debugShowMemory, isCleanMessage;
+let BackgroundMemory, backgroundMemory, STORES, dbHelpers, debugShowMemory, isCleanMessage, cloudKey;
 
 describe('background-memory.js', () => {
     beforeEach(async () => {
-        const exports = executeMemoryCode(global.indexedDB, global.manifest, global.chrome, 'aiSessions');
+        cloudKey = {
+            isDirect: vi.fn(url => {
+                try { return new URL(url).origin === 'https://ollama.com'; }
+                catch { return false; }
+            }),
+            request: vi.fn((url, init) => globalThis.fetch(url, init))
+        };
+        const exports = executeMemoryCode(global.indexedDB, global.manifest, global.chrome, 'aiSessions', cloudKey, global.storageOptionKey);
         BackgroundMemory = exports.BackgroundMemory;
         backgroundMemory = new exports.BackgroundMemory();
         STORES = exports.STORES;
@@ -495,6 +503,102 @@ describe('background-memory.js', () => {
             const result = backgroundMemory.truncateToTokens(shortText, 50);
 
             expect(result).toBe(shortText);
+        });
+    });
+
+    describe('cloud embeddings (#247)', () => {
+        afterEach(async () => {
+            vi.unstubAllGlobals();
+            vi.restoreAllMocks();
+            await global.chrome.storage.sync.clear();
+            await backgroundMemory.clearAll();
+        });
+
+        const setOptions = options => global.chrome.storage.sync.set({ [global.storageOptionKey]: options });
+
+        it('skips embeddings quietly when only a direct cloud aiUrl is configured', async () => {
+            await setOptions({
+                aiUrl: 'https://ollama.com/api/chat',
+                embedUrl: '',
+                embeddingModel: 'embed',
+                aiModel: 'glm-5.4'
+            });
+            const fetchSpy = vi.fn();
+            vi.stubGlobal('fetch', fetchSpy);
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            await expect(backgroundMemory.generateEmbedding('hello')).resolves.toBeNull();
+            await backgroundMemory.storeTurnWithEmbeddings('cloud-no-embed', 1, 1, 'Question', 'Answer');
+            await backgroundMemory.storeToolCallEmbedding('cloud-no-embed', 1, 1, 'browse_url', 'result');
+
+            expect(cloudKey.request).not.toHaveBeenCalled();
+            expect(fetchSpy).not.toHaveBeenCalled();
+            expect(errorSpy).not.toHaveBeenCalled();
+            expect(await backgroundMemory.getRecentTurns('cloud-no-embed')).toHaveLength(1);
+            expect(await backgroundMemory.query(STORES.EMBEDDINGS, 'sessionId', 'cloud-no-embed')).toHaveLength(0);
+        });
+
+        it('uses a separate embedUrl for a direct cloud endpoint', async () => {
+            await setOptions({
+                aiUrl: 'https://ollama.com/api/chat',
+                embedUrl: 'http://localhost:11434/api/embed',
+                embeddingModel: 'embed',
+                aiModel: 'glm-5.4'
+            });
+            const fetchSpy = vi.fn(async () => ({
+                ok: true,
+                status: 200,
+                statusText: 'OK',
+                text: async () => JSON.stringify({ embedding: [0.25, 0.75] })
+            }));
+            vi.stubGlobal('fetch', fetchSpy);
+
+            await backgroundMemory.storeTurnWithEmbeddings('cloud-separate-embed', 1, 1, 'Question', 'Answer');
+
+            expect(cloudKey.request).toHaveBeenCalledTimes(2);
+            expect(cloudKey.request.mock.calls.every(call => call[0] === 'http://localhost:11434/api/embed')).toBe(true);
+            expect(fetchSpy).toHaveBeenCalledTimes(2);
+            expect(await backgroundMemory.getRecentTurns('cloud-separate-embed')).toHaveLength(1);
+            expect(await backgroundMemory.query(STORES.EMBEDDINGS, 'sessionId', 'cloud-separate-embed')).toHaveLength(2);
+        });
+
+        it('keeps derived embeddings working for a local endpoint', async () => {
+            await setOptions({
+                aiUrl: 'http://localhost:11434/api/chat',
+                embedUrl: '',
+                embeddingModel: 'embed',
+                aiModel: 'llama3.2:latest'
+            });
+            const fetchSpy = vi.fn(async () => ({
+                ok: true,
+                status: 200,
+                statusText: 'OK',
+                text: async () => JSON.stringify({ embedding: [1, 0] })
+            }));
+            vi.stubGlobal('fetch', fetchSpy);
+
+            await backgroundMemory.storeTurnWithEmbeddings('local-embed', 1, 1, 'Question', 'Answer');
+
+            expect(cloudKey.request).toHaveBeenCalledTimes(2);
+            expect(cloudKey.request.mock.calls.every(call => call[0] === 'http://localhost:11434/api/embed')).toBe(true);
+            expect(await backgroundMemory.query(STORES.EMBEDDINGS, 'sessionId', 'local-embed')).toHaveLength(2);
+        });
+
+        it('skips stored vectors whose length differs from the query vector', async () => {
+            const sessionId = 'mixed-vector-lengths';
+            await backgroundMemory.storeTurn(sessionId, 1, 'Question', 'Answer');
+            await backgroundMemory.storeEmbedding({
+                sessionId, tabId: 1, turnNumber: 1, type: 'user', contentHash: 'hash-a', embedding: [1, 0]
+            });
+            await backgroundMemory.storeEmbedding({
+                sessionId, tabId: 1, turnNumber: 1, type: 'assistant', contentHash: 'hash-b', embedding: [1, 0, 0]
+            });
+            vi.spyOn(backgroundMemory, 'generateEmbedding').mockResolvedValue([1, 0]);
+
+            const results = await backgroundMemory.semanticSearch('query', { sessionId, threshold: 0 });
+
+            expect(results).toHaveLength(1);
+            expect(results[0].embedding).toEqual([1, 0]);
         });
     });
 

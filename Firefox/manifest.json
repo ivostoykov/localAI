@@ -16,6 +16,7 @@
   "background": {
     "scripts": [
       "jslib/constants.js",
+      "jslib/cloud-key.js",
       "jslib/utils.js",
       "jslib/log.js",
       "jslib/model-catalogue.js",

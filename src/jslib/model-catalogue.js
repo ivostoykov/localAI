@@ -4,6 +4,14 @@ const modelInfoFailureStorageKey = 'modelInfoFailureCache';
 const modelInfoFailureTtlMs = 10 * 60 * 1000;
 const ollamaCloudTagsUrl = 'https://ollama.com/api/tags';
 
+function isDirectCloudEndpoint(apiUrl = '') {
+    return typeof cloudKey !== 'undefined' && cloudKey.isDirect(apiUrl);
+}
+
+async function requestModelEndpoint(url, init) {
+    return typeof cloudKey !== 'undefined' ? cloudKey.request(url, init) : fetch(url, init);
+}
+
 function getModelEndpointCacheKey(apiUrl = '') {
     if (!apiUrl) { return ''; }
 
@@ -161,7 +169,12 @@ function withoutCloudRoutingSuffix(modelName = '') {
     return modelName.replace(/(?::cloud|-cloud)$/i, '');
 }
 
-function buildModelNameCandidates(modelName = '', catalogue = null) {
+function buildModelNameCandidates(modelName = '', catalogue = null, directCloud = false) {
+    if (directCloud || isDirectCloudEndpoint(catalogue?.endpoint || '')) {
+        const directName = withoutCloudRoutingSuffix(modelName);
+        return directName ? [directName] : [];
+    }
+
     const candidates = [];
     const push = value => {
         if (!value || candidates.includes(value)) { return; }
@@ -312,7 +325,7 @@ async function clearModelInfoFailures(apiUrl = '') {
     await writeModelInfoFailureCache(cache);
 }
 
-async function fetchModelCataloguePayload(apiUrl = '', signal) {
+async function fetchModelCataloguePayload(apiUrl = '', signal, includeKey = true) {
     let tagsUrl = '';
     let endpointKey = '';
 
@@ -331,12 +344,13 @@ async function fetchModelCataloguePayload(apiUrl = '', signal) {
         throw new Error(`Invalid API endpoint - ${apiUrl}`);
     }
 
-    const response = await fetch(tagsUrl, {
+    const init = {
         ...(signal && { signal }),
         headers: {
             'Content-Type': 'application/json; charset=utf-8'
         }
-    });
+    };
+    const response = includeKey ? await requestModelEndpoint(tagsUrl, init) : await fetch(tagsUrl, init);
     if (!response.ok) {
         const error = new Error(`Failed to load models (${response.status}: ${response.statusText})`);
         error.status = response.status;
@@ -419,15 +433,16 @@ async function fetchModelCatalogueFromApi(apiUrl = '', includeCloud = false, fal
         throw new Error(`Invalid API endpoint - ${apiUrl}`);
     }
 
+    const directEndpoint = isDirectCloudEndpoint(apiUrl);
     const localPayload = await fetchModelCataloguePayload(apiUrl);
-    const localGroups = groupModelsBySource(localPayload.payload?.models || [], 'local');
+    const localGroups = groupModelsBySource(localPayload.payload?.models || [], directEndpoint ? 'cloud' : 'local');
     const errors = {};
-    let cloudGroups = buildLocalCloudGroups(localGroups);
+    let cloudGroups = directEndpoint ? sortModelsByName(localGroups.cloud || []) : buildLocalCloudGroups(localGroups);
     let cloudCatalogueFallbackSource = '';
 
-    if (includeCloud) {
+    if (includeCloud && !directEndpoint) {
         try {
-            const remotePayload = await fetchModelCataloguePayload(ollamaCloudTagsUrl);
+            const remotePayload = await fetchModelCataloguePayload(ollamaCloudTagsUrl, undefined, false);
             const remoteGroups = groupModelsBySource(remotePayload.payload?.models || [], 'cloud');
             cloudGroups = mergeCloudModelCatalogue(remoteGroups?.cloud || [], cloudGroups);
         } catch (error) {
@@ -444,7 +459,7 @@ async function fetchModelCatalogueFromApi(apiUrl = '', includeCloud = false, fal
 
     const groups = {
         local: localGroups?.local || [],
-        cloud: sortModelsByName(cloudGroups)
+        cloud: sortModelsByName(directEndpoint ? localGroups.cloud || [] : cloudGroups)
     };
 
     const catalogue = {
@@ -453,9 +468,9 @@ async function fetchModelCatalogueFromApi(apiUrl = '', includeCloud = false, fal
         groups,
         models: flattenModelGroups(groups),
         errors,
-        scope: includeCloud ? 'all' : 'daemon',
-        cloudCatalogueLoaded: includeCloud && !errors?.cloud,
-        cloudCatalogueFallback: includeCloud && Boolean(errors?.cloud),
+        scope: includeCloud || directEndpoint ? 'all' : 'daemon',
+        cloudCatalogueLoaded: directEndpoint ? true : includeCloud && !errors?.cloud,
+        cloudCatalogueFallback: directEndpoint ? false : includeCloud && Boolean(errors?.cloud),
         cloudCatalogueFallbackSource
     };
 
@@ -553,6 +568,7 @@ async function getModelInfoFromApi(apiUrl = '', modelName = '', forceRefresh = f
         throw new Error(`Invalid API endpoint - ${apiUrl}`);
     }
 
+    const directEndpoint = isDirectCloudEndpoint(apiUrl);
     const showUrl = new URL('/api/show', endpointKey).href;
     let catalogue = null;
     try {
@@ -561,12 +577,12 @@ async function getModelInfoFromApi(apiUrl = '', modelName = '', forceRefresh = f
         console.warn(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Failed to load model catalogue whilst resolving ${modelName}`, error);
     }
 
-    const candidates = buildModelNameCandidates(modelName, catalogue);
+    const candidates = buildModelNameCandidates(modelName, catalogue, directEndpoint);
     let firstFailure = null;
 
     for (let index = 0; index < candidates.length; index++) {
         const candidate = candidates[index];
-        const response = await fetch(showUrl, {
+        const response = await requestModelEndpoint(showUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ model: candidate })
@@ -598,7 +614,9 @@ async function getModelInfoFromApi(apiUrl = '', modelName = '', forceRefresh = f
         const cleanData = sanitiseModelInfo(fullData, modelName, modelSummary);
         cleanData.requestedModelName = modelName;
         cleanData.resolvedModelName = candidate;
-        if (!modelSummary) {
+        if (directEndpoint) {
+            cleanData.source = 'cloud';
+        } else if (!modelSummary) {
             cleanData.source = inferModelSourceFromName(candidate);
         }
 

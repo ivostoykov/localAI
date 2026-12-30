@@ -10,6 +10,10 @@ const DECISION_MODEL_TIMEOUT_MS = 5000;
 const DECISION_MODEL_PATH = '/v1/systemone';
 const DECISION_MODEL_DEFAULT_MODEL = 'clef:27b-cloud';
 
+function isDirectCloudEndpoint(url = '') {
+    return typeof cloudKey !== 'undefined' && cloudKey.isDirect(url);
+}
+
 async function resolveDecisionModelSettings() {
     let laiOptions = {};
     try {
@@ -36,7 +40,10 @@ async function resolveDecisionModelSettings() {
         return null;
     }
 
-    const model = (laiOptions.decisionModel || '').trim() || DECISION_MODEL_DEFAULT_MODEL;
+    let model = (laiOptions.decisionModel || '').trim() || DECISION_MODEL_DEFAULT_MODEL;
+    if (isDirectCloudEndpoint(url)) {
+        model = model.replace(/(?::cloud|-cloud)$/i, '');
+    }
     return { url, model };
 }
 
@@ -51,12 +58,13 @@ async function askDecision(state, questions, signal = null) {
     const timer = setTimeout(() => controller.abort(), DECISION_MODEL_TIMEOUT_MS);
 
     try {
-        const response = await fetch(settings.url, {
+        const init = {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ model: settings.model, state, questions }),
             signal: controller.signal
-        });
+        };
+        const response = await (typeof cloudKey !== 'undefined' ? cloudKey.request(settings.url, init) : fetch(settings.url, init));
 
         if (!response.ok) {
             console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Decision model endpoint responded with ${response.status} ${response.statusText}`);

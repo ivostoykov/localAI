@@ -846,6 +846,20 @@ describe('background.js', () => {
             expect(body.options.num_ctx).toBe(16384);
         });
 
+        it('sends the title request through cloudKey.request', async () => {
+            const cloudKey = {
+                request: vi.fn(async () => ({
+                    json: async () => ({ message: { content: 'Nginx reverse proxy' }, done_reason: 'stop' })
+                }))
+            };
+            const { generateSessionTitle, fetch } = createTitleGenerator(undefined, { cloudKey });
+
+            await generateSessionTitle('Configure nginx');
+
+            expect(cloudKey.request).toHaveBeenCalledTimes(1);
+            expect(fetch).not.toHaveBeenCalled();
+        });
+
         it('does not carry num_ctx when the title model is a different model', async () => {
             const { generateSessionTitle, fetch } = createTitleGenerator({
                 message: { content: 'Nginx reverse proxy' },
