@@ -1,5 +1,24 @@
 # Local AI - Changelog
 
+## [1.35.22] - 2026-12-30
+
+### New
+
+- **Ollama Cloud without a local Ollama.** Choose **Ollama Cloud** in the start panel, or enter `https://ollama.com/api/chat` as the endpoint, and save an API key. Ollama receives your prompts and page text and charges for use. Ollama on your own computer stays the recommended choice (#247).
+- The key stays in this browser. It is not synced or exported, and it is sent only to `https://ollama.com`. **Remove key** deletes it (#247).
+- **Check settings** and **Test connection** report a missing or refused key (#247).
+- The sidebar shows **Cloud** beside the model name when the model runs in Ollama Cloud, also through a local Ollama (#247).
+
+### Changes
+
+- With Ollama Cloud and no separate embedding endpoint, the model cannot search earlier messages by meaning, because the service offers no embeddings. Conversations are saved as before (#247).
+- The README no longer says that LM Studio and llamafile work. The extension speaks only Ollama's own format (#247).
+
+### Fixes
+
+- Searching earlier messages no longer fails in sessions that used another embedding model (#247).
+- Options no longer writes Ctrl+Shift key presses to the browser console (#247).
+
 ## [1.35.21] - 2026-12-30
 
 ### New
