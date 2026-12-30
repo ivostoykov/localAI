@@ -5,13 +5,13 @@
 ![alt text](media/localAI.png)
 
 
-## What is LocalAI?
+## What is localAI?
 
-LocalAI is designed to bridge the gap where traditional tools fall short—offering access to web content, local files, and on-the-go resource fetching.
+localAI is a browser extension for Chrome and Firefox that adds a chat sidebar for [Ollama](https://ollama.com). Ask about the page you're reading, a selection or an image without copying text between windows.
 
 ## Why use it?
 
-If you value privacy but still want the power of LLMs, LocalAI is for you. There’s no need to install applications, deal with configurations, or handle version compatibility issues. It works seamlessly with Chrome, Firefox, and their derivatives.
+With a local model, your prompts and page text are processed on your own computer. You choose the model, and web searches and links need your approval. It's free and open source.
 
 ### Key Benefits:
 
