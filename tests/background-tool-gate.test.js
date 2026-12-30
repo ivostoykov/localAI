@@ -12,6 +12,7 @@ const extract = name => backgroundCode.match(new RegExp(`(?:async )?function ${n
 const gateCode = [
     sessionTurnNumberCode,
     backgroundCode.match(/const MAX_REJECTED_TOOL_ROUNDS = \d+;/)[0],
+    backgroundCode.match(/function parsePositiveInteger\([\s\S]*?\n}\n/)[0],
     ...['getOfferedToolNames', 'getToolCallRejection', 'getRejectedToolCallMessage', 'resolveToolCalls', 'fetchDataAction',
         'registerRequestController', 'unregisterRequestController', 'throwIfRequestCancelled', 'sendStreamAbort',
         'createStreamRequestId', 'sendStreamError', 'wasTerminalMessageDelivered'].map(extract)
