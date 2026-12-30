@@ -14,6 +14,7 @@ function importBackgroundScript(path) {
 }
 
 importBackgroundScript('jslib/constants.js');
+importBackgroundScript('jslib/cloud-key.js');
 importBackgroundScript('jslib/user-scripts.js');
 importBackgroundScript('jslib/script-consent.js');
 importBackgroundScript('jslib/utils.js');
