@@ -451,6 +451,11 @@
     }
 }
 
+#modifiers .session-menu {
+    width: max-content;
+    max-width: none;
+}
+
 #modifiersHelp {
     cursor: pointer;
 }
