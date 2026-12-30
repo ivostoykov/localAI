@@ -63,6 +63,8 @@ While a reply is streaming, click `Abort (Esc)` or press Esc with focus inside t
 
 <img src="media/abort_esc.png" height="500px" alt="Abort (Esc) while a reply streams"/>
 
+If Ollama reports an error in the middle of a reply, the sidebar shows the error. The partial text stays on screen but is not saved in the session.
+
 Hover over an AI reply or focus it with Tab to show its actions. `Copy` copies the rendered text. `Copy as Markdown` copies the reply's original Markdown, including headings, lists, tables and code fences, without the model's thinking block. It works for new replies and for replies restored from session history, with debug logging on or off. For an aborted reply it copies the part received so far. If no Markdown source is available, for example a reply that contained only thinking, a warning is shown and the clipboard is left unchanged.
 
 After the third successful reply in a session, a card titled “Finding LocalAI useful?” appears below that reply with links to rate the extension, star the GitHub repository and open example scripts. Selecting **×** hides the card and suppresses it for seven days; selecting the rating or star link suppresses it permanently. The example scripts link only opens the repository and leaves the card and preference unchanged. The card is not saved in history and does not return when a conversation is restored.

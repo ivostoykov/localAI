@@ -140,6 +140,46 @@ describe('background.js', () => {
     });
 
     describe('consumeStreamResponse', () => {
+        const weather = city => ({ function: { name: 'weather', arguments: { city } } });
+
+        it.each([
+            { groups: [['Paris'], ['London']] },
+            { groups: [['Paris'], ['Paris']] },
+            { groups: [['Paris', 'London'], ['Rome']] }
+        ])('keeps all tool calls in order for $groups', async ({ groups }) => {
+            const lines = groups.map(group => JSON.stringify({ message: { tool_calls: group.map(weather) } }));
+            const consume = loadConsumeStreamResponse({});
+            const { body } = await consume(new Response(lines.join('\n')), 0);
+            expect(body.message.tool_calls).toEqual(groups.flat().map(weather));
+        });
+
+        it.each([
+            { error: 'model failed', expected: 'model failed', trailing: false },
+            { error: 'model failed', expected: 'model failed', trailing: true },
+            { error: { message: 'overloaded' }, expected: 'overloaded', trailing: false },
+            { error: { code: 503 }, expected: '{"code":503}', trailing: false }
+        ])('stops before delivering $error (trailing $trailing)', async ({ error, expected, trailing }) => {
+            const cancel = vi.fn();
+            const onChunk = vi.fn();
+            const sendMessage = vi.fn();
+            const consume = loadConsumeStreamResponse({ chrome: { tabs: { sendMessage }, runtime: {} } });
+            const response = { body: new ReadableStream({
+                start(controller) {
+                    const lines = '{"message":{"content":"partial"}}\n' + JSON.stringify({ error });
+                    controller.enqueue(new TextEncoder().encode(lines + (trailing ? '' : '\n')));
+                    if (trailing) controller.close();
+                },
+                cancel
+            }) };
+
+            await expect(consume(response, 1, true, null, 'request-1', onChunk)).rejects.toThrow(new Error(expected));
+            if (!trailing) expect(cancel).toHaveBeenCalledOnce();
+            expect(onChunk).toHaveBeenCalledOnce();
+            expect(onChunk.mock.calls[0][0].contentDelta).toBe('partial');
+            expect(sendMessage).toHaveBeenCalledOnce();
+            expect(sendMessage.mock.calls[0][1].contentDelta).toBe('partial');
+        });
+
         it('continues and merges every chunk when the receiver disappears', async () => {
             const encoder = new TextEncoder();
             let cancelled = 0;
@@ -164,6 +204,7 @@ describe('background.js', () => {
             const result = await consumeStreamResponse(response, 1, false, null, 'request-1', onChunk);
 
             expect(result.body.message.content).toBe('one two three');
+            expect(result.body.message).not.toHaveProperty('tool_calls');
             expect(onChunk).toHaveBeenCalledTimes(3);
             expect(sendMessage).toHaveBeenCalledTimes(3);
             expect(cancelled).toBe(0);

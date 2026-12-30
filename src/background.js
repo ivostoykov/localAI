@@ -676,6 +676,11 @@ function normaliseStreamLine(rawLine = '') {
 }
 
 function mergeStreamChunkBody(body = {}, chunk = {}) {
+    if (chunk?.error) {
+        const error = chunk.error;
+        throw new Error(typeof error === 'string' ? error : error.message || JSON.stringify(error));
+    }
+
     const mergedBody = body && typeof body === 'object' ? body : {};
     if (!mergedBody.message || typeof mergedBody.message !== 'object') {
         mergedBody.message = { role: 'assistant', content: '', thinking: '' };
@@ -697,7 +702,7 @@ function mergeStreamChunkBody(body = {}, chunk = {}) {
     mergedBody.message.content = `${mergedBody.message.content || ''}${typeof chunkMessage?.content === 'string' ? chunkMessage.content : ''}`;
     mergedBody.message.thinking = `${mergedBody.message.thinking || ''}${typeof chunkMessage?.thinking === 'string' ? chunkMessage.thinking : ''}`;
     if (Array.isArray(chunkMessage?.tool_calls) && chunkMessage.tool_calls.length > 0) {
-        mergedBody.message.tool_calls = chunkMessage.tool_calls;
+        mergedBody.message.tool_calls = (mergedBody.message.tool_calls || []).concat(chunkMessage.tool_calls);
     }
 
     return mergedBody;
