@@ -19,6 +19,7 @@ This policy covers the Local AI helper browser extension (localAI) for Chrome, F
 - data derived from your conversations to help the model find earlier parts of them (embeddings and summaries)
 - custom prompts, skills and scripts
 - the script run log: up to 1,000 entries for up to 90 days, with the site, time, script name, decision, outcome and up to 1 KiB of parameters, but not the results
+- the optional Ollama Cloud API key, kept unencrypted in the extension’s IndexedDB database `LocalAIKeys`. It is never synced or exported. **Remove key** deletes this browser’s copy.
 - cached model lists and small interface preferences
 - MCP server entries, bearer tokens, OAuth access and refresh tokens, token expiry, granted and requested permissions, issuer, client ID, session identifiers, cached tool catalogues, selected tools, approval permissions and per-conversation server switches in the extension-local IndexedDB database `LocalAIMcp`, kept unencrypted and not synced
 
@@ -32,7 +33,8 @@ The extension does not encrypt the data it stores. Anyone with access to your br
 |---|---|---|
 | You send a prompt | The prompt, the conversation, your instructions, and page content, attachments, skills or results used with it | The AI endpoint you configure |
 | Session titles, memory and optional decision requests | The text needed for that request | The AI endpoint, or the separate endpoint you configure for that feature |
-| You choose a cloud model | The same data as for a prompt | Ollama Cloud, through your Ollama |
+| You connect directly to Ollama Cloud | The API key with requests to `https://ollama.com`, including connection checks and model lookups. Chat sends the prompt data listed above. Session titles and optional decision requests send the text they need when configured to use this endpoint. | Ollama Cloud |
+| You choose a cloud model through a local Ollama | The same data as for a prompt | Ollama Cloud, through your Ollama |
 | You open the model list in the sidebar or refresh the models in Options | A request for the public list of cloud models, without prompts or page content | ollama.com |
 | The model searches the web and you allow it | The search query | The search provider you choose |
 | The model opens a link and you allow it | A normal page visit | The website |

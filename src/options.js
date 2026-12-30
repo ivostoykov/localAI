@@ -70,7 +70,6 @@ document.addEventListener('keydown', (e) => {
         const currentIndex = activeItem ? menuItems.indexOf(activeItem) : 0;
         let targetIndex = currentIndex;
 
-        console.debug(`[${getLineNumber()}]: key`, {"key": e.key, "ctrlKey": e.ctrlKey, "shiftKey": e.shiftKey, "metaKey": e.metaKey, e});
 
         switch (e.key) {
             case 'Home':
@@ -210,6 +209,7 @@ async function loadSettings(e) {
 
         loadModelSettings(formData.modelOptions);
         renderSavedUrlNotice(formData);
+        if (typeof settingsCheck !== 'undefined') await settingsCheck.refreshCloudKey();
 
     } catch (err) {
         console.error(`>>> [${getLineNumber()}] - Error loading data:`, err);
@@ -234,6 +234,20 @@ async function saveSettings(e) {
         if (invalidControls.length > 0) {
             await showInvalidFormFields(invalidControls);
             return;
+        }
+
+        const password = e.target.querySelector('#cloudCredentials input');
+        if (password?.value && cloudKey.isDirect(elements.namedItem('aiUrl').value)) {
+            try {
+                await cloudKey.save(password.value);
+            } catch {
+                await selectOptionsSection('general');
+                password.focus();
+                showMessage('Could not save the Ollama Cloud API key. Use a key without spaces, line breaks or non-ASCII characters and check browser storage.', 'error');
+                return;
+            }
+            password.value = '';
+            await settingsCheck.refreshCloudKey();
         }
 
         for (let i = 0; i < elements.length; i++) {
@@ -838,7 +852,7 @@ async function testConnection(e) {
             const idx = el.selectedIndex >= 0 ? el.selectedIndex : 0;
             url = el.options[idx]?.value || '';
         }
-        if (el.id === 'aiUrl') {
+        if (el.id === 'aiUrl' || cloudKey.isDirect(url)) {
             const result = await settingsCheck.endpoint(url);
             showMessage(result.text, result.problem ? 'error' : 'success');
             return;

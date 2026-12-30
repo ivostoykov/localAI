@@ -1081,3 +1081,39 @@ describe('ribbon.js restored user prompts (#41)', () => {
         expect(document.getElementById('laiUserInput').value).toBe(original);
     });
 });
+
+describe('Ollama Cloud mark', () => {
+    function setupMark() {
+        const { document } = new JSDOM(fs.readFileSync(path.join(__dirname, '../src/sidebar.html'), 'utf8')).window;
+        const mark = document.getElementById('cloudMark');
+        const getOptions = vi.fn(async () => ({ aiUrl: 'http://localhost:11434/api/chat' }));
+        const sendMessage = vi.fn();
+        const api = new Function('getOptions', 'chrome', 'getShadowRoot', 'resetStatusbar', 'storageOptionKey',
+            `${ribbonCode}\nscheduleModelCapabilityRefresh = () => {}; return { setModelNameLabel, onModelOptionsChanged };`)(
+            getOptions, { runtime: { sendMessage } }, () => document, vi.fn(), 'laiOptions');
+        return { mark, getOptions, sendMessage, ...api };
+    }
+
+    it('marks a direct endpoint and follows a switch to local Ollama', async () => {
+        const { mark, getOptions, sendMessage, setModelNameLabel, onModelOptionsChanged } = setupMark();
+        const cloud = { aiModel: 'test', aiUrl: 'https://ollama.com/api/chat' };
+        getOptions.mockResolvedValueOnce(cloud);
+        setModelNameLabel({ model: 'test' });
+        await vi.waitFor(() => expect(mark.hidden).toBe(false));
+        expect(mark.getAttribute('aria-label')).toBe('Runs in Ollama Cloud');
+        expect(sendMessage).not.toHaveBeenCalled();
+        sendMessage.mockResolvedValue({ source: 'local' });
+        onModelOptionsChanged({ laiOptions: { oldValue: cloud, newValue: { aiModel: 'test', aiUrl: 'http://localhost:11434/api/chat' } } }, 'sync');
+        await vi.waitFor(() => expect(mark.hidden).toBe(true));
+    });
+
+    it('uses the reported source for a cloud model through a local endpoint', async () => {
+        const { mark, sendMessage, setModelNameLabel } = setupMark();
+        sendMessage.mockResolvedValue({ source: 'cloud' });
+        setModelNameLabel({ model: 'test' });
+        await vi.waitFor(() => expect(mark.hidden).toBe(false));
+        expect(sendMessage).toHaveBeenCalledWith({ action: 'getModelInfo', modelName: 'test' });
+        setModelNameLabel('streamed response');
+        expect(mark.hidden).toBe(false);
+    });
+});

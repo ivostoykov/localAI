@@ -1,6 +1,6 @@
 # Install Ollama for Local AI Helper
 
-This guide sets up [Ollama](https://ollama.com/) on your computer so Local AI Helper can talk to it. It is for the local Ollama option; if you only want cloud models, see the short variant at the end.
+Choose **Ollama on this computer (recommended)** to run a local model. Follow the steps below. To skip the installation and model download, [use Ollama Cloud directly](#use-ollama-cloud-directly).
 
 ## What you need
 
@@ -140,7 +140,20 @@ You can also choose and download a local model from the Ollama app's setup promp
 
 Result rows start with `OK:`, `Problem:` or `Info:`. If Check settings reports a problem, follow the next step shown in its result. Saving still works even when a check finds a problem.
 
-## Weak computer: use cloud models
+## Use Ollama Cloud directly
+
+Ollama receives your prompts and any page text included in them. You [pay for usage](https://ollama.com/pricing).
+
+1. Open **Options → General**. Choose **Ollama Cloud** in the start panel. If you have already saved settings, enter `https://ollama.com/api/chat` in **Endpoint**.
+2. [Create a separate Ollama API key](https://ollama.com/settings/keys) for this extension so you can revoke it independently.
+3. Enter it in **Ollama Cloud API key**. Select **Reload models** beside **Model**, choose a model and select **Save**.
+4. Select **Check settings** to confirm that Ollama accepts the saved key. The **Cloud** mark beside the model name in the sidebar tells you where it runs.
+
+The extension stores the key unencrypted in this browser’s IndexedDB database `LocalAIKeys`. Settings can sync, but the key stays on this computer and is excluded from exports. Enter a key on each computer. Leave the field empty to keep a saved key. **Remove key** deletes the browser copy. Revoke the key in [Ollama settings](https://ollama.com/settings/keys) to stop it working elsewhere.
+
+Chat works without an embedding endpoint. To search earlier messages by meaning, configure a separate **Embedding Endpoint** and embedding model.
+
+## Use cloud models through a local Ollama
 
 If your computer does not have enough memory for a local model, you can use Ollama's cloud models through your local Ollama:
 
@@ -154,11 +167,12 @@ If your computer does not have enough memory for a local model, you can use Olla
    Follow the browser sign-in it opens.
 3. In the extension's Options page, press the reload button beside the **Model** list (the circular arrow); **Check settings** does not load the cloud list. Choose a cloud model such as `gemma4:31b`, press **Save**, then press **Check settings**.
 
-Your prompts then go to Ollama's cloud rather than running on your computer. Cloud use may cost money; see [Ollama pricing](https://ollama.com/pricing).
+Ollama receives your prompts and page text. Check [Ollama pricing](https://ollama.com/pricing) for usage charges. With this setup the local Ollama handles sign-in.
 
 ## If something goes wrong
 
-- **The endpoint does not answer:** Make sure Ollama is running (look for its icon, or run `systemctl status ollama --no-pager` on Linux). In Options, press **Check settings** and check that **Endpoint** is `http://localhost:11434/api/chat`.
-- **HTTP 403 Forbidden:** Ollama has refused the extension. Follow [Allow the extension](#allow-the-extension) for your system and restart Ollama. On macOS, if this happens after restarting the computer, repeat the `launchctl setenv` command.
+- **Ollama Cloud refused the key.** Create a replacement key, enter it in Options and select **Save**.
+- **The local endpoint does not answer:** Make sure Ollama is running (look for its icon, or run `systemctl status ollama --no-pager` on Linux). In Options, press **Check settings** and check that **Endpoint** is `http://localhost:11434/api/chat`.
+- **HTTP 403 Forbidden from local Ollama:** Ollama has refused the extension. Follow [Allow the extension](#allow-the-extension) for your system and restart Ollama. On macOS, if this happens after restarting the computer, repeat the `launchctl setenv` command.
 - **No model in the list:** Download a model with `ollama pull gemma4:e2b`, press the model list's reload button in Options, then choose a model and press **Save**.
 - **The model list loads but prompts fail:** This is usually the 403 error above. **Test connection** in Options reports the 403.

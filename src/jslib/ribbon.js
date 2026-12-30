@@ -985,13 +985,35 @@ async function onToolFunctionsBtnClick(e) {
     if (typeof refreshMcpServersControl === 'function') { void refreshMcpServersControl(); }
 }
 
+let cloudMarkRevision = 0;
+
+async function updateCloudMark(mark, model) {
+    const revision = ++cloudMarkRevision;
+    try {
+        const options = await getOptions();
+        if (revision !== cloudMarkRevision) { return; }
+        const direct = URL.canParse(options?.aiUrl) && new URL(options.aiUrl).origin === 'https://ollama.com';
+        if (direct || !model) {
+            mark.hidden = !direct;
+            return;
+        }
+        const info = await chrome.runtime.sendMessage({ action: 'getModelInfo', modelName: model });
+        if (revision === cloudMarkRevision) { mark.hidden = info?.source !== 'cloud'; }
+    } catch {
+        if (revision === cloudMarkRevision) { mark.hidden = true; }
+        console.debug('Could not check whether the model runs in Ollama Cloud.');
+    }
+}
+
 function setModelNameLabel(data) {
-    if (!data) { return; }
+    if (!data || typeof data !== 'object') { return; }
     const shadowRoot = getShadowRoot();
     if (!shadowRoot) { return; }
     const modelName = shadowRoot.getElementById('laiModelName');
     const model = data?.model;
-    if (!model) { return; }
+    const mark = shadowRoot.getElementById('cloudMark');
+    if (mark) { void updateCloudMark(mark, model); }
+    if (!model) { modelName.textContent = ''; return; }
     modelName.textContent = (/\\|\//.test(model) ? model.split(/\\|\//).pop().split('.').slice(0, -1).join('.') : model) ?? '';
     resetStatusbar();
 }
