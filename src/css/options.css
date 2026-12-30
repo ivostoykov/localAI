@@ -655,6 +655,12 @@ code, pre {
   padding: 0.4rem;
 }
 
+#startPanel button {
+  width: auto;
+  max-width: none;
+  margin: 0.5rem 0.5rem 0.5rem 0;
+}
+
 #startPanel button[aria-pressed="true"] {
   outline: 2px solid currentColor;
 }

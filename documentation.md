@@ -322,6 +322,8 @@ A new installation opens Options once. The start panel stays visible until you s
 
 To use **Ollama Cloud** directly, choose it in the start panel or enter `https://ollama.com/api/chat` in **Endpoint**. No local installation is needed. Ollama receives prompts and page text, and you [pay for usage](https://ollama.com/pricing). The **Cloud** mark beside the model name also appears when a local Ollama runs a cloud model.
 
+<img src="media/ollama-cloud.png" width="600" alt="Endpoint set to Ollama Cloud, with the API key field"/>
+
 [Create a separate API key](https://ollama.com/settings/keys) so you can revoke the extension’s access independently. Enter it in **Ollama Cloud API key**, select **Reload models**, choose a model and select **Save**. **Check settings** and **Test connection** check the saved key.
 
 The extension keeps the key unencrypted in the browser’s `LocalAIKeys` IndexedDB database. It never displays the saved value. Leave the field empty to keep it. **Remove key** deletes the local copy. Settings sync and **Export All** exclude the key, so enter it separately on each computer.
