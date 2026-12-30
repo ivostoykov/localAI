@@ -323,7 +323,8 @@ describe('Options MCP Servers', () => {
                 local: { get: async () => ({}) }
             }
         };
-        const source = read('src/options.js').match(/async function saveSettings\([\s\S]*?\n}\n/)[0];
+        const fieldsCode = read('src/jslib/constants.js').match(/function readModelFields\([\s\S]*?\n}\n/)[0];
+        const source = fieldsCode + read('src/options.js').match(/async function saveSettings\([\s\S]*?\n}\n/)[0];
         const save = new Function('chrome', 'storageOptionKey', 'getLineNumber', 'showMessage',
             `${source}\nreturn saveSettings;`)(chrome, 'laiOptions', () => 0, vi.fn());
         field('mcpName').value = 'CRM';
@@ -1051,7 +1052,8 @@ describe('Options MCP Servers', () => {
                 local: { get: async () => ({}) }
             }
         };
-        const source = read('src/options.js').match(/async function saveSettings\([\s\S]*?\n}\n/)[0];
+        const fieldsCode = read('src/jslib/constants.js').match(/function readModelFields\([\s\S]*?\n}\n/)[0];
+        const source = fieldsCode + read('src/options.js').match(/async function saveSettings\([\s\S]*?\n}\n/)[0];
         const save = new Function('chrome', 'storageOptionKey', 'getLineNumber', 'showMessage',
             `${source}\nreturn saveSettings;`)(chrome, 'laiOptions', () => 0, vi.fn());
         field('mcpName').value = 'CRM';

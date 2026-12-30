@@ -7,7 +7,7 @@ async function getOptions() {
         closeOnClickOut: false,
         aiUrl: 'http://localhost:11434/api/chat',
         ...getDecisionModelDefaults(),
-        ...(stored.laiOptions || {})
+        ...migrateModelOptions(stored.laiOptions)
     };
 }
 
@@ -36,6 +36,10 @@ document.addEventListener('DOMContentLoaded', async (e) => {
 chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'sync' || !changes[storageOptionKey]) { return; }
     const { oldValue, newValue } = changes[storageOptionKey];
+    const values = migrateModelOptions(newValue).modelOptions;
+    if (JSON.stringify(values) !== JSON.stringify(migrateModelOptions(oldValue).modelOptions)) {
+        loadModelSettings(values);
+    }
     if (newValue?.debug !== oldValue?.debug) {
         const debug = document.getElementById('debug');
         if (debug) { debug.checked = !!newValue?.debug; }
@@ -149,12 +153,17 @@ async function selectOptionsSection(sectionId) {
     });
 }
 
+function loadModelSettings(values) {
+    fillModelFields(document.querySelectorAll('#modelSettings input[name]'), values);
+    updateTempValue();
+}
+
 function updateTempValue(e) {
-    const val = parseFloat(e.target.value);
-    document.getElementById('tempRange').value = val;
-    document.getElementById('tempInput').value = val;
-    document.getElementById('tempOutput').textContent =
-        val < 0.5 ? 'Stricter' : val > 0.5 ? 'More Creative' : 'Neutral';
+    const range = document.getElementById('tempRange');
+    const input = document.getElementById('tempInput');
+    if (e?.target === range) { input.value = range.value; }
+    else { range.value = input.value || range.defaultValue; }
+    document.getElementById('tempOutput').textContent = temperatureLabel(input.value);
 }
 
 async function loadSettings(e) {
@@ -199,7 +208,7 @@ async function loadSettings(e) {
             webAccess.indeterminate = formData.allowNavigation === true && formData.webAccessIncludesSearch !== true;
         }
 
-        document.getElementById("tempInput").dispatchEvent(new Event('input', { bubbles: true }));
+        loadModelSettings(formData.modelOptions);
         renderSavedUrlNotice(formData);
 
     } catch (err) {
@@ -229,6 +238,7 @@ async function saveSettings(e) {
 
         for (let i = 0; i < elements.length; i++) {
             const element = elements[i];
+            if (element.closest('#modelSettings')) { continue; }
             console.debug(`[${getLineNumber()}]: ${element?.id} is ${element?.type}`);
             if (['select', 'select-one', 'checkbox', 'text', 'textarea', 'number', 'range', 'url'].indexOf(element.type) < 0) {
                 continue;
@@ -276,6 +286,7 @@ async function saveSettings(e) {
         }
 
         const { laiOptions } = await chrome.storage.sync.get(storageOptionKey);
+        optionsData.modelOptions = readModelFields(e.target.querySelectorAll('#modelSettings input[name]'), laiOptions?.modelOptions);
         const webAccess = elements.namedItem('allowNavigation');
         if (webAccess) {
             if (webAccess.dataset.permissionChanged === 'true') {
@@ -355,6 +366,10 @@ async function showInvalidFormFields(invalidControls) {
     const section = first.closest('.content-section');
     if (section && section.classList.contains('invisible')) {
         await selectOptionsSection(section.id);
+    }
+    for (const control of invalidControls) {
+        const details = control.closest('details');
+        if (details) { details.open = true; }
     }
     first.focus();
     const urlFields = invalidControls.filter(control => control.type === 'url');

@@ -5,7 +5,9 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const sessionsCode = fs.readFileSync(
+const migrateCode = fs.readFileSync(path.join(__dirname, '../src/jslib/constants.js'), 'utf-8')
+    .match(/function migrateModelOptions\([\s\S]*?\n}\n/)[0];
+const sessionsCode = migrateCode + fs.readFileSync(
     path.join(__dirname, '../src/jslib/sessions.js'),
     'utf-8'
 );

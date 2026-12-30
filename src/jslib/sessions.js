@@ -492,7 +492,7 @@ async function getOptions() {
             }
         }
 
-        return laiOptions;
+        return migrateModelOptions(laiOptions);
     } catch (e) {
         console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ${e.message}`, e);
         return null;

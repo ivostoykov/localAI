@@ -7,7 +7,7 @@ This guide sets up [Ollama](https://ollama.com/) on your computer so Local AI He
 - **Windows:** Windows 10 version 22H2 or newer, Home or Pro. An NVIDIA card needs driver 551.61 or newer; AMD cards need a ROCm v7/HIP7 or Vulkan-capable driver. The installer needs at least 4 GB free, plus space for models. ([Ollama Windows](https://docs.ollama.com/windows))
 - **macOS:** macOS Sonoma (version 14) or newer. Apple M-series chips use the CPU and GPU; Intel Macs use the CPU only. ([Ollama macOS](https://docs.ollama.com/macos))
 - **Linux:** x86_64 or ARM64. NVIDIA and AMD GPUs are optional; the CPU works. ([Ollama Linux](https://docs.ollama.com/linux))
-- **Memory:** the suggested model, Gemma 4 E2B, is about 7.2 GB to download. Ollama recommends 8 GB of available VRAM, or unified memory on a Mac. With less memory it can use system RAM, but replies may be slower. Larger context windows need more memory. ([Ollama Quickstart](https://docs.ollama.com/quickstart))
+- **Memory:** the suggested model, Gemma 4 E2B, is about 4.6 GB to download. Ollama recommends 8 GB of available VRAM, or unified memory on a Mac. With less memory it can use system RAM, but replies may be slower. Larger context windows need more memory. ([Ollama Quickstart](https://docs.ollama.com/quickstart))
 
 Models can take tens to hundreds of GB of disk space, so make sure you have enough room.
 
@@ -125,7 +125,7 @@ In a terminal (Windows: Command Prompt or PowerShell; macOS/Linux: Terminal), ru
 ollama pull gemma4:e2b
 ```
 
-You should see a download progress bar and then return to the prompt. This downloads Gemma 4 E2B, about 7.2 GB. Ollama recommends 8 GB of available VRAM or unified memory for it; with less memory it can use system RAM, but replies may be slower.
+You should see a download progress bar and then return to the prompt. This downloads Gemma 4 E2B, about 4.6 GB. Ollama recommends 8 GB of available VRAM or unified memory for it; with less memory it can use system RAM, but replies may be slower.
 
 You can also choose and download a local model from the Ollama app's setup prompts when you first open it. The command above works on every system.
 

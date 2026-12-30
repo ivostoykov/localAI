@@ -402,6 +402,8 @@
 
 /* model props drop down */
 .session-menu {
+    max-height: 75vh;
+    overflow-y: auto;
     max-width: 320px;
     margin: 0 auto;
     background: #f9f9f9;

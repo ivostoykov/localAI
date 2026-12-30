@@ -174,7 +174,7 @@ it('requests permission on enable and preserves mixed case on save', async () =>
 it('keeps script source and all script settings out of global Save', async () => {
     const { chrome } = await editor('chrome-extension');
     chrome.storage.sync = { get: async () => ({}), set: vi.fn() };
-    const source = read('options.js').match(/async function saveSettings\([\s\S]*?\n}\n/)[0];
+    const source = read('jslib/constants.js').match(/function readModelFields\([\s\S]*?\n}\n/)[0] + read('options.js').match(/async function saveSettings\([\s\S]*?\n}\n/)[0];
     const save = new Function('chrome', 'storageOptionKey', 'getLineNumber', 'showMessage',
         source + '\nreturn saveSettings;')(chrome, 'laiOptions', () => 0, vi.fn());
     document.getElementById('scriptSource').value = 'return 1;'.repeat(2000);

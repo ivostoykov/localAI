@@ -621,3 +621,36 @@ code, pre {
     gap: .3rem;
   }
 }
+
+#modelSettings {
+  margin: 0 0 2rem;
+  padding: 1rem;
+  min-width: 0;
+  border: 1px solid #ccc;
+}
+
+#modelSettings legend,
+#modelSettings summary {
+  font-weight: bold;
+}
+
+#modelSettings summary {
+  cursor: pointer;
+}
+
+#modelSettings div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+#modelSettings label {
+  flex: 0 1 17rem;
+}
+
+#modelSettings input[name] {
+  width: 8rem;
+  padding: 0.4rem;
+}
