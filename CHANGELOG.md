@@ -1,5 +1,12 @@
 # Local AI - Changelog
 
+## [1.35.20] - 2026-12-30
+
+### Fixes
+
+- When a model asks for several tools in one reply, all of them now run. Before, only the last could run if Ollama sent the requests separately (#250).
+- An error from Ollama in the middle of a reply is now shown. Before, it was ignored and the partial text was saved as a complete reply (#250).
+
 ## [1.35.19] - 2026-12-29
 
 ### New
