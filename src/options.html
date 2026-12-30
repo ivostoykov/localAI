@@ -93,12 +93,6 @@
 <!-- second row -->
               <div>
                 <div>
-                  <label for="tempRange">Temperature</label>
-                  <input type="range" id="tempRange" min="0" max="1" value="0.5" step="0.1" />
-                  <input type="number" id="tempInput" min="0" max="1" value="0.5" step="0.1" />
-                  <output id="tempOutput">Neutral</output>
-                </div>
-                <div>
                   <label for="sessionRetentionDays">Archived Session Retention Period </label>
                   <input type="number" id="sessionRetentionDays" min="0" step="1" placeholder="Default: 2" />
                   <span>&nbsp;(in days; 0=forever)</span>
@@ -120,6 +114,30 @@
             <!--  -->
             <hr class="separator">
             <!--  -->
+            <fieldset id="modelSettings">
+              <legend>Model settings</legend>
+              <p>These settings apply to every model. Leave a field empty for automatic context size (up to 16,384 tokens for local models) or the model’s own default for other settings.</p>
+              <div><label for="num_ctx">Context size (num_ctx)</label> <input placeholder="auto" type="number" name="num_ctx" id="num_ctx" title="Context window size (tokens)" /></div>
+              <p>Context size limits how much text the model can use for the conversation and its reply.</p>
+              <div>
+                <label for="tempInput">Temperature</label>
+                <input type="range" id="tempRange" value="0.5" aria-label="Temperature slider" min="0" max="1" step="0.01" />
+                <input type="number" id="tempInput" name="temperature" placeholder="auto" min="0" max="1" step="0.01" />
+                <output id="tempOutput">Automatic</output>
+              </div>
+              <p>Lower values make replies more predictable. Higher values allow more variety.</p>
+              <details>
+                <summary>Advanced</summary>
+                <div><label for="repeat_last_n">Repeat window (repeat_last_n)</label> <input placeholder="auto" type="number" name="repeat_last_n" id="repeat_last_n" title="Number of last tokens to penalise repeats" /></div>
+                <div><label for="repeat_penalty">Repeat penalty (repeat_penalty)</label> <input placeholder="auto" type="number" name="repeat_penalty" id="repeat_penalty" min="0.01" max="10" step="0.01" title="Penalty factor for repeated tokens" /></div>
+                <div><label for="seed">Random seed (seed)</label> <input placeholder="auto" type="number" name="seed" id="seed" title="Random seed for reproducibility" /></div>
+                <div><label for="stop">Stop sequence (stop)</label> <input placeholder="auto" type="text" name="stop" id="stop" title="Stop sequence for generation" /></div>
+                <div><label for="num_predict">Maximum reply length (num_predict)</label> <input placeholder="auto" type="number" name="num_predict" id="num_predict" title="Maximum number of tokens to generate" /></div>
+                <div><label for="top_k">Top candidates (top_k)</label> <input placeholder="auto" type="number" name="top_k" id="top_k" min="0" max="1000" step="1" title="Top-K sampling threshold" /></div>
+                <div><label for="top_p">Cumulative probability (top_p)</label> <input placeholder="auto" type="number" name="top_p" id="top_p" min="0" max="1" step="0.01" title="Top-p (nucleus) sampling cumulative probability" /></div>
+                <div><label for="min_p">Minimum probability (min_p)</label> <input placeholder="auto" type="number" name="min_p" id="min_p" min="0" max="1" step="0.01" title="Minimum token probability threshold" /></div>
+              </details>
+            </fieldset>
             <p id="savedUrlNotice" class="help-text saved-url-notice" hidden></p>
             <div class="group selects-inputs">
               <!-- Left Column: Chat Configuration -->

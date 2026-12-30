@@ -32,7 +32,7 @@ const roleBoundaryCode = [
 ].join('\n');
 const contextCode = [
     backgroundCode.match(/const AUTOMATIC_CONTEXT_WINDOW_LIMIT = \d+;\nconst CONTEXT_NEARLY_FULL_RATIO = [\d.]+;\n/)?.[0] || '',
-    ...['parsePositiveInteger', 'getTokenCount', 'getContextErrorMessage', 'isContextOverflowError',
+    ...['parsePositiveInteger', 'getTokenCount', 'getUsedContextTokens', 'getContextErrorMessage', 'isContextOverflowError',
         'formatContextOverflowWarning', 'formatNearlyFullContextWarning', 'isCloudModelRequest'].map(extractOptional)
 ].join('\n');
 
@@ -286,6 +286,35 @@ describe('context size handling (#249)', () => {
                 'warning',
                 sender.tab
             );
+        });
+
+        it('says that the context is full when the reply ran past it', async () => {
+            const env = createEnv({
+                replies: [{ message: { role: 'assistant', content: 'Answer' }, prompt_eval_count: 904, eval_count: 669 }]
+            });
+
+            await env.run({ options: { num_ctx: 1300 } });
+
+            expect(env.deps.showUIMessage).toHaveBeenCalledExactlyOnceWith(
+                'This conversation has filled the context of 1,300 tokens. Older text is now left out. Raise the context size (num_ctx), or start a new session.',
+                'warning', sender.tab);
+        });
+
+        it('uses the fullest round when the final tool round is smaller', async () => {
+            const env = createEnv({
+                tools: true,
+                promptTools: [{ type: 'function', function: { name: 'get_date' } }],
+                canUseTools: true,
+                replies: [
+                    { message: { role: 'assistant', content: '', tool_calls: [{ function: { name: 'get_date', arguments: {} } }] }, prompt_eval_count: 900, eval_count: 20 },
+                    { message: { role: 'assistant', content: 'Final' }, prompt_eval_count: 200, eval_count: 20 }
+                ]
+            });
+
+            await env.run({ options: { num_ctx: 1000 } });
+
+            expect(env.deps.showUIMessage).toHaveBeenCalledExactlyOnceWith(
+                expect.stringContaining('uses 920 of 1,000 context tokens'), 'warning', sender.tab);
         });
 
         it('does not warn below 90 percent of the context', async () => {

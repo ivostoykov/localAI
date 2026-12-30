@@ -132,9 +132,15 @@ When a session shared by two tabs is continued in one of them, the other tab's p
 
 ### Modifiers
 
-These options control how the AI gives answers. For example, the temperature changes how creative or random the answers are. A low number means more serious and focused replies; a higher one makes them more varied. The seed makes the answers repeatable—using the same seed gives the same result. Other settings help guide how long or detailed the reply should be, or how much it avoids repeating itself.
+Open **Options → General → Model settings** to set defaults for every model. The ribbon’s **Modifiers** menu starts with those values. Changes in the menu apply only to that panel. Choose **Save as default** to use them in other tabs and after a reload. Clear a field to return to automatic settings, even if you have a saved value.
 
-A helping table with short description is available [here](https://github.com/ollama/ollama/blob/main/docs/modelfile.md#valid-parameters-and-values).
+**Context size (num_ctx)** is the space the model has for instructions, chat history, page text, your question and the reply. It is measured in tokens, which can be words or parts of words. Leave it empty for a local model to use up to 16,384 tokens, or the model’s limit if it is smaller.
+
+A larger context needs more memory. If the model and its context no longer fit in the graphics card’s memory, using system memory can slow replies. In one test with `llama3.2:3b` on an RTX 3060 Laptop with 6 GB of graphics memory, 131,072 tokens needed 10.6 GB and gave 15 tokens per second. At 16,384 tokens it needed 3.2 GB and gave 88 tokens per second.
+
+If the prompt is too long, the sidebar warns that text was left out. A separate warning tells you when the context is nearly full or already full. Shorten the text, start a new chat or increase **Context size** and send the prompt again.
+
+**Temperature** controls how varied replies are. Under **Advanced**, you can limit the length of a reply, set a stop sequence or adjust [Ollama’s other settings](https://github.com/ollama/ollama/blob/main/docs/modelfile.md#valid-parameters-and-values). Empty fields use the model’s defaults.
 
 ![modifiers](media/modifiers.png)
 
@@ -327,7 +333,7 @@ The check stops where later checks would not make sense. **Save** always stores 
 
 Skills have their own section in Options; see [Skills in Options](docs/skills.md#skills-in-options).
 
-<img src="media/default_temp.png" width="250" alt="Temperature" title="Temperature"/> Use temperature slider to set default temperature, adjustable anytime from the [Ribbon](#ribbon). The short description is: the lower the value, the stricter the response; conversely, a higher value allows for a more relaxed and creative outcome. If you're interested in learning more about temperature, here is a [helpful article](https://www.hopsworks.ai/dictionary/llm-temperature), or you can simply Google it.
+<img src="media/default_temp.png" width="250" alt="Temperature" title="Temperature"/> In **Model settings**, move the slider or enter a temperature between 0 and 1. Lower values make replies more predictable. Clear the number to use the model’s default. See [Modifiers](#modifiers) for context size and changes that apply to one panel.
 
 ### Pin sidebar
 

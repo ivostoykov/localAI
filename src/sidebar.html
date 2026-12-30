@@ -101,45 +101,46 @@
                 <div id="modifiers" class="temp-range-wrapper">
                     <div class="session-menu invisible">
                         <label title="Context window size (tokens)">num_ctx
-                            <input type="number" name="num_ctx" id="num_ctx" title="Context window size (tokens)" />
+                            <input placeholder="auto" type="number" name="num_ctx" id="num_ctx" title="Context window size (tokens)" />
                         </label>
                         <label title="Number of last tokens to penalise repeats">repeat_last_n
-                            <input type="number" name="repeat_last_n" id="repeat_last_n"
+                            <input placeholder="auto" type="number" name="repeat_last_n" id="repeat_last_n"
                                 title="Number of last tokens to penalise repeats" />
                         </label>
                         <label title="Penalty factor for repeated tokens">repeat_penalty
-                            <input type="number" name="repeat_penalty" id="repeat_penalty" min="0.01" max="10"
+                            <input placeholder="auto" type="number" name="repeat_penalty" id="repeat_penalty" min="0.01" max="10"
                                 step="0.01" title="Penalty factor for repeated tokens" />
                         </label>
                         <label title="Sampling temperature">temperature
-                            <input type="number" name="temperature" id="tempInput" min="0" max="1" step="0.01"
+                            <input placeholder="auto" type="number" name="temperature" id="tempInput" min="0" max="1" step="0.01"
                                 class="temp-range" title="Sampling temperature" />
                         </label>
                         <label title="Random seed for reproducibility">seed
-                            <input type="number" name="seed" id="seed" title="Random seed for reproducibility" />
+                            <input placeholder="auto" type="number" name="seed" id="seed" title="Random seed for reproducibility" />
                         </label>
                         <label title="Stop sequence for generation">stop
-                            <input type="text" name="stop" id="stop" title="Stop sequence for generation" />
+                            <input placeholder="auto" type="text" name="stop" id="stop" title="Stop sequence for generation" />
                         </label>
                         <label title="Maximum number of tokens to generate">num_predict
-                            <input type="number" name="num_predict" id="num_predict"
+                            <input placeholder="auto" type="number" name="num_predict" id="num_predict"
                                 title="Maximum number of tokens to generate" />
                         </label>
                         <label title="Top-K sampling threshold">top_k
-                            <input type="number" name="top_k" id="top_k" min="0" max="1000" step="1"
+                            <input placeholder="auto" type="number" name="top_k" id="top_k" min="0" max="1000" step="1"
                                 title="Top-K sampling threshold" />
                         </label>
                         <label title="Top-p (nucleus) sampling cumulative probability">top_p
-                            <input type="number" name="top_p" id="top_p" min="0" max="1" step="0.01"
+                            <input placeholder="auto" type="number" name="top_p" id="top_p" min="0" max="1" step="0.01"
                                 title="Top-p (nucleus) sampling cumulative probability" />
                         </label>
                         <label title="Minimum token probability threshold">min_p
-                            <input type="number" name="min_p" id="min_p" min="0" max="1" step="0.01"
+                            <input placeholder="auto" type="number" name="min_p" id="min_p" min="0" max="1" step="0.01"
                                 title="Minimum token probability threshold" />
                         </label>
                         <label title="Help about the listed modifiers.">
                             <div id="modifiersHelp" title="Help about the listed modifiers.">Help</div>
                         </label>
+                        <button type="button" id="saveModelDefaults">Save as default</button>
                     </div>
                 </div>
             </div>

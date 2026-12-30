@@ -20,14 +20,7 @@ async function initRibbon() {
 
     ribbon?.querySelector('#errorMsgBtn')?.addEventListener('click', showLastErrorMessage);
 
-    const tempInput = ribbon?.querySelector('#tempInput');
-    if (tempInput) {
-        const temp = laiOptions?.tempInput || "0.5";
-        tempInput.value = temp;
-        tempInput.title = parseFloat(temp) < 0.5 ? 'Stricter' : (temp > 0.5 ? 'More Createive' : 'Neutral');
-    } else {
-        console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - tempInput not found!`, tempInput);
-    }
+    initModelModifiers(shadowRoot, laiOptions.modelOptions);
 
     ribbon?.querySelectorAll('img').forEach(el => laiSetImg(el));
 
@@ -197,6 +190,12 @@ function onModelOptionsChanged(changes, areaName) {
     if (areaName !== 'sync' || !changes?.[storageOptionKey]) { return false; }
 
     const { oldValue, newValue } = changes[storageOptionKey];
+    if (newValue?.modelOptions || oldValue?.modelOptions || newValue?.tempInput !== oldValue?.tempInput) {
+        const values = migrateModelOptions(newValue).modelOptions;
+        if (JSON.stringify(values) !== JSON.stringify(migrateModelOptions(oldValue).modelOptions)) {
+            updateModelModifiers(getShadowRoot(), values);
+        }
+    }
     if ((oldValue?.aiModel ?? '') === (newValue?.aiModel ?? '') && (oldValue?.aiUrl ?? '') === (newValue?.aiUrl ?? '')) { return false; }
 
     setModelNameLabel({ "model": newValue?.aiModel });
@@ -1190,24 +1189,50 @@ function modifiersClicked(e) {
     }
 }
 
-function getModelModifiers() {
-    const shadowRoot = getShadowRoot();
-    const elements = Array.from(shadowRoot?.querySelectorAll('#modifiers input'))?.filter(el => el.value);
-    if (elements.length < 1) { return; }
-    const settings = {};
-    elements.forEach(el => {
-        const { name, value, type, step } = el;
-        if (!value) { return; }
+function updateModelModifiers(root, values) {
+    fillModelFields(root.querySelectorAll('#modifiers input'), values);
+    const temperature = root.querySelector('#tempInput');
+    temperature.title = temperatureLabel(temperature.value);
+}
 
-        let parsed = value;
-        if (type === 'number') {
-            parsed = step && step.includes('.')
-                ? parseFloat(value)
-                : parseInt(value, 10);
-        }
-        settings[name] = parsed;
+function initModelModifiers(root, values) {
+    const menu = root.querySelector('#modifiers');
+    updateModelModifiers(root, values);
+    menu.addEventListener('input', event => {
+        const field = event.composedPath()[0];
+        field.dataset.edited = 'true';
+        if (field.name === 'temperature') { field.title = temperatureLabel(field.value); }
     });
-    return settings;
+    menu.querySelector('#saveModelDefaults').addEventListener('click', async event => {
+        const button = event.composedPath()[0];
+        const fields = menu.querySelectorAll('input');
+        const invalid = Array.from(fields).find(field => !field.checkValidity());
+        if (invalid) {
+            console.debug('Invalid model setting', invalid.name);
+            showMessage(`${invalid.name} needs a valid value.`, 'error');
+            invalid.focus();
+            return;
+        }
+        button.disabled = true;
+        try {
+            const options = await getOptions();
+            if (!options) { throw new Error('Could not read settings'); }
+            options.modelOptions = readModelFields(fields, options.modelOptions);
+            await chrome.storage.sync.set({ [storageOptionKey]: options });
+            for (const field of fields) { delete field.dataset.edited; }
+            showMessage('Model defaults saved.', 'success');
+        } catch (error) {
+            console.debug('Could not save model defaults', error);
+            showMessage('Could not save model defaults.', 'error');
+        } finally {
+            button.disabled = false;
+        }
+    });
+}
+
+function getModelModifiers() {
+    const settings = readModelFields(getShadowRoot().querySelectorAll('#modifiers input'));
+    if (Object.keys(settings).length) { return settings; }
 }
 
 async function adjustThinkingStatus(thinkingIconEl, options = {}) {

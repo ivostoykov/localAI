@@ -28,7 +28,7 @@ function loadOptions(backgroundResponder) {
     window.eval(`${read('src/jslib/constants.js')}
 ${read('src/jslib/skill-library.js')}
 ${read('src/options-skills.js')}
-${source}\n;window.__api = { loadSettings, getOptions, getDecisionModelDefaults, saveSettings, attachDataListListeners };`);
+${source}\n;window.__api = { buildFullExport, writeFullImport, loadSettings, getOptions, getDecisionModelDefaults, saveSettings, attachDataListListeners };`);
     return { window, document: window.document, api: window.__api, sendMessage };
 }
 
@@ -228,5 +228,68 @@ describe('pin sidebar option', () => {
         await api.saveSettings({ preventDefault() {}, target: document.getElementById('laiOptionsForm') });
 
         expect((await fakeBrowser.storage.sync.get('laiOptions')).laiOptions.closeOnClickOut).toBe(stored);
+    });
+});
+
+describe('model settings', () => {
+    beforeEach(async () => { await fakeBrowser.storage.sync.clear(); });
+
+    it.each([
+        [{ tempInput: 0.5, tempRange: 0.5 }, { temperature: 0.5 }],
+        [{ tempInput: 0 }, { temperature: 0 }],
+        [{}, {}],
+        [{ tempInput: 1, modelOptions: {} }, {}]
+    ])('loads older settings %j through Import All', async (laiOptions, expected) => {
+        const { api } = loadOptions();
+        await api.writeFullImport({ laiOptions }, ['laiOptions']);
+        const settings = await api.getOptions();
+        expect(settings.modelOptions).toEqual(expected);
+        expect(settings).not.toHaveProperty('tempInput');
+        expect(settings).not.toHaveProperty('tempRange');
+    });
+
+    it('saves only nested fields, including zero, and round trips Export All', async () => {
+        const { api, document, window } = loadOptions();
+        await fakeBrowser.storage.sync.set({ laiOptions: { modelOptions: { future: 1, temperature: 0.7 } } });
+        await api.loadSettings();
+        const field = id => document.getElementById(id);
+        expect(field('tempInput').value).toBe('0.7');
+        field('tempRange').value = '0';
+        field('tempRange').dispatchEvent(new window.Event('input'));
+        expect(field('tempInput').value).toBe('0');
+        field('tempInput').value = '';
+        field('tempInput').dispatchEvent(new window.Event('input'));
+        expect(field('tempOutput').textContent).toBe('Automatic');
+        field('seed').value = '0';
+        field('stop').value = 'END';
+        field('num_ctx').value = '8192';
+        await api.saveSettings({ preventDefault() {}, target: field('laiOptionsForm') });
+        const stored = await fakeBrowser.storage.sync.get('laiOptions');
+        expect(stored.laiOptions.modelOptions).toEqual({ future: 1, seed: 0, stop: ['END'], num_ctx: 8192 });
+        for (const key of ['tempInput', 'tempRange', 'seed', 'stop', 'num_ctx']) expect(stored.laiOptions).not.toHaveProperty(key);
+        const exported = api.buildFullExport(stored);
+        await fakeBrowser.storage.sync.clear();
+        await api.writeFullImport(exported.data, ['laiOptions']);
+        await api.loadSettings();
+        expect(field('tempInput').value).toBe('');
+        expect(field('stop').value).toBe('END');
+        expect((await api.getOptions()).modelOptions).toEqual(stored.laiOptions.modelOptions);
+    });
+
+    it('updates open settings and reveals invalid advanced fields', async () => {
+        const { window, api, document } = loadOptions();
+        await api.loadSettings();
+        const listener = window.chrome.storage.onChanged.addListener.mock.calls[0][0];
+        listener({ laiOptions: { newValue: { modelOptions: { temperature: 0, top_p: 0.4 } } } }, 'sync');
+        expect(document.getElementById('tempInput').value).toBe('0');
+        const input = document.getElementById('top_p');
+        expect(input.value).toBe('0.4');
+        await api.saveSettings({ preventDefault() {}, target: document.getElementById('laiOptionsForm') });
+        expect((await api.getOptions()).modelOptions).toEqual({ temperature: 0, top_p: 0.4 });
+        expect(input.closest('details').open).toBe(false);
+        input.value = '2';
+        await api.saveSettings({ preventDefault() {}, target: document.getElementById('laiOptionsForm') });
+        expect(input.closest('details').open).toBe(true);
+        expect(document.activeElement).toBe(input);
     });
 });
