@@ -913,14 +913,15 @@ function formatContextOverflowWarning(body = {}) {
     return `This prompt needs more tokens than the context size allows. ${advice}`;
 }
 
-function formatNearlyFullContextWarning(body = {}, numCtx = 0) {
-    const contextSize = parsePositiveInteger(numCtx);
-    if (!contextSize) { return ''; }
+function getUsedContextTokens(body = {}) {
     const promptTokens = getTokenCount(body?.prompt_eval_count);
     const replyTokens = getTokenCount(body?.eval_count);
-    if (promptTokens === null || replyTokens === null) { return ''; }
-    const usedTokens = promptTokens + replyTokens;
-    if (usedTokens < contextSize * CONTEXT_NEARLY_FULL_RATIO) { return ''; }
+    return promptTokens === null || replyTokens === null ? 0 : promptTokens + replyTokens;
+}
+
+function formatNearlyFullContextWarning(usedTokens = 0, numCtx = 0) {
+    const contextSize = parsePositiveInteger(numCtx);
+    if (!contextSize || usedTokens < contextSize * CONTEXT_NEARLY_FULL_RATIO) { return ''; }
     return `This conversation uses ${usedTokens.toLocaleString('en-GB')} of ${contextSize.toLocaleString('en-GB')} context tokens. Older text will soon be left out. Raise the context size (num_ctx), or start a new session.`;
 }
 
@@ -1484,6 +1485,7 @@ async function fetchDataAction(request, sender) {
         };
         let promptContextChecked = Boolean(requestNumCtx);
         let contextOverflowWarned = false;
+        let peakContextTokens = 0;
         try {
             await throwIfRequestCancelled(controller, tabId);
             navigationSession = createNavigationSession(tabId, controller.signal);
@@ -1540,6 +1542,8 @@ async function fetchDataAction(request, sender) {
                     await showUIMessage(formatContextOverflowWarning(body), 'warning', sender?.tab);
                     continue;
                 }
+                // Some models get the tool list only in the first round, so the last round can be much smaller.
+                if (requestNumCtx) { peakContextTokens = Math.max(peakContextTokens, getUsedContextTokens(body)); }
                 if (!mcp) console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - response received.`, responseText);
                 responseMessage = normaliseModelReplyMessage(body?.message);
                 if (!mcp) console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - response as JSON`, body);
@@ -1677,7 +1681,7 @@ async function fetchDataAction(request, sender) {
             // }
 
             if (!contextOverflowWarned && requestNumCtx && !(await isCloudModelRequest([model, request.data?.model], url))) {
-                const nearlyFullWarning = formatNearlyFullContextWarning(body, requestNumCtx);
+                const nearlyFullWarning = formatNearlyFullContextWarning(peakContextTokens, requestNumCtx);
                 if (nearlyFullWarning) {
                     await showUIMessage(nearlyFullWarning, 'warning', sender?.tab);
                 }

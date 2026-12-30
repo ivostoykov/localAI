@@ -429,9 +429,9 @@
 }
 
 .session-menu input {
-    flex: 1 1 auto;
-    min-width: 0;
-    max-width: 75px;
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    width: 90px;
 }
 
 @media (max-width: 500px) {
