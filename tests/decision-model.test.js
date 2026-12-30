@@ -18,7 +18,7 @@ const QUESTIONS = {
     }
 };
 
-function loadModule(laiOptions = {}) {
+function loadModule(laiOptions = {}, cloudKey = undefined) {
     const chrome = {
         storage: {
             sync: {
@@ -27,11 +27,11 @@ function loadModule(laiOptions = {}) {
         }
     };
     const module = new Function(
-        'chrome', 'manifest', 'getLineNumber', 'storageOptionKey',
+        'chrome', 'manifest', 'getLineNumber', 'storageOptionKey', 'cloudKey',
         `${decisionModelCode}
         return { askDecision, resolveDecisionModelSettings,
             DECISION_MODEL_TIMEOUT_MS, DECISION_MODEL_DEFAULT_MODEL };`
-    )(chrome, { name: 'Local AI helper' }, () => 'test', 'laiOptions');
+    )(chrome, { name: 'Local AI helper' }, () => 'test', 'laiOptions', cloudKey);
     return { chrome, module };
 }
 
@@ -173,5 +173,49 @@ describe('decision-model.js', () => {
 
         await expect(module.askDecision(STATE, QUESTIONS, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
         expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    describe('direct Ollama Cloud', () => {
+        const directCloudKey = () => ({
+            isDirect: vi.fn(url => {
+                try { return new URL(url).origin === 'https://ollama.com'; }
+                catch { return false; }
+            }),
+            request: vi.fn(async () => okResponse({ answers: { pageState: { choice: 'content' } } }))
+        });
+
+        it('uses the bare default model and cloudKey.request for a direct endpoint', async () => {
+            const fetchMock = vi.fn();
+            vi.stubGlobal('fetch', fetchMock);
+            const cloudKey = directCloudKey();
+            const { module } = loadModule({ decisionModelEnabled: true, aiUrl: 'https://ollama.com/api/chat' }, cloudKey);
+
+            await expect(module.askDecision(STATE, QUESTIONS)).resolves.toEqual({ pageState: { choice: 'content' } });
+
+            expect(cloudKey.request).toHaveBeenCalledTimes(1);
+            const [url, init] = cloudKey.request.mock.calls[0];
+            expect(url).toBe('https://ollama.com/v1/systemone');
+            expect(JSON.parse(init.body).model).toBe('clef:27b');
+            expect(fetchMock).not.toHaveBeenCalled();
+        });
+
+        it('strips the cloud suffix from a configured decision model name', async () => {
+            const cloudKey = directCloudKey();
+            const { module } = loadModule({
+                decisionModelEnabled: true,
+                decisionModelUrl: 'https://ollama.com/v1/systemone',
+                decisionModel: 'gpt-oss:20b-cloud'
+            }, cloudKey);
+
+            await expect(module.resolveDecisionModelSettings()).resolves.toMatchObject({ model: 'gpt-oss:20b' });
+        });
+
+        it('stays off unless enabled for a direct endpoint', async () => {
+            const cloudKey = directCloudKey();
+            const { module } = loadModule({ decisionModelEnabled: false, aiUrl: 'https://ollama.com/api/chat' }, cloudKey);
+
+            await expect(module.askDecision(STATE, QUESTIONS)).resolves.toBeNull();
+            expect(cloudKey.request).not.toHaveBeenCalled();
+        });
     });
 });

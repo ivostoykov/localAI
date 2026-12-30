@@ -14,6 +14,7 @@ const executeModelCatalogueCode = new Function(
     'fetch',
     'manifest',
     'getLineNumber',
+    'cloudKey',
     `${modelCatalogueCode}; return {
         getModelEndpointCacheKey,
         getModelSource,
@@ -834,6 +835,114 @@ describe('model-catalogue.js', () => {
             await exports.getModelCatalogue('http://127.0.0.1:11434/api/chat', true, false);
 
             expect(storageState.modelInfoFailureCache['http://127.0.0.1:11434']).toBeUndefined();
+        });
+    });
+
+    describe('direct Ollama Cloud', () => {
+        const loadDirect = () => {
+            const cloudKey = {
+                isDirect: vi.fn(url => {
+                    try { return new URL(url).origin === 'https://ollama.com'; }
+                    catch { return false; }
+                }),
+                request: vi.fn((url, init) => fetchMock(url, init))
+            };
+            exports = executeModelCatalogueCode(
+                chromeMock,
+                fetchMock,
+                { name: 'Local AI helper' },
+                () => 'test:1',
+                cloudKey
+            );
+            return cloudKey;
+        };
+
+        it('strips cloud routing suffixes for direct cloud names only', () => {
+            loadDirect();
+
+            expect(exports.buildModelNameCandidates('glm-5.3-flash:cloud', null, true)).toEqual(['glm-5.3-flash']);
+            expect(exports.buildModelNameCandidates('gpt-oss:120b-cloud', null, true)).toEqual(['gpt-oss:120b']);
+            expect(exports.buildModelNameCandidates('gpt-oss:20b', null, true)).toEqual(['gpt-oss:20b']);
+            expect(exports.buildModelNameCandidates('glm-5.3-flash:cloud', { endpoint: 'https://ollama.com', models: [] }))
+                .toEqual(['glm-5.3-flash']);
+            expect(exports.buildModelNameCandidates('llama3.2')).toEqual(['llama3.2', 'llama3.2:cloud', 'llama3.2-cloud', 'llama3.2:latest']);
+        });
+
+        it('loads the direct cloud catalogue once with every model marked cloud', async () => {
+            const cloudKey = loadDirect();
+            fetchMock.mockResolvedValueOnce({
+                ok: true,
+                json: async () => ({
+                    models: [
+                        { name: 'glm-5.4', model: 'glm-5.4' },
+                        { name: 'clef:27b', model: 'clef:27b' }
+                    ]
+                })
+            });
+
+            const catalogue = await exports.fetchModelCatalogueFromApi('https://ollama.com/api/chat', true);
+
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+            expect(cloudKey.request).toHaveBeenCalledTimes(1);
+            expect(cloudKey.request.mock.calls[0][0]).toBe('https://ollama.com/api/tags');
+            expect(catalogue.groups.local).toEqual([]);
+            expect(catalogue.groups.cloud.map(model => model.name)).toEqual(['clef:27b', 'glm-5.4']);
+            expect(catalogue.models.every(model => model.source === 'cloud')).toBe(true);
+            expect(catalogue.errors).toEqual({});
+            expect(catalogue.cloudCatalogueLoaded).toBe(true);
+        });
+
+        it('resolves direct cloud model details with the bare name and cloud source', async () => {
+            const cloudKey = loadDirect();
+            storageState.modelInfoCache = {};
+            fetchMock
+                .mockResolvedValueOnce({
+                    ok: true,
+                    json: async () => ({
+                        models: [{ name: 'glm-5.3-flash', model: 'glm-5.3-flash' }]
+                    })
+                })
+                .mockResolvedValueOnce({
+                    ok: true,
+                    status: 200,
+                    statusText: 'OK',
+                    json: async () => ({
+                        model_info: { 'glm.context_length': 131072 },
+                        capabilities: ['tools', 'thinking']
+                    })
+                });
+
+            const modelInfo = await exports.getModelInfoFromApi('https://ollama.com/api/chat', 'glm-5.3-flash:cloud');
+
+            expect(cloudKey.request).toHaveBeenCalledTimes(2);
+            expect(JSON.parse(fetchMock.mock.calls[1][1].body).model).toBe('glm-5.3-flash');
+            expect(modelInfo.resolvedModelName).toBe('glm-5.3-flash');
+            expect(modelInfo.source).toBe('cloud');
+            expect(storageState.modelInfoCache['https://ollama.com']['glm-5.3-flash:cloud'].source).toBe('cloud');
+        });
+
+        it('keeps the public cloud list plain for a local endpoint', async () => {
+            const cloudKey = loadDirect();
+            fetchMock
+                .mockResolvedValueOnce({
+                    ok: true,
+                    json: async () => ({ models: [{ name: 'llama3.2:latest', model: 'llama3.2:latest' }] })
+                })
+                .mockResolvedValueOnce({
+                    ok: true,
+                    json: async () => ({ models: [{ name: 'gpt-oss:20b', model: 'gpt-oss:20b' }] })
+                });
+
+            const catalogue = await exports.fetchModelCatalogueFromApi('http://127.0.0.1:11434/api/chat', true);
+
+            expect(cloudKey.request).toHaveBeenCalledTimes(1);
+            expect(cloudKey.request.mock.calls[0][0]).toBe('http://127.0.0.1:11434/api/tags');
+            expect(fetchMock.mock.calls.map(call => call[0])).toEqual([
+                'http://127.0.0.1:11434/api/tags',
+                'https://ollama.com/api/tags'
+            ]);
+            expect(catalogue.groups.local.map(model => model.name)).toEqual(['llama3.2:latest']);
+            expect(catalogue.groups.cloud.map(model => model.name)).toEqual(['gpt-oss:20b']);
         });
     });
 });

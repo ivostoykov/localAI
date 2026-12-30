@@ -368,6 +368,25 @@ describe('Skills in chat requests (#149)', () => {
         ]);
     });
 
+    it('omits conversation history search for direct cloud without a separate embedding endpoint', async () => {
+        const tools = loadSkills({}, 'aiSkills');
+        const getPromptTools = new Function(
+            'INTERNAL_TOOL_DEFINITIONS',
+            'cloudKey',
+            `${extract('getPromptTools')}\nreturn getPromptTools;`
+        )(tools.INTERNAL_TOOL_DEFINITIONS, { isDirect: url => url === 'https://ollama.com/api/chat' });
+
+        const direct = await getPromptTools({ aiUrl: 'https://ollama.com/api/chat', embedUrl: '' });
+        expect(direct.some(tool => tool.function.name === 'search_conversation_history')).toBe(false);
+        expect(direct.some(tool => tool.function.name === 'read_skill')).toBe(false);
+
+        const separate = await getPromptTools({
+            aiUrl: 'https://ollama.com/api/chat',
+            embedUrl: 'http://localhost:11434/api/embed'
+        });
+        expect(separate.some(tool => tool.function.name === 'search_conversation_history')).toBe(true);
+    });
+
     it('keeps ordinary chat working when skill storage cannot be read', async () => {
         const env = createEnv({ bodies: [finalReply] });
         env.deps.createSkillLibrary = () => ({ list: async () => { throw new Error('Storage unavailable'); } });

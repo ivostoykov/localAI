@@ -21,14 +21,16 @@ describe('cloud-key.js', () => {
     let fetchMock;
     let consoleSpy;
     let storageSet;
+    let runtimeSendMessage;
 
     beforeEach(async () => {
         fetchMock = vi.fn(async () => ({ ok: true, status: 200 }));
         consoleSpy = { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
         storageSet = vi.fn();
+        runtimeSendMessage = vi.fn();
         cloudKey = loadCloudKey(fetchMock, {
             console: consoleSpy,
-            chrome: { storage: { local: { set: storageSet }, sync: { set: storageSet }, session: { set: storageSet } }, runtime: { sendMessage: vi.fn() } }
+            chrome: { storage: { local: { set: storageSet }, sync: { set: storageSet }, session: { set: storageSet } }, runtime: { sendMessage: runtimeSendMessage } }
         });
         if (await cloudKey.has()) { await cloudKey.remove(); }
         vi.clearAllMocks();
@@ -116,7 +118,7 @@ describe('cloud-key.js', () => {
             await cloudKey.request('https://ollama.com/api/tags', { redirect: 'follow' });
 
             const [, init] = fetchMock.mock.calls[0];
-            expect(init.headers.Authorization).toBeUndefined();
+            expect(init.headers?.Authorization).toBeUndefined();
             expect(init.redirect).toBe('error');
         });
 
@@ -137,6 +139,37 @@ describe('cloud-key.js', () => {
             const [url, init] = fetchMock.mock.calls[0];
             expect(String(url)).not.toContain(FAKE_KEY);
             expect(JSON.stringify({ ...init, headers: { ...init.headers, Authorization: '' } })).not.toContain(FAKE_KEY);
+        });
+
+        it.each([
+            'http://ollama.com/api/chat',
+            'https://ollama.com.example.org/api/chat',
+            'https://api.ollama.com/api/chat',
+            'https://ollama.com:8443/api/chat',
+            'https://user@ollama.com/api/chat',
+            'http://localhost:11434/api/chat'
+        ])('never sends the key to %s', async url => {
+            await cloudKey.save(FAKE_KEY);
+
+            await cloudKey.request(url, { headers: { 'Content-Type': 'application/json' } });
+
+            const [calledUrl, init] = fetchMock.mock.calls[0];
+            expect(calledUrl).toBe(url);
+            expect(new Headers(init.headers).get('Authorization')).toBeNull();
+        });
+
+        it('keeps the key out of console calls, errors, runtime messages and chrome.storage', async () => {
+            await cloudKey.save(FAKE_KEY);
+            fetchMock.mockRejectedValue(new Error('network failed'));
+
+            await expect(cloudKey.request('https://ollama.com/api/chat', { body: '{}' })).rejects.toThrow('network failed');
+            await expect(cloudKey.check()).resolves.toBe('unknown');
+
+            expect(JSON.stringify(consoleSpy)).not.toContain(FAKE_KEY);
+            expect(JSON.stringify(storageSet.mock.calls)).not.toContain(FAKE_KEY);
+            expect(JSON.stringify(Object.values(consoleSpy).flatMap(fn => fn.mock?.calls || []))).not.toContain(FAKE_KEY);
+            expect(runtimeSendMessage).not.toHaveBeenCalled();
+            expect(JSON.stringify(runtimeSendMessage.mock.calls)).not.toContain(FAKE_KEY);
         });
     });
 

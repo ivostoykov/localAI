@@ -48,7 +48,7 @@ return fetchDataAction;
 const sender = { tab: { id: 1, url: 'https://origin.example/' } };
 const finalReply = content => ({ message: { role: 'assistant', content } });
 
-function createEnv({ fetchResponses = [], replies = [], cachedModels = {}, sessionOverrides = {}, tools = false, promptTools = [], canUseTools = false } = {}) {
+function createEnv({ fetchResponses = [], replies = [], cachedModels = {}, sessionOverrides = {}, tools = false, promptTools = [], canUseTools = false, requestUrl = 'http://localhost:11434/api/chat', laiOptions = {} } = {}) {
     const sentBodies = [];
     const fetchQueue = [...fetchResponses];
     const replyQueue = [...replies];
@@ -67,11 +67,11 @@ function createEnv({ fetchResponses = [], replies = [], cachedModels = {}, sessi
         getLineNumber: () => 'test',
         console: { debug: vi.fn(), warn: vi.fn(), error: vi.fn(), log: vi.fn() },
         chrome: { runtime: {}, tabs: { sendMessage: vi.fn(async () => undefined), get: vi.fn(async id => ({ id })) } },
-        getLaiOptions: vi.fn(async () => ({ toolFunc: '', debug: false })),
+        getLaiOptions: vi.fn(async () => ({ toolFunc: '', debug: false, ...laiOptions })),
         createSkillLibrary: () => ({ list: async () => [] }),
         getPromptTools: vi.fn(async () => promptTools),
         getInternalToolNames: () => promptTools.map(tool => tool?.function?.name).filter(Boolean),
-        getAiUrl: vi.fn(async () => 'http://localhost:11434/api/chat'),
+        getAiUrl: vi.fn(async () => requestUrl),
         showUIMessage: vi.fn(),
         validateAndGetTabId: vi.fn(async () => null),
         getAiModel: vi.fn(async () => 'model'),
@@ -121,7 +121,7 @@ function createEnv({ fetchResponses = [], replies = [], cachedModels = {}, sessi
     const fetchDataAction = loadFetchDataAction(deps);
     const run = (data = {}) => fetchDataAction({
         action: 'fetchData',
-        url: 'http://localhost:11434/api/chat',
+        url: requestUrl,
         tools,
         data: { userInput: 'Prompt', ...data },
         sessionId: 'session-1'
@@ -380,6 +380,125 @@ describe('context size handling (#249)', () => {
 
             expect(result.status).toBe('success');
             expect(env.deps.generateAndUpdateSessionTitle).toHaveBeenCalledExactlyOnceWith('Prompt', 'session-1', sender.tab, 1000, 'model');
+        });
+    });
+
+    describe('direct Ollama Cloud', () => {
+        const directUrl = 'https://ollama.com/api/chat';
+
+        it('refuses a missing key without sending the request and keeps the prompt in the session', async () => {
+            const env = createEnv({ requestUrl: directUrl, laiOptions: { aiUrl: directUrl } });
+            const cloudKey = { isDirect: () => true, has: vi.fn(async () => false), request: vi.fn() };
+            env.deps.cloudKey = cloudKey;
+
+            const result = await env.run({ userInput: 'Keep this prompt' });
+
+            expect(result).toEqual({ status: 'error', message: 'Ollama Cloud needs an API key. Enter it in Options.' });
+            expect(cloudKey.request).not.toHaveBeenCalled();
+            expect(env.deps.fetch).not.toHaveBeenCalled();
+            const saved = env.deps.saveSession.mock.calls.at(-1)?.[0];
+            expect(saved?.messages).toEqual(expect.arrayContaining([
+                expect.objectContaining({ role: 'user', content: 'Keep this prompt' })
+            ]));
+        });
+
+        it.each([401, 403])('reports a refused key for HTTP %s', async status => {
+            const env = createEnv({ requestUrl: directUrl, laiOptions: { aiUrl: directUrl } });
+            const response = {
+                ok: false,
+                status,
+                statusText: 'Refused',
+                clone: () => ({ text: async () => JSON.stringify({ error: 'unauthorized' }) }),
+                json: async () => ({ error: 'unauthorized' })
+            };
+            const cloudKey = { isDirect: () => true, has: vi.fn(async () => true), request: vi.fn(async () => response) };
+            env.deps.cloudKey = cloudKey;
+
+            const result = await env.run({ userInput: 'Keep this prompt' });
+
+            expect(result).toEqual({ status: 'error', message: 'Ollama Cloud refused the key. Check it in Options.' });
+            expect(cloudKey.request).toHaveBeenCalledTimes(1);
+            const saved = env.deps.saveSession.mock.calls.at(-1)?.[0];
+            expect(saved?.messages).toEqual(expect.arrayContaining([
+                expect.objectContaining({ role: 'user', content: 'Keep this prompt' })
+            ]));
+        });
+
+        it('sends direct chat through cloudKey.request without the local context checks', async () => {
+            const env = createEnv({
+                requestUrl: directUrl,
+                laiOptions: { aiUrl: directUrl },
+                replies: [{ message: { role: 'assistant', content: 'Answer' }, prompt_eval_count: 900, eval_count: 100 }]
+            });
+            const cloudKey = {
+                isDirect: () => true,
+                has: vi.fn(async () => true),
+                request: vi.fn((url, init) => env.deps.fetch(url, init))
+            };
+            env.deps.cloudKey = cloudKey;
+
+            const result = await env.run({ options: { num_ctx: 1024 } });
+
+            expect(result.status).toBe('success');
+            expect(cloudKey.request).toHaveBeenCalledTimes(1);
+            expect(env.sentBodies[0]).not.toHaveProperty('truncate');
+            expect(env.deps.showUIMessage).not.toHaveBeenCalled();
+        });
+
+        it('does not offer conversation history search without an embedding endpoint', async () => {
+            const searchTool = { type: 'function', function: { name: 'search_conversation_history', parameters: { type: 'object', properties: {} } } };
+            const otherTool = { type: 'function', function: { name: 'browse_url', parameters: { type: 'object', properties: {} } } };
+            const env = createEnv({
+                requestUrl: directUrl,
+                laiOptions: { aiUrl: directUrl },
+                tools: true,
+                promptTools: [searchTool, otherTool],
+                canUseTools: true
+            });
+            env.deps.cloudKey = {
+                isDirect: () => true,
+                has: vi.fn(async () => true),
+                request: vi.fn((url, init) => env.deps.fetch(url, init))
+            };
+
+            const result = await env.run();
+
+            expect(result.status).toBe('success');
+            expect(env.sentBodies[0].tools.map(tool => tool.function.name)).toEqual(['browse_url']);
+        });
+
+        it('offers conversation history search when a separate embedUrl is set', async () => {
+            const searchTool = { type: 'function', function: { name: 'search_conversation_history', parameters: { type: 'object', properties: {} } } };
+            const env = createEnv({
+                requestUrl: directUrl,
+                laiOptions: { aiUrl: directUrl, embedUrl: 'http://localhost:11434/api/embed' },
+                tools: true,
+                promptTools: [searchTool],
+                canUseTools: true
+            });
+            env.deps.cloudKey = {
+                isDirect: () => true,
+                has: vi.fn(async () => true),
+                request: vi.fn((url, init) => env.deps.fetch(url, init))
+            };
+
+            const result = await env.run();
+
+            expect(result.status).toBe('success');
+            expect(env.sentBodies[0].tools.map(tool => tool.function.name)).toEqual(['search_conversation_history']);
+        });
+    });
+
+    describe('isCloudModelRequest', () => {
+        const loadIsCloudModelRequest = deps => new Function('deps', `with (deps) { ${contextCode}; return isCloudModelRequest; }`)(deps);
+
+        it('treats every direct Ollama Cloud endpoint model as cloud', async () => {
+            const isCloudModelRequest = loadIsCloudModelRequest({
+                cloudKey: { isDirect: () => true },
+                getCachedModelInfo: vi.fn()
+            });
+
+            await expect(isCloudModelRequest(['glm-5.4'], 'https://ollama.com/api/chat')).resolves.toBe(true);
         });
     });
 });

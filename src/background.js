@@ -930,6 +930,7 @@ function formatNearlyFullContextWarning(usedTokens = 0, numCtx = 0) {
 }
 
 async function isCloudModelRequest(modelNames = [], apiUrl = '') {
+    if (typeof cloudKey !== 'undefined' && cloudKey.isDirect(apiUrl)) { return true; }
     const names = modelNames.filter(name => typeof name === 'string' && name.trim());
     for (const name of names) {
         try {
@@ -1223,7 +1224,11 @@ async function fetchDataAction(request, sender) {
 
         const laiOptions = await getLaiOptions();
         const toolsEnabled = request?.tools || false;
-        const promptTools = toolsEnabled ? [...await getPromptTools()] : [];
+        const directCloudOptions = typeof cloudKey !== 'undefined' && cloudKey.isDirect(request?.url || laiOptions?.aiUrl);
+        const embeddingsAvailable = Boolean(laiOptions?.embedUrl) || !directCloudOptions;
+        const promptTools = toolsEnabled
+            ? (await getPromptTools(laiOptions)).filter(tool => embeddingsAvailable || tool?.function?.name !== 'search_conversation_history')
+            : [];
         console.debug(`>>> [${getLineNumber()}] - promptTools. ${toolsEnabled}`, promptTools)
 
         let url = request?.url ?? await getAiUrl();
@@ -1243,8 +1248,9 @@ async function fetchDataAction(request, sender) {
                 return { "status": "error", "message": modelError.message || `Failed to resolve model ${model}` };
             }
         }
+        const directCloudEndpoint = typeof cloudKey !== 'undefined' && cloudKey.isDirect(url);
         await applyAutomaticModelOptions(request.data, model);
-        const requestNumCtx = parsePositiveInteger(request.data?.options?.num_ctx);
+        const requestNumCtx = directCloudEndpoint ? null : parsePositiveInteger(request.data?.options?.num_ctx);
 
         request.data["stream"] = true;
         request["format"] = "json";
@@ -1493,6 +1499,9 @@ async function fetchDataAction(request, sender) {
         try {
             await throwIfRequestCancelled(controller, tabId);
             navigationSession = createNavigationSession(tabId, controller.signal);
+            if (directCloudEndpoint && !(await cloudKey.has())) {
+                throw new Error('Ollama Cloud needs an API key. Enter it in Options.');
+            }
             let rejectedToolRounds = 0;
             while(true) {
                 await throwIfRequestCancelled(controller, tabId);
@@ -1511,7 +1520,11 @@ async function fetchDataAction(request, sender) {
                     delete request.data.truncate;
                 }
                 reqOpt.body = JSON.stringify(request.data);
-                response = await fetch(url, reqOpt);
+                response = await (typeof cloudKey !== 'undefined' ? cloudKey.request(url, reqOpt) : fetch(url, reqOpt));
+                if (directCloudEndpoint && (response.status === 401 || response.status === 403)) {
+                    await throwIfRequestCancelled(controller, tabId);
+                    throw new Error('Ollama Cloud refused the key. Check it in Options.');
+                }
                 if (request.data.stream && response.ok) {
                     const streamedResponse = await consumeStreamResponse(
                         response,
@@ -1992,7 +2005,10 @@ async function getDecisionModels(forceRefresh = false, endpoint = '', decisionMo
     }
 
     let versionResponse;
-    try { versionResponse = await fetch(new URL('/api/version', origin)); }
+    try {
+        const versionUrl = new URL('/api/version', origin);
+        versionResponse = await (typeof cloudKey !== 'undefined' ? cloudKey.request(versionUrl, undefined) : fetch(versionUrl));
+    }
     catch (error) {
         console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Decision-model version request failed`, error);
         return { status: 'unreachable' };
@@ -2064,15 +2080,19 @@ async function prepareModels(modelName, remove = false, tab) {
         console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ${msg}`);
         return { status: 500, statusText: msg, ok: false };
     }
+    if (typeof cloudKey !== 'undefined' && cloudKey.isDirect(chatUrl)) {
+        return { status: 200, statusText: 'OK', ok: true };
+    }
     const resolvedModelName = await resolveModelNameForRequest(modelName, true, tab);
     const data = { "model": resolvedModelName, "messages": [] };
     if (remove) { data["keep_alive"] = 0; }
     try {
-        response = await fetch(chatUrl, {
+        const init = {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(data)
-        });
+        };
+        response = await (typeof cloudKey !== 'undefined' ? cloudKey.request(chatUrl, init) : fetch(chatUrl, init));
     } catch (err) {
         await dumpInFrontConsole(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ${err.message}`, err, "error", tab?.id);
         console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - ${err.message}`, err);
@@ -2262,11 +2282,12 @@ ${`${text}`.replace(/\s+/g, ' ').trim()}
     let title;
     try {
         console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - prompt`, {url, jsonPrompt});
-        res = await fetch(url, {
+        const init = {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(jsonPrompt)
-        });
+        };
+        res = await (typeof cloudKey !== 'undefined' ? cloudKey.request(url, init) : fetch(url, init));
         data = await res.json();
         console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - response`, data);
         await dumpInFrontConsole(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - response`, data, 'debug', tab?.id);
@@ -2338,6 +2359,13 @@ async function refreshModelCatalogueCache(forceRefresh = false) {
     }
 }
 
-async function getPromptTools() {
-    return INTERNAL_TOOL_DEFINITIONS.filter(tool => tool?.function?.name !== 'read_skill');
+async function getPromptTools(options = null) {
+    const laiOptions = options || (typeof getLaiOptions === 'function' ? await getLaiOptions() : null);
+    const directCloud = typeof cloudKey !== 'undefined' && cloudKey.isDirect(laiOptions?.aiUrl);
+    const embeddingsAvailable = !directCloud || Boolean(laiOptions?.embedUrl);
+    return INTERNAL_TOOL_DEFINITIONS.filter(tool => {
+        const name = tool?.function?.name;
+        if (name === 'read_skill') { return false; }
+        return name !== 'search_conversation_history' || embeddingsAvailable;
+    });
 }

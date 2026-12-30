@@ -113,9 +113,11 @@ const cloudKey = (() => {
     async function request(url, init = {}) {
         if (!isDirect(url)) { return fetch(url, init); }
         const stored = await readStored();
+        const base = init || {};
+        const headers = stored?.key ? headersFor(base.headers, stored.key) : base.headers;
         return fetch(url, {
-            ...(init || {}),
-            headers: headersFor(init?.headers, stored?.key),
+            ...base,
+            ...(headers !== undefined && { headers }),
             redirect: 'error'
         });
     }
