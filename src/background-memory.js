@@ -1,6 +1,10 @@
 const DB_NAME = 'LocalAIMemory';
 const DB_VERSION = 2;
 
+function isDirectCloudUrl(url = '') {
+  return typeof cloudKey !== 'undefined' && cloudKey.isDirect(url);
+}
+
 // Monotonic per background lifetime: one increment per real indexedDB.open, so startup and retries
 // are distinguishable even when the same caller is repeated.
 let initAttemptCount = 0;
@@ -548,6 +552,10 @@ class BackgroundMemory {
     try {
       const laiOptions = await getOptions();
 
+      if (!laiOptions?.embedUrl && isDirectCloudUrl(laiOptions?.aiUrl)) {
+        return null;
+      }
+
       embedUrl = laiOptions?.embedUrl || laiOptions?.aiUrl?.replace(/chat$/i, 'embed');
 
       if (!embedUrl) {
@@ -577,11 +585,12 @@ class BackgroundMemory {
         input: [text]
       };
       console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] request body`, requestBody);
-      const response = await fetch(embedUrl, {
+      const init = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(requestBody)
-      });
+      };
+      const response = await (typeof cloudKey !== 'undefined' ? cloudKey.request(embedUrl, init) : fetch(embedUrl, init));
 
       if (!response.ok) {
         const errorText = await response.text();
@@ -716,6 +725,9 @@ class BackgroundMemory {
       } = options;
 
       const queryEmbedding = await this.generateEmbedding(query);
+      if (!Array.isArray(queryEmbedding) || queryEmbedding.length === 0) {
+        return [];
+      }
 
       let embeddings;
       if (sessionId) {
@@ -732,7 +744,7 @@ class BackgroundMemory {
       }
 
       const results = embeddings
-        .filter(emb => emb.embedding && Array.isArray(emb.embedding) && emb.embedding.length > 0)
+        .filter(emb => emb.embedding && Array.isArray(emb.embedding) && emb.embedding.length === queryEmbedding.length)
         .map(emb => ({
           ...emb,
           similarity: this.cosineSimilarity(queryEmbedding, emb.embedding)
@@ -757,6 +769,9 @@ class BackgroundMemory {
       const assistantHash = await this.hashContent(assistantResponse);
 
       const userEmbedding = await this.generateEmbedding(userMessage);
+      if (userEmbedding === null) {
+        return;
+      }
       if (!userEmbedding || !Array.isArray(userEmbedding) || userEmbedding.length === 0) {
         console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Failed to generate user embedding:`, {
           sessionId,
@@ -780,6 +795,9 @@ class BackgroundMemory {
       });
 
       const assistantEmbedding = await this.generateEmbedding(assistantResponse);
+      if (assistantEmbedding === null) {
+        return;
+      }
       if (!assistantEmbedding || !Array.isArray(assistantEmbedding) || assistantEmbedding.length === 0) {
         console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Failed to generate assistant embedding:`, {
           sessionId,
@@ -821,6 +839,10 @@ class BackgroundMemory {
       const summary = `Tool: ${toolName} - ${this.extractToolResultSummary(toolResult)}`;
       const hash = await this.hashContent(summary);
       const embedding = await this.generateEmbedding(summary);
+
+      if (embedding === null) {
+        return;
+      }
 
       if (!embedding || !Array.isArray(embedding) || embedding.length === 0) {
         console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Failed to generate tool call embedding:`, {
