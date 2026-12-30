@@ -196,7 +196,9 @@ describe('background.js navigation lifecycle', () => {
         const { deps } = createDeps([]);
         deps.consumeStreamResponse.mockRejectedValueOnce(new Error('model failed'));
         const result = await loadFetchDataAction(deps)({ ...request(), requestId: '33333333-3333-4333-8333-333333333333' }, sender);
-        expect(result.status).toBe('error');
+        expect(result).toMatchObject({ status: 'error', message: 'model failed' });
+        expect(deps.saveSession).toHaveBeenCalledOnce();
+        expect(deps.saveSession.mock.calls[0][0].messages).not.toContainEqual(expect.objectContaining({ role: 'assistant' }));
         expect(deps.streamRequestState.checkpoint).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'error', error: 'model failed' }), true);
         expect(deps.chrome.tabs.sendMessage).toHaveBeenCalledWith(1, expect.objectContaining({ action: 'streamError', requestId: '33333333-3333-4333-8333-333333333333' }), { frameId: 0 });
     });
@@ -291,7 +293,9 @@ describe('background.js navigation lifecycle', () => {
         expect(result.status).toBe('success');
         expect(deps.createNavigationSession).toHaveBeenCalledTimes(1);
         expect(deps.createNavigationSession).toHaveBeenCalledWith(1, expect.any(Object));
-        expect(deps.resolveToolCalls).toHaveBeenCalledTimes(3);
+        expect(deps.resolveToolCalls.mock.calls.map(([call]) => call)).toEqual([
+            toolCall('https://a.example/'), toolCall('https://b.example/'), toolCall('https://c.example/')
+        ]);
         for (const call of deps.resolveToolCalls.mock.calls) {
             expect(call[1]).toBe(sender.tab);
             expect(call[3]).toBe(sessions[0]);
