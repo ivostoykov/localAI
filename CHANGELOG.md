@@ -1,5 +1,24 @@
 # Local AI - Changelog
 
+## [1.35.21] - 2026-12-30
+
+### New
+
+- **Model settings** in Options sets the context size, temperature and other model options for every model and tab. An empty field means automatic (#249).
+- **Save as default** in the sidebar's modifiers menu saves that panel's values. Without it, a change applies to that panel only (#249).
+- The sidebar warns when a prompt does not fit in the context and Ollama leaves out part of the text, and when the context is nearly full (#249).
+
+### Changes
+
+- Local models now get a context of up to 16,384 tokens by default instead of their maximum. The maximum often did not fit in graphics memory, which made replies slow. Set **Context size** to use more (#249).
+- Without a saved temperature, the model's own default applies instead of 0.5. A temperature saved earlier is kept (#249).
+
+### Fixes
+
+- The first reply in a session no longer makes Ollama load the same model again to create the title (#249).
+- The **stop** modifier now works. Before, Ollama rejected every prompt that used it (#249).
+- The install guide gives the correct download size for Gemma 4 E2B, about 4.6 GB (#249).
+
 ## [1.35.20] - 2026-12-30
 
 ### Fixes

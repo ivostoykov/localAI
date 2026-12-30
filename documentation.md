@@ -138,7 +138,7 @@ Open **Options → General → Model settings** to set defaults for every model.
 
 A larger context needs more memory. If the model and its context no longer fit in the graphics card’s memory, using system memory can slow replies. In one test with `llama3.2:3b` on an RTX 3060 Laptop with 6 GB of graphics memory, 131,072 tokens needed 10.6 GB and gave 15 tokens per second. At 16,384 tokens it needed 3.2 GB and gave 88 tokens per second.
 
-If the prompt is too long, the sidebar warns that text was left out. A separate warning tells you when the context is nearly full. Shorten the text, start a new chat or increase **Context size** and send the prompt again.
+If the prompt is too long, the sidebar warns that text was left out. A separate warning tells you when the context is nearly full or already full. Shorten the text, start a new chat or increase **Context size** and send the prompt again.
 
 **Temperature** controls how varied replies are. Under **Advanced**, you can limit the length of a reply, set a stop sequence or adjust [Ollama’s other settings](https://github.com/ollama/ollama/blob/main/docs/modelfile.md#valid-parameters-and-values). Empty fields use the model’s defaults.
 
