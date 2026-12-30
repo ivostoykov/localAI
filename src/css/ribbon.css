@@ -346,13 +346,25 @@
     background-color: transparent;
 }
 
+#cloudMark {
+    margin: 0 0.3rem;
+    padding: 0.1rem 0.35rem;
+    border-radius: 0.3rem;
+    background: #dceeff;
+    color: #163f67;
+    font-size: 0.8rem;
+}
+
 .lai-model {
+    overflow: hidden;
+    text-overflow: ellipsis;
     cursor: pointer;
     display: inline-block;
     font-size: inherit;
 }
 
 .model-label-container{
+    max-width: 85%;
     top: -4px;
     display: flex;
     align-items: center;

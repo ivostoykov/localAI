@@ -57,10 +57,18 @@
           <div class="container">
             <div id="startPanel" hidden>
               <h2>Get started</h2>
-              <ol>
+              <button type="button" id="startLocal" aria-pressed="true">Ollama on this computer (recommended)</button>
+              <button type="button" id="startCloud" aria-pressed="false">Ollama Cloud</button>
+              <p>Ollama Cloud sends your prompts and page text to Ollama. You pay for what you use.</p>
+              <ol id="localSteps">
                 <li><a href="https://github.com/ivostoykov/localAI/blob/main/docs/install.md" target="_blank" rel="noopener">Install Ollama</a> and download a model.</li>
                 <li>Select <strong>Check settings</strong> above to check the connection.</li>
                 <li>Choose <a href="#aiModel">a model</a> and select <strong>Save</strong>.</li>
+              </ol>
+              <ol id="cloudSteps" hidden>
+                <li><a href="https://ollama.com/settings/keys" target="_blank" rel="noopener">Create a separate Ollama API key</a> for this extension.</li>
+                <li>Enter the key below, select <strong>Reload models</strong> and choose a model.</li>
+                <li>Select <strong>Save</strong>.</li>
               </ol>
             </div>
             <div class="group checkboxes-sliders">
@@ -153,6 +161,18 @@
                       target="_blank">
                       <img src="img/help.svg" class="model-icon-button" data-action="help" alt="Help" title="Help">
                     </a>
+                  </div>
+                </div>
+
+                <div id="cloudCredentials" hidden>
+                  <p>Ollama receives your prompts and page text. You pay for what you use.</p>
+                  <label>Ollama Cloud API key
+                    <input type="password" form="cloudKeyForm" autocomplete="off" />
+                  </label>
+                  <a href="https://ollama.com/settings/keys" target="_blank" rel="noopener">Create a key</a>
+                  <div id="savedCloudKey" hidden>
+                    A key is saved in this browser.
+                    <button type="button" id="removeCloudKey">Remove key</button>
                   </div>
                 </div>
 
@@ -408,6 +428,7 @@
     </main>
   </div>
 
+  <form id="cloudKeyForm" hidden></form>
   <form id="optionsScriptsForm" hidden></form>
   <form id="optionsMcpForm" hidden></form>
 
@@ -530,6 +551,7 @@
   <script src="jslib/user-scripts.js"></script>
   <script src="options-scripts.js"></script>
   <script src="options-mcp.js"></script>
+  <script src="jslib/cloud-key.js"></script>
   <script src="jslib/model-catalogue.js"></script>
   <script src="options-check.js"></script>
   <script src="options.js"></script>

@@ -8,7 +8,7 @@ import { JSDOM } from 'jsdom';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf-8');
 const OPTIONS_SOURCE = [read('src/jslib/model-catalogue.js'), read('src/options-check.js'), read('src/options.js')].join('\n');
-const EXPORTED_API = ['loadSettings', 'saveSettings', 'attachDataListListeners', 'getOptions', 'importAllFromFile'];
+const EXPORTED_API = ['loadSettings', 'saveSettings', 'attachDataListListeners', 'getOptions', 'importAllFromFile', 'buildFullExport'];
 
 async function loadPage(url = 'https://example.org/options.html') {
     const dom = new JSDOM(read('src/options.html'), { runScripts: 'outside-only', url });
@@ -27,6 +27,14 @@ async function loadPage(url = 'https://example.org/options.html') {
     window.Object.defineProperty(window.navigator, 'locks', { value: { request: async (_name, task) => task() } });
     window.Object.defineProperty(window.navigator, 'clipboard', { value: { writeText: vi.fn(async () => {}) }, configurable: true });
     window.fetch = vi.fn(async () => ({ ok: true, status: 200 }));
+    window.cloudKey = {
+        isDirect: value => URL.canParse(value) && new URL(value).origin === 'https://ollama.com',
+        has: vi.fn(async () => false),
+        save: vi.fn(),
+        remove: vi.fn(),
+        check: vi.fn(async () => 'ok'),
+        request: (...args) => window.fetch(...args)
+    };
     window.eval(`${read('src/jslib/constants.js')}
 ${read('src/jslib/skill-library.js')}
 ${read('src/jslib/user-scripts.js')}
@@ -323,6 +331,99 @@ describe('First-run settings checks', () => {
         return { window, field, results, fetch, check, choose, catalogue, api };
     }
 
+    it('shows the password only for the direct origin and leaves storage alone on selection', async () => {
+        const { field, window } = await setup();
+        const group = field('cloudCredentials');
+        const password = group.querySelector('input');
+        expect(group.hidden).toBe(true);
+        field('startCloud').click();
+        expect(group.hidden).toBe(false);
+        expect(field('aiUrl').value).toBe('https://ollama.com/api/chat');
+        expect(window.document.activeElement).toBe(password);
+        expect(password.type).toBe('password');
+        expect(password.autocomplete).toBe('off');
+        expect(Array.from(field('laiOptionsForm').elements)).not.toContain(password);
+        expect(await fakeBrowser.storage.sync.get('laiOptions')).toEqual({});
+        field('startLocal').click();
+        expect(field('aiUrl').value).toBe('http://localhost:11434/api/chat');
+        for (const origin of ['http://ollama.com', 'https://ollama.com.example.org', 'https://ollama.com:8443', 'https://api.ollama.com']) {
+            field('aiUrl').value = origin;
+            field('aiUrl').dispatchEvent(new window.Event('input'));
+            expect(group.hidden).toBe(true);
+        }
+    });
+
+    it('saves the API key separately, leaves it out of exports and preserves it on import and empty saves', async () => {
+        const { field, window, api } = await setup();
+        const key = 'fake-test-only-key';
+        const password = field('cloudCredentials').querySelector('input');
+        field('startCloud').click();
+        password.value = key;
+        window.cloudKey.has.mockResolvedValue(true);
+        const save = () => api.saveSettings({ preventDefault() {}, target: field('laiOptionsForm') });
+        await save();
+        expect(window.cloudKey.save).toHaveBeenCalledWith(key);
+        expect(password.value).toBe('');
+        expect(window.document.body.innerHTML).not.toContain(key);
+        expect(field('savedCloudKey').hidden).toBe(false);
+        const stored = await fakeBrowser.storage.sync.get(null);
+        expect(JSON.stringify(stored)).not.toContain(key);
+        expect(JSON.stringify(api.buildFullExport(stored))).not.toContain(key);
+        expect(JSON.stringify(window.chrome.runtime.sendMessage.mock.calls)).not.toContain(key);
+        await save();
+        await api.importAllFromFile(makeFile(window, fullEnvelope({ aiUrl: 'https://ollama.com/api/chat' })));
+        expect(window.cloudKey.save).toHaveBeenCalledOnce();
+        expect(window.cloudKey.remove).not.toHaveBeenCalled();
+        window.cloudKey.has.mockResolvedValue(false);
+        field('removeCloudKey').click();
+        await vi.waitFor(() => expect(field('savedCloudKey').hidden).toBe(true));
+        expect(window.cloudKey.remove).toHaveBeenCalledOnce();
+    });
+
+    it('requires Save before checking a typed key and stops Save on invalid input', async () => {
+        const { field, window, check, results, api } = await setup();
+        field('startCloud').click();
+        const password = field('cloudCredentials').querySelector('input');
+        password.value = 'fake invalid key';
+        await check();
+        expect(results.textContent).toContain('Select Save');
+        expect(window.cloudKey.check).not.toHaveBeenCalled();
+        window.cloudKey.save.mockRejectedValue(new Error('invalid'));
+        await api.saveSettings({ preventDefault() {}, target: field('laiOptionsForm') });
+        expect(field('message').textContent).toContain('Ollama Cloud API key');
+        expect(window.document.activeElement).toBe(password);
+        expect(await fakeBrowser.storage.sync.get('laiOptions')).toEqual({});
+    });
+
+    it.each([
+        ['missing', 'Keys are not synced between computers'],
+        ['refused', 'Ollama Cloud refused the key.'],
+        ['unknown', 'could not be checked'],
+        ['ok', 'Ollama Cloud accepted the key.']
+    ])('reports %s in both cloud connection checks', async (result, message) => {
+        const { field, window, results, check, catalogue } = await setup();
+        catalogue.length = 0;
+        field('startCloud').click();
+        window.cloudKey.check.mockResolvedValue(result);
+        await check();
+        expect(results.textContent).toContain(message);
+        expect(results.textContent).toContain('Searching earlier messages by meaning');
+        expect(results.textContent).not.toMatch(/download a model|allow the extension/i);
+        field('urlButtons').querySelector('[data-action="test-connection"]').click();
+        await vi.waitFor(() => expect(field('message').textContent).toContain(message));
+        expect(window.cloudKey.check).toHaveBeenCalledTimes(2);
+    });
+
+    it('offers direct models and omits the search warning for a separate embedding endpoint', async () => {
+        const { field, check, results, catalogue } = await setup();
+        field('startCloud').click();
+        catalogue[0].name = 'test-cloud-model:20b';
+        field('embedUrl').value = 'http://localhost:11434/api/embed';
+        await check();
+        expect(field('aiModel').options[1].value).toBe('test-cloud-model:20b');
+        expect(results.textContent).not.toContain('Searching earlier messages by meaning');
+    });
+
     it('uses the stored key and hides the panel on a sidebar model choice', async () => {
         const { field, window } = await setup();
         expect(field('startPanel').hidden).toBe(false);
@@ -369,6 +470,7 @@ describe('First-run settings checks', () => {
         expect(results.querySelector('a').hash).toBe('#allow-the-extension');
         field('urlButtons').querySelector('[data-action="test-connection"]').click();
         await vi.waitFor(() => expect(window.document.querySelector('.message-box').textContent).toContain('403'));
+        expect(window.cloudKey.check).not.toHaveBeenCalled();
         expect(timeout.mock.calls.map(([ms]) => ms)).toEqual([5000, 5000, 5000, 5000]);
     });
 

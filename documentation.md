@@ -318,14 +318,22 @@ A custom command is a saved prompt. For example, name it `summarise` and give it
 
 <img src="media/options.png" width="1200" alt="Options"/>
 
-On a clean profile, a new install opens Options once; an update does not. Until settings are stored, a start panel at the top of General Settings links to the [install guide](docs/install.md), offers **Check settings**, and reminds you to choose a model and press **Save**. The panel goes after the first save or model choice.
+A new installation opens Options once. The start panel stays visible until you save settings or choose a model in the sidebar. Choose **Ollama on this computer (recommended)** and follow the [install guide](docs/install.md) to run a local model.
+
+To use **Ollama Cloud** directly, choose it in the start panel or enter `https://ollama.com/api/chat` in **Endpoint**. No local installation is needed. Ollama receives prompts and page text, and you [pay for usage](https://ollama.com/pricing). The **Cloud** mark beside the model name also appears when a local Ollama runs a cloud model.
+
+<img src="media/ollama-cloud.png" width="600" alt="Endpoint set to Ollama Cloud, with the API key field"/>
+
+[Create a separate API key](https://ollama.com/settings/keys) so you can revoke the extension’s access independently. Enter it in **Ollama Cloud API key**, select **Reload models**, choose a model and select **Save**. **Check settings** and **Test connection** check the saved key.
+
+The extension keeps the key unencrypted in the browser’s `LocalAIKeys` IndexedDB database. It never displays the saved value. Leave the field empty to keep it. **Remove key** deletes the local copy. Settings sync and **Export All** exclude the key, so enter it separately on each computer.
 
 **Check settings** runs a short list of checks and keeps the results on the page until the next check or save. Each result row starts with `OK:`, `Problem:` or `Info:`. It checks, in this order:
 
 - website access: if it is missing, **Allow access** asks the browser for it (in Firefox, see [ff.md](ff.md));
 - the **Endpoint**: empty, invalid or not answering within five seconds;
-- Ollama refusing the extension with HTTP 403: the next step is in [Allow the extension](docs/install.md#allow-the-extension);
-- models: none available, none chosen, or the chosen model missing (cloud names are resolved in the same way as local names);
+- whether Ollama Cloud accepts the saved API key or [local Ollama allows the extension](docs/install.md#allow-the-extension)
+- models: none available, none chosen, or the chosen model missing (direct cloud names omit the cloud suffix);
 - filled optional endpoints: **Embedding Endpoint**, **Document Converter** and an enabled **Decision Model** that do not answer;
 - scripts: whether the optional permission and switch are on. This is information only.
 
@@ -376,9 +384,9 @@ Page-state check: when the decision model is enabled in Options, a small auxilia
 
 ### End Points
 
-Enter the endpoint used to query the LLM in the **Endpoint** field. A fresh profile starts with `http://localhost:11434/api/chat`; if you clear the field and save, it stays empty and you are responsible for entering an address. The **Embedding Endpoint** field works the same way; when it is empty, embeddings use the main endpoint with `/chat` replaced by `/embed`.
+Enter the endpoint used to query the LLM in the **Endpoint** field. A fresh profile starts with `http://localhost:11434/api/chat`; if you clear the field and save, it stays empty and you are responsible for entering an address. With local Ollama, an empty **Embedding Endpoint** uses the main endpoint with `/chat` replaced by `/embed`. With direct Ollama Cloud access, searching earlier messages by meaning requires a separate embedding endpoint.
 
-Copy the value with the `copy` button ( <img src="src/img/copy.svg" height="25" alt="Copy" title="Copy"/> ). Use **Test connection** on the Endpoint to check it before saving. It sends a small POST to `/api/show`, the same check as **Check settings**, so an Ollama that refuses the extension reports the 403 instead of success.
+Copy the value with the `copy` button ( <img src="src/img/copy.svg" height="25" alt="Copy" title="Copy"/> ). Use **Test connection** to check the endpoint. Save a new cloud key before testing it. For local Ollama it sends a small POST to `/api/show`, the same check as **Check settings**, so an Ollama that refuses the extension reports the 403 instead of success.
 
 If an older version stored several endpoints, the active one stays in the **Endpoint** field and the others appear in a notice above the fields, naming the field each belongs to. Copy any you want to keep. The notice stays until your next successful **Save**, when the old lists are removed from storage; closing Options without saving changes nothing.
 
@@ -435,7 +443,7 @@ After installing or updating [Ollama](https://ollama.com/) it is likely to hit [
 
 ### 403 Error
 
-Ollama refuses requests from browser extensions by default, which appears as HTTP 403 Forbidden. The model list can still load while prompts fail. Follow [Allow the extension](docs/install.md#allow-the-extension) for Windows, macOS or Linux. Do not use `OLLAMA_ORIGINS=*`: it lets any website use your Ollama.
+Local Ollama refuses requests from browser extensions by default, which appears as HTTP 403 Forbidden. The model list can still load while prompts fail. Follow [Allow the extension](docs/install.md#allow-the-extension) for Windows, macOS or Linux. Do not use `OLLAMA_ORIGINS=*`: it lets any website use your Ollama.
 
 ## Scripts
 

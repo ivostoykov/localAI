@@ -8,6 +8,65 @@ const settingsCheck = (() => {
     let revision = 0;
     const submissions = new WeakMap();
 
+    const credentials = field('cloudCredentials');
+    const password = credentials.querySelector('input');
+    const endpointField = field('aiUrl');
+
+    async function refreshCloudKey() {
+        const direct = cloudKey.isDirect(endpointField.value);
+        credentials.hidden = !direct;
+        field('cloudSteps').hidden = !direct;
+        field('localSteps').hidden = direct;
+        field('startCloud').setAttribute('aria-pressed', String(direct));
+        field('startLocal').setAttribute('aria-pressed', String(!direct));
+        field('savedCloudKey').hidden = true;
+        if (!direct) {
+            password.value = '';
+            return;
+        }
+        try {
+            const saved = await cloudKey.has();
+            field('savedCloudKey').hidden = !saved || !!password.value;
+        } catch {
+            showMessage('Could not check for a saved Ollama Cloud API key.', 'error');
+        }
+    }
+
+    endpointField.addEventListener('input', refreshCloudKey);
+    password.addEventListener('input', () => {
+        if (password.value) field('savedCloudKey').hidden = true;
+        else void refreshCloudKey();
+    });
+    field('cloudKeyForm').addEventListener('submit', event => {
+        event.preventDefault();
+        field('laiOptionsForm').requestSubmit();
+    });
+    for (const id of ['startLocal', 'startCloud']) {
+        field(id).addEventListener('click', () => {
+            endpointField.value = id === 'startCloud' ? 'https://ollama.com/api/chat' : 'http://localhost:11434/api/chat';
+            endpointField.dispatchEvent(new Event('input', { bubbles: true }));
+            if (id === 'startCloud') password.focus();
+        });
+    }
+    field('removeCloudKey').addEventListener('click', async () => {
+        try {
+            await cloudKey.remove();
+            await refreshCloudKey();
+            showMessage('Ollama Cloud API key removed from this browser.', 'success');
+        } catch {
+            showMessage('Could not remove the Ollama Cloud API key.', 'error');
+        }
+    });
+
+    async function checkCloudKey(origin) {
+        if (password.value) return problem('Select Save before checking the new Ollama Cloud API key.');
+        const result = await cloudKey.check(deadline()).catch(() => 'unknown');
+        if (result === 'ok') return { text: 'Ollama Cloud accepted the key.', origin };
+        if (result === 'missing') return problem('Ollama Cloud needs an API key. Enter it and select Save. Keys are not synced between computers.');
+        if (result === 'refused') return problem('Ollama Cloud refused the key.');
+        return problem('The Ollama Cloud API key could not be checked. Try again.');
+    }
+
     function link(url, label) {
         const a = document.createElement('a');
         a.href = url;
@@ -47,7 +106,7 @@ const settingsCheck = (() => {
     }
 
     function showModel(origin, model, signal) {
-        return fetch(origin + '/api/show', {
+        return cloudKey.request(origin + '/api/show', {
             method: 'POST', signal, redirect: 'error', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ model })
         });
@@ -61,6 +120,7 @@ const settingsCheck = (() => {
         }
         const { origin } = url;
         try {
+            if (cloudKey.isDirect(origin)) return await checkCloudKey(origin);
             const response = await fetch(origin, { signal: deadline() });
             if (response.status >= 500 || (label === 'Main endpoint' && !response.ok)) {
                 return problem(`${label} returned HTTP ${response.status}. Check the address and server settings.`);
@@ -86,7 +146,7 @@ const settingsCheck = (() => {
             const { payload } = await fetchModelCataloguePayload(origin, signal);
             if (!Array.isArray(payload?.models) || payload.models.some(model =>
                 typeof (model?.name || model?.model) !== 'string')) return unavailable;
-            const catalogue = buildCatalogueFromPayload(origin, payload);
+            const catalogue = buildCatalogueFromPayload(origin, payload, cloudKey.isDirect(origin) ? 'cloud' : 'local');
             if (selected) {
                 const available = { text: `The model “${selected}” is available.` };
                 if (findMatchingModelSummary(catalogue, selected)) return available;
@@ -97,6 +157,7 @@ const settingsCheck = (() => {
                 }
             }
             if (!catalogue.models.length) {
+                if (cloudKey.isDirect(origin)) return problem('No Ollama Cloud models are available. Try Reload models.');
                 return problem('No models are available. Download a model and check again.',
                     link(guide + '#download-a-model', 'How to download a model'));
             }
@@ -129,6 +190,9 @@ const settingsCheck = (() => {
         }
         const main = await endpoint(values.aiUrl.trim());
         const rows = [{ text: 'Website access is on.' }, main];
+        if (cloudKey.isDirect(values.aiUrl) && !values.embedUrl?.trim()) {
+            rows.push({ info: true, text: 'Searching earlier messages by meaning is unavailable with Ollama Cloud unless you set a separate embedding endpoint.' });
+        }
         if (main.problem) return rows;
         const tasks = [models(main.origin, values.aiModel)];
         for (const [value, label] of [[values.embedUrl, 'Embedding endpoint'], [values.tika, 'Document converter'],
@@ -181,5 +245,5 @@ const settingsCheck = (() => {
     chrome.storage.onChanged.addListener((changes, area) => {
         if (area === 'sync' && changes.laiOptions) field('startPanel').hidden = changes.laiOptions.newValue !== undefined;
     });
-    return { endpoint };
+    return { endpoint, refreshCloudKey };
 })();

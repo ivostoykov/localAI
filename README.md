@@ -35,17 +35,12 @@ If you value privacy but still want the power of LLMs, LocalAI is for you. There
 
 ## What do you need to use it?
 
-You’ll need enough hardware power, preferably with a GPU.
+Install the browser extension and choose how to reach Ollama.
 
-A local AI tool—these are easy to set up, usually just download and run:
+* **Ollama on this computer (recommended).** Follow the [install guide](docs/install.md) to allow the extension and download a model. You can also sign in to the local Ollama app or CLI to use cloud models without saving an API key in the extension.
+* **[Ollama Cloud](docs/install.md#use-ollama-cloud-directly).** Use an API key without installing Ollama or downloading a model. Ollama receives your prompts and page text and charges for usage.
 
-* [Ollama](https://ollama.com/) — the recommended runtime, used as the API endpoint. New to Ollama? Follow the [install guide](docs/install.md) to install it, allow the extension and download a model.
-
-Ollama is local-first: everything runs on your machine, and the same endpoint can serve cloud models when you need more, without reconfiguring the extension or storing API keys in it.
-
-If you use [Ollama Cloud](https://ollama.com/), the preferred setup is still the local Ollama endpoint. Sign in with the Ollama app or CLI first, then keep the extension pointed at your local `/api/*` endpoint. Cloud-tagged models exposed by the signed-in local daemon can then be used without storing API keys in the extension.
-
-The model picker loads two catalogues:
+With a local endpoint the model picker loads two catalogues.
 
 * **Local** models are fetched from your configured Ollama endpoint `/api/tags`.
 * **Cloud** models are fetched from `https://ollama.com/api/tags`.
@@ -57,11 +52,7 @@ The same local daemon can back other AI tools you already use — [Claude Code](
 > [!NOTE]
 > **Other local runtimes**
 >
-> Ollama is the default choice. [LM Studio](https://lmstudio.ai/) and [Mozilla LlamaFile](https://github.com/Mozilla-Ocho/llamafile) are the alternative local runtimes this project has worked with.
-
-And the browser extension.
-
-It’s easy—give it a try and let us know your thoughts!
+> The extension uses Ollama’s own API format. LM Studio and llamafile do not work with it.
 
 ## Where to get it?
 
