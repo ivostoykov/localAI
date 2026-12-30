@@ -1533,14 +1533,12 @@ async function fetchDataAction(request, sender) {
                     body = await response.json();
                 }
                 await throwIfRequestCancelled(controller, tabId);
-                if (promptContextChecked) {
+                if (promptContextChecked && response.status === 400 && isContextOverflowError(body)) {
                     promptContextChecked = false;
                     delete request.data.truncate;
-                    if (response.status === 400 && isContextOverflowError(body)) {
-                        contextOverflowWarned = true;
-                        await showUIMessage(formatContextOverflowWarning(body), 'warning', sender?.tab);
-                        continue;
-                    }
+                    contextOverflowWarned = true;
+                    await showUIMessage(formatContextOverflowWarning(body), 'warning', sender?.tab);
+                    continue;
                 }
                 if (!mcp) console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - response received.`, responseText);
                 responseMessage = normaliseModelReplyMessage(body?.message);

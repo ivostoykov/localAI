@@ -48,7 +48,7 @@ return fetchDataAction;
 const sender = { tab: { id: 1, url: 'https://origin.example/' } };
 const finalReply = content => ({ message: { role: 'assistant', content } });
 
-function createEnv({ fetchResponses = [], replies = [], cachedModels = {}, sessionOverrides = {} } = {}) {
+function createEnv({ fetchResponses = [], replies = [], cachedModels = {}, sessionOverrides = {}, tools = false, promptTools = [], canUseTools = false } = {}) {
     const sentBodies = [];
     const fetchQueue = [...fetchResponses];
     const replyQueue = [...replies];
@@ -69,8 +69,8 @@ function createEnv({ fetchResponses = [], replies = [], cachedModels = {}, sessi
         chrome: { runtime: {}, tabs: { sendMessage: vi.fn(async () => undefined), get: vi.fn(async id => ({ id })) } },
         getLaiOptions: vi.fn(async () => ({ toolFunc: '', debug: false })),
         createSkillLibrary: () => ({ list: async () => [] }),
-        getPromptTools: vi.fn(async () => []),
-        getInternalToolNames: () => [],
+        getPromptTools: vi.fn(async () => promptTools),
+        getInternalToolNames: () => promptTools.map(tool => tool?.function?.name).filter(Boolean),
         getAiUrl: vi.fn(async () => 'http://localhost:11434/api/chat'),
         showUIMessage: vi.fn(),
         validateAndGetTabId: vi.fn(async () => null),
@@ -88,7 +88,7 @@ function createEnv({ fetchResponses = [], replies = [], cachedModels = {}, sessi
         },
         getVisibleSessionMessages: messages => messages,
         saveSession: vi.fn(async () => true),
-        modelCanUseTools: vi.fn(async () => false),
+        modelCanUseTools: vi.fn(async () => canUseTools),
         dumpInFrontConsole: vi.fn(async () => undefined),
         fetch: vi.fn(async (url, options) => {
             sentBodies.push(JSON.parse(options.body));
@@ -122,7 +122,7 @@ function createEnv({ fetchResponses = [], replies = [], cachedModels = {}, sessi
     const run = (data = {}) => fetchDataAction({
         action: 'fetchData',
         url: 'http://localhost:11434/api/chat',
-        tools: false,
+        tools,
         data: { userInput: 'Prompt', ...data },
         sessionId: 'session-1'
     }, sender);
@@ -170,6 +170,60 @@ describe('context size handling (#249)', () => {
                 'warning',
                 sender.tab
             );
+        });
+
+        it('warns when a later tool round overflows and retries that round without truncate', async () => {
+            const browseTool = { type: 'function', function: { name: 'browse_url', parameters: { type: 'object', properties: {} } } };
+            const env = createEnv({
+                tools: true,
+                promptTools: [browseTool],
+                canUseTools: true,
+                fetchResponses: [
+                    { ok: true, status: 200 },
+                    { ok: false, status: 400, body: { error: overflowError } },
+                    { ok: true, status: 200 }
+                ],
+                replies: [
+                    { message: { role: 'assistant', content: '', tool_calls: [{ type: 'function', function: { name: 'browse_url', arguments: { url: 'https://a.example/' } } }] } },
+                    { message: { role: 'assistant', content: 'Final' }, prompt_eval_count: 100, eval_count: 20 }
+                ]
+            });
+
+            const result = await env.run({ options: { num_ctx: 1024 } });
+
+            expect(result.status).toBe('success');
+            expect(env.deps.fetch).toHaveBeenCalledTimes(3);
+            expect(env.sentBodies[0].truncate).toBe(false);
+            expect(env.sentBodies[1].truncate).toBe(false);
+            expect(env.sentBodies[2]).not.toHaveProperty('truncate');
+            expect(env.deps.resolveToolCalls).toHaveBeenCalledTimes(1);
+            expect(env.deps.showUIMessage).toHaveBeenCalledExactlyOnceWith(overflowWarning, 'warning', sender.tab);
+            expect(env.deps.handleStreamEnd).toHaveBeenCalled();
+        });
+
+        it('keeps truncate false on every successful tool round', async () => {
+            const browseTool = { type: 'function', function: { name: 'browse_url', parameters: { type: 'object', properties: {} } } };
+            const env = createEnv({
+                tools: true,
+                promptTools: [browseTool],
+                canUseTools: true,
+                fetchResponses: [
+                    { ok: true, status: 200 },
+                    { ok: true, status: 200 }
+                ],
+                replies: [
+                    { message: { role: 'assistant', content: '', tool_calls: [{ type: 'function', function: { name: 'browse_url', arguments: { url: 'https://a.example/' } } }] } },
+                    { message: { role: 'assistant', content: 'Final' } }
+                ]
+            });
+
+            const result = await env.run({ options: { num_ctx: 1024 } });
+
+            expect(result.status).toBe('success');
+            expect(env.deps.fetch).toHaveBeenCalledTimes(2);
+            expect(env.sentBodies[0].truncate).toBe(false);
+            expect(env.sentBodies[1].truncate).toBe(false);
+            expect(env.deps.showUIMessage).not.toHaveBeenCalled();
         });
 
         it('does not warn again or send truncate in a later tool round', async () => {
