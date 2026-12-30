@@ -288,6 +288,18 @@ describe('context size handling (#249)', () => {
             );
         });
 
+        it('says that the context is full when the reply ran past it', async () => {
+            const env = createEnv({
+                replies: [{ message: { role: 'assistant', content: 'Answer' }, prompt_eval_count: 904, eval_count: 669 }]
+            });
+
+            await env.run({ options: { num_ctx: 1300 } });
+
+            expect(env.deps.showUIMessage).toHaveBeenCalledExactlyOnceWith(
+                'This conversation has filled the context of 1,300 tokens. Older text is now left out. Raise the context size (num_ctx), or start a new session.',
+                'warning', sender.tab);
+        });
+
         it('uses the fullest round when the final tool round is smaller', async () => {
             const env = createEnv({
                 tools: true,

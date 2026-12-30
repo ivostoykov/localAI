@@ -922,6 +922,9 @@ function getUsedContextTokens(body = {}) {
 function formatNearlyFullContextWarning(usedTokens = 0, numCtx = 0) {
     const contextSize = parsePositiveInteger(numCtx);
     if (!contextSize || usedTokens < contextSize * CONTEXT_NEARLY_FULL_RATIO) { return ''; }
+    if (usedTokens >= contextSize) {
+        return `This conversation has filled the context of ${contextSize.toLocaleString('en-GB')} tokens. Older text is now left out. Raise the context size (num_ctx), or start a new session.`;
+    }
     return `This conversation uses ${usedTokens.toLocaleString('en-GB')} of ${contextSize.toLocaleString('en-GB')} context tokens. Older text will soon be left out. Raise the context size (num_ctx), or start a new session.`;
 }
 
