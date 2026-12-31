@@ -61,6 +61,10 @@ The same local daemon can back other AI tools you already use — [Claude Code](
 | <img src="media/chrome.png" height="48" alt="Chrome"/> | Chrome |  [link](https://chromewebstore.google.com/detail/local-ai-helper/mplpnjanhjddepeecpmjbglbiccdhnfp)|
 | <img src="media/ff.png" height="48" alt="Firefox"/> | Firefox |  [link](https://addons.mozilla.org/addon/local-ai-helper/)|
 
+Other Chromium-based browsers that can install extensions from the Chrome Web Store should work too, though some features, such as dictation, depend on the browser.
+
+Many Firefox-based browsers should work too. Browsers that restrict extension storage, such as Tor Browser, may not.
+
 ----
 > [!IMPORTANT]
 >
