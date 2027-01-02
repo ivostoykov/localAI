@@ -511,6 +511,7 @@
 }
 .mcp-server-switch-row input {
     flex: 0 0 auto;
+    width: auto;
     max-width: none;
 }
 .mcp-server-switch-name {
@@ -522,6 +523,21 @@
     flex: 0 0 auto;
     white-space: nowrap;
     color: #555;
+}
+.mcp-server-switch-unusable .mcp-server-switch-count {
+    white-space: normal;
+    text-align: right;
+    color: #8a4b00;
+}
+.mcp-servers-options {
+    align-self: flex-start;
+    border: 1px solid #bbb;
+    border-radius: 4px;
+    background: #fff;
+    color: #000;
+    padding: 2px 8px;
+    font-size: .85rem;
+    cursor: pointer;
 }
 
 .lai-model:empty::before {

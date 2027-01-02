@@ -31,6 +31,9 @@ const sendStreamChunkToUiCode = backgroundCode.match(/async function sendStreamC
 const consumeStreamResponseCode = backgroundCode.match(/async function consumeStreamResponse\([\s\S]*?\n}\n/)[0];
 const parsePositiveIntegerCode = backgroundCode.match(/function parsePositiveInteger\([\s\S]*?\n}\n/)[0];
 const automaticContextWindowLimitCode = backgroundCode.match(/const AUTOMATIC_CONTEXT_WINDOW_LIMIT = \d+;\nconst CONTEXT_NEARLY_FULL_RATIO = [\d.]+;\n/)[0];
+const mcpContextWarningCode = backgroundCode.match(/const MCP_CONTEXT_WARNING_RATIO = [\d.]+;\n/)[0];
+const formatMcpToolContextWarningCode = backgroundCode.match(/function formatMcpToolContextWarning\([\s\S]*?\n}\n/)[0];
+const getMcpContextWindowCode = backgroundCode.match(/async function getMcpContextWindow\([\s\S]*?\n}\n/)[0];
 const getAutomaticContextWindowCode = backgroundCode.match(/async function getAutomaticContextWindow\([\s\S]*?\n}\n/)[0];
 const applyAutomaticModelOptionsCode = backgroundCode.match(/async function applyAutomaticModelOptions\([\s\S]*?\n}\n/)[0];
 const handleResponseCode = backgroundCode.match(/async function handleResponse\([\s\S]*?\n}\n/)[0];
@@ -71,6 +74,9 @@ ${getStreamChunkUiPayloadCode}
 ${isUiReceiverUnavailableErrorCode}
 ${parsePositiveIntegerCode}
 ${automaticContextWindowLimitCode}
+${mcpContextWarningCode}
+${formatMcpToolContextWarningCode}
+${getMcpContextWindowCode}
 ${getAutomaticContextWindowCode}
 ${applyAutomaticModelOptionsCode}
 ${handleResponseCode}
@@ -84,7 +90,7 @@ ${modelCanThinkCode}
 ${modelCanUseToolsCode}
 ${validateModelInfoCacheCode}
 
-return { processTextChunk, getLastConsecutiveUserRecords, getLineNumber, isMessagePersistable, sanitizeAssistantMessageForHistory, normaliseStreamLine, mergeStreamChunkBody, getStreamChunkUiPayload, isUiReceiverUnavailableError, parsePositiveInteger, getAutomaticContextWindow, applyAutomaticModelOptions, handleResponse, handleStreamEnd, getVisibleSessionMessages, generateAndUpdateSessionTitle, normaliseGeneratedTitle, stripReasoningFromContent, resolveModelNameForRequest, modelCanThink, modelCanUseTools, validateModelInfoCache };
+return { processTextChunk, getLastConsecutiveUserRecords, getLineNumber, isMessagePersistable, sanitizeAssistantMessageForHistory, normaliseStreamLine, mergeStreamChunkBody, getStreamChunkUiPayload, isUiReceiverUnavailableError, parsePositiveInteger, formatMcpToolContextWarning, getMcpContextWindow, getAutomaticContextWindow, applyAutomaticModelOptions, handleResponse, handleStreamEnd, getVisibleSessionMessages, generateAndUpdateSessionTitle, normaliseGeneratedTitle, stripReasoningFromContent, resolveModelNameForRequest, modelCanThink, modelCanUseTools, validateModelInfoCache };
 `;
 
 const executeTestFunctions = new Function(testFunctionsCode);
@@ -97,7 +103,7 @@ ${generateSessionTitleCode}
 return { generateSessionTitle };
 }`);
 
-let processTextChunk, getLastConsecutiveUserRecords, getLineNumber, isMessagePersistable, sanitizeAssistantMessageForHistory, normaliseStreamLine, mergeStreamChunkBody, getStreamChunkUiPayload, isUiReceiverUnavailableError, parsePositiveInteger, getAutomaticContextWindow, applyAutomaticModelOptions, handleResponse, handleStreamEnd, getVisibleSessionMessages, generateAndUpdateSessionTitle, normaliseGeneratedTitle, stripReasoningFromContent, resolveModelNameForRequest, modelCanThink, modelCanUseTools, validateModelInfoCache;
+let processTextChunk, getLastConsecutiveUserRecords, getLineNumber, isMessagePersistable, sanitizeAssistantMessageForHistory, normaliseStreamLine, mergeStreamChunkBody, getStreamChunkUiPayload, isUiReceiverUnavailableError, parsePositiveInteger, formatMcpToolContextWarning, getMcpContextWindow, getAutomaticContextWindow, applyAutomaticModelOptions, handleResponse, handleStreamEnd, getVisibleSessionMessages, generateAndUpdateSessionTitle, normaliseGeneratedTitle, stripReasoningFromContent, resolveModelNameForRequest, modelCanThink, modelCanUseTools, validateModelInfoCache;
 
 describe('background.js', () => {
     beforeEach(() => {
@@ -112,6 +118,8 @@ describe('background.js', () => {
         getStreamChunkUiPayload = exports.getStreamChunkUiPayload;
         isUiReceiverUnavailableError = exports.isUiReceiverUnavailableError;
         parsePositiveInteger = exports.parsePositiveInteger;
+        formatMcpToolContextWarning = exports.formatMcpToolContextWarning;
+        getMcpContextWindow = exports.getMcpContextWindow;
         getAutomaticContextWindow = exports.getAutomaticContextWindow;
         applyAutomaticModelOptions = exports.applyAutomaticModelOptions;
         handleResponse = exports.handleResponse;
@@ -569,6 +577,55 @@ describe('background.js', () => {
             expect(parsePositiveInteger('')).toBe(null);
             expect(parsePositiveInteger('abc')).toBe(null);
             expect(parsePositiveInteger(0)).toBe(null);
+        });
+    });
+
+    describe('formatMcpToolContextWarning', () => {
+        it('states the tool count, estimate and share without calling it a limit', () => {
+            expect(formatMcpToolContextWarning(14, 20800, 16250)).toBe(
+                "MCP: 14 ticked tools use about 5,200 tokens, 32% of this model's context. All of them are still sent. Untick tools you do not need to leave more room for the conversation."
+            );
+        });
+
+        it('handles one tool', () => {
+            expect(formatMcpToolContextWarning(1, 5200, 5000)).toBe(
+                "MCP: 1 ticked tool uses about 1,300 tokens, 26% of this model's context. It is still sent. Untick tools you do not need to leave more room for the conversation."
+            );
+        });
+
+        it('warns only above a quarter of the context and stays quiet at or below it or when unknown', () => {
+            expect(formatMcpToolContextWarning(2, 396, 400)).toBe('');
+            expect(formatMcpToolContextWarning(2, 400, 400)).toBe('');
+            expect(formatMcpToolContextWarning(2, 420, 400)).toContain('26%');
+            expect(formatMcpToolContextWarning(2, 800, 400)).toContain('50%');
+            expect(formatMcpToolContextWarning(2, 800, 0)).toBe('');
+            expect(formatMcpToolContextWarning(2, 800, 'unknown')).toBe('');
+        });
+    });
+
+    describe('getMcpContextWindow', () => {
+        beforeEach(() => {
+            global.getModelInfo = vi.fn();
+            global.console = { debug: vi.fn() };
+            global.manifest = { name: 'Test' };
+        });
+
+        it('prefers an explicit request context size', async () => {
+            expect(await getMcpContextWindow('8192', 'model', 'http://localhost')).toBe(8192);
+            expect(global.getModelInfo).not.toHaveBeenCalled();
+        });
+
+        it('uses the model contextWindow for cloud models without num_ctx', async () => {
+            global.getModelInfo.mockResolvedValue({ source: 'cloud', contextWindow: 131072 });
+            expect(await getMcpContextWindow(null, 'gpt-oss:120b-cloud', 'https://ollama.com')).toBe(131072);
+            expect(global.getModelInfo).toHaveBeenCalledWith('gpt-oss:120b-cloud', false, 'https://ollama.com');
+        });
+
+        it('gives no context size when model info is unknown or fails', async () => {
+            global.getModelInfo.mockResolvedValue({ error: 'missing' });
+            expect(await getMcpContextWindow(null, 'model', 'https://ollama.com')).toBeNull();
+            global.getModelInfo.mockRejectedValue(new Error('offline'));
+            expect(await getMcpContextWindow(null, 'model', 'https://ollama.com')).toBeNull();
         });
     });
 

@@ -283,6 +283,8 @@ Click the figures or send `/usage` on its own for exact counts, available credit
 
 The sidebar keeps the last 50 pop-up messages, including repeats, until the panel is unloaded. After the first warning or error, click **Show messages** on the ribbon to read them again. The card shows the newest first. Close it with **×**. It stays out of the chat history and is never sent to the model.
 
+![Messages card](media/messages_card.png)
+
 Send one of these commands on its own. Capitalisation does not matter.
 
 - `/showMessages` shows all retained messages. Add a number, as in `/showMessages 5`, to see just the latest five.
@@ -520,7 +522,13 @@ Each tool has a tick box, its name and description, its size, and **Always asks*
 
 Tools whose schema uses unsupported keywords are shown disabled with the reason and cannot be ticked. Only ticked tools of a connected server are offered. A refresh disables new tools and tools whose name, title, description, schema or annotations changed; unchanged tools keep their tick. Changing the URL, authentication or token clears every tick and resets the server permission to **Ask every time**. Disconnecting, and every interactive sign-in, resets the permission to **Ask every time** and keeps the ticks.
 
-Per server and in total, Options shows how many tools are ticked, their combined definition size in kB and a rough token estimate (four characters per token). Only connected servers count in the total. Above 16 kB a warning appears, without blocking you.
+Each server also has a **Use in conversations by default** checkbox. It is ticked for new and existing servers. Unticking it keeps the connection, sign-in and ticked tools; conversations without their own choice leave this server out. A switch in the sidebar overrides it for that conversation.
+
+When a connected server has no ticked tools, Options shows: **Connected. Tick at least one tool to use this server.**
+
+Per server and in total, Options shows how many tools are ticked, their combined definition size in kB and a rough token estimate (four characters per token). Only connected servers with the default ticked count in the total.
+
+When the offered tools use more than a quarter of the model's context, a warning appears once in that conversation. It states how many tools are offered, their estimated tokens and their share of the context. All ticked tools are still sent. No warning appears when the context size is unknown.
 
 When a server has more than 10 tools, a filter field appears for its list. Typing filters by name, title and description.
 
@@ -528,7 +536,11 @@ When a server has more than 10 tools, a filter field appears for its list. Typin
 
 ![MCP servers in the sidebar](media/mcp_sidebar.png)
 
-Next to the sidebar's tools button, the **MCP** control lists the connected servers that have ticked tools, with a switch for each and the number of tools offered. Hidden when the list is empty or tools are switched off, it follows the active conversation. Switch a server off to stop offering its tools in that conversation; other conversations are unaffected. The newest 500 conversations keep their switches.
+Next to the sidebar's tools button, the **MCP** control appears whenever at least one server is saved and tools are switched on. It lists every saved server, with a switch for each. The total counts only usable servers that are switched on, and the button follows the active conversation.
+
+A server that cannot be used is listed with its reason and a disabled switch: **No tools ticked**, **Sign-in expired**, **Disconnected**, **Connecting** or **Connection failed**. When any server cannot be used, the menu also shows **Open Options**.
+
+Switch a server on or off to override its default for that conversation only. Turning a server's default off stops its running calls only in conversations that no longer have it switched on. The newest 500 conversations keep their choices.
 
 ### Approval window
 
@@ -573,7 +585,7 @@ Connecting, refreshing and running tools contact the configured server directly:
 
 With **Sign in (OAuth)**, the first sign-in registers this extension with the provider through its registration endpoint, sending the extension's callback address and client details. Signing in opens the provider's authorisation page with the requested permissions, then exchanges the returned code at the provider's token endpoint. A token refresh contacts the provider's token endpoint. **Disconnect**, **Remove** and credential changes send a revocation request where the provider supports it. Signing in at the provider carries its own cookies and account details, as with any normal sign-in.
 
-Each server entry, its bearer token, OAuth access and refresh tokens, expiry, granted and requested permissions, issuer, client ID, session identifier, cached tool catalogue, ticked tools, permission choice and per-conversation switches are stored in the extension-local IndexedDB database `LocalAIMcp`, opened only by the background. Conversation records, including MCP tool results, are stored with the rest of the conversation. The data is not encrypted, is not synced to a browser account and is not included in **Export All**. Removing the extension deletes the database. A clean install makes no MCP requests, and disconnected servers are contacted only by **Connect**.
+Each server entry, its bearer token, OAuth access and refresh tokens, expiry, granted and requested permissions, issuer, client ID, session identifier, cached tool catalogue, ticked tools, default choice, permission choice and per-conversation choices are stored in the extension-local IndexedDB database `LocalAIMcp`, opened only by the background. Conversation records, including MCP tool results, are stored with the rest of the conversation. The data is not encrypted, is not synced to a browser account and is not included in **Export All**. Removing the extension deletes the database. A clean install makes no MCP requests, and disconnected servers are contacted only by **Connect**.
 
 The client uses MCP Streamable HTTP. It tries protocol version 2026-07-28 first and falls back to the 2025-11-25 handshake; the server may negotiate 2025-06-18 or 2025-03-26. The older HTTP+SSE transport (2024-11-05) is not supported.
 

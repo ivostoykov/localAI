@@ -200,6 +200,7 @@ async function handleRuntimeMessage(request, sender) {
     switch (request.action) {
         case 'mcpSetPermission':
         case 'mcpSetTool':
+        case 'mcpSetDefault':
         case 'mcpSessionSet':
         case 'mcpSessionList':
         case 'mcpList':
@@ -844,6 +845,7 @@ function parsePositiveInteger(value) {
 
 const AUTOMATIC_CONTEXT_WINDOW_LIMIT = 16384;
 const CONTEXT_NEARLY_FULL_RATIO = 0.9;
+const MCP_CONTEXT_WARNING_RATIO = 0.25;
 
 async function getAutomaticContextWindow(modelName = '') {
     if (!modelName) { return null; }
@@ -932,6 +934,29 @@ function formatNearlyFullContextWarning(usedTokens = 0, numCtx = 0) {
         return `This conversation has filled the context of ${contextSize.toLocaleString('en-GB')} tokens. Older text is now left out. Raise the context size (num_ctx), or start a new session.`;
     }
     return `This conversation uses ${usedTokens.toLocaleString('en-GB')} of ${contextSize.toLocaleString('en-GB')} context tokens. Older text will soon be left out. Raise the context size (num_ctx), or start a new session.`;
+}
+
+function formatMcpToolContextWarning(toolCount = 0, bytes = 0, contextSize = 0) {
+    const size = parsePositiveInteger(contextSize);
+    if (!size) { return ''; }
+    const tokens = Math.ceil((Number(bytes) || 0) / 4);
+    if (tokens / size <= MCP_CONTEXT_WARNING_RATIO) { return ''; }
+    const count = Math.max(0, Math.floor(Number(toolCount) || 0));
+    const singular = count === 1;
+    return `MCP: ${count} ticked ${singular ? 'tool uses' : 'tools use'} about ${tokens.toLocaleString('en-GB')} tokens, ${Math.round(tokens / size * 100)}% of this model's context. ${singular ? 'It is still sent.' : 'All of them are still sent.'} Untick tools you do not need to leave more room for the conversation.`;
+}
+
+async function getMcpContextWindow(requestNumCtx, modelName, endpoint = '') {
+    const explicit = parsePositiveInteger(requestNumCtx);
+    if (explicit) { return explicit; }
+    if (!modelName) { return null; }
+    try {
+        const info = await getModelInfo(modelName, false, endpoint);
+        return parsePositiveInteger(info?.contextWindow);
+    } catch (error) {
+        console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Could not read the model context size for the MCP warning.`, error);
+        return null;
+    }
 }
 
 async function isCloudModelRequest(modelNames = [], apiUrl = '') {
@@ -1311,8 +1336,17 @@ async function fetchDataAction(request, sender) {
                 if (canUseTools) {
                     mcp = offered;
                     promptTools.push(...mcp.definitions);
-                    if (new TextEncoder().encode(JSON.stringify(mcp.definitions)).length > 16384) {
-                        await showUIMessage('MCP tool definitions exceed 16 KiB. Disable unused tools to save context.', 'warning', sender.tab);
+                    if (activeSession.mcpContextWarned !== true) {
+                        const contextSize = await getMcpContextWindow(requestNumCtx, request.data?.model || model, url);
+                        if (contextSize) {
+                            const bytes = mcp.definitions.reduce((sum, definition) =>
+                                sum + new TextEncoder().encode(JSON.stringify(definition)).length, 0);
+                            const warning = formatMcpToolContextWarning(mcp.definitions.length, bytes, contextSize);
+                            if (warning) {
+                                activeSession.mcpContextWarned = true;
+                                await showUIMessage(warning, 'warning', sender.tab);
+                            }
+                        }
                     }
                 }
             } catch {

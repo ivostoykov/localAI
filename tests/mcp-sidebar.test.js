@@ -242,8 +242,89 @@ return { refreshMcpServersControl, setMcpSidebarServerActive, mcpServersBtnClick
         expect(menu().classList.contains('invisible')).toBe(true);
     });
 
+    it('shows reasons with disabled switches, counts only usable active servers and opens Options', async () => {
+        sendMessage.mockImplementation(async message => {
+            if (message.action === 'mcpSessionList') {
+                return { servers: [
+                    { id: 'a', name: 'Usable', active: true, tools: 2, bytes: 10 },
+                    { id: 'b', name: 'Empty', active: true, tools: 0, bytes: 0, reason: 'No tools ticked' },
+                    { id: 'c', name: 'Expired', active: false, tools: 3, bytes: 10, reason: 'Sign-in expired' }
+                ] };
+            }
+            return {};
+        });
+        await api.refreshMcpServersControl();
+        expect(control().hidden).toBe(false);
+        expect(rows()).toHaveLength(3);
+        const [usable, empty, expired] = rows();
+        expect(usable.querySelector('input').disabled).toBe(false);
+        expect(usable.querySelector('input').checked).toBe(true);
+        expect(empty.querySelector('input').disabled).toBe(true);
+        expect(empty.querySelector('input').checked).toBe(true);
+        expect(empty.querySelector('.mcp-server-switch-count').textContent).toBe('No tools ticked');
+        expect(expired.querySelector('input').disabled).toBe(true);
+        expect(expired.querySelector('.mcp-server-switch-count').textContent).toBe('Sign-in expired');
+        expect(menu().querySelector('.mcp-servers-total').textContent).toBe('Offered to the model: 2 tools');
+        expect(button().getAttribute('aria-label')).toBe('MCP servers for this conversation, 2 tools offered');
+        const options = menu().querySelector('.mcp-servers-options');
+        expect(options?.textContent).toBe('Open Options');
+        options.click();
+        await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledWith({ action: 'openOptionsPage' }));
+        expect(menu().classList.contains('invisible')).toBe(true);
+    });
+
+    it('keeps a pending switch click while a refresh arrives from storage', async () => {
+        sendMessage.mockResolvedValueOnce({
+            servers: [{ id: 'a', name: 'A', active: true, tools: 1, bytes: 10 }]
+        });
+        await api.refreshMcpServersControl();
+        const pending = deferred();
+        sendMessage.mockImplementationOnce(() => pending.promise);
+        const box = rows()[0].querySelector('input');
+        box.checked = false;
+        box.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+        expect(box.checked).toBe(false);
+        sendMessage.mockResolvedValueOnce({
+            servers: [{ id: 'a', name: 'A', active: true, tools: 1, bytes: 10 }]
+        });
+        await api.refreshMcpServersControl();
+        expect(rows()[0].querySelector('input').checked).toBe(false);
+        pending.resolve({ servers: [{ id: 'a', name: 'A', active: false, tools: 1, bytes: 10 }] });
+        await vi.waitFor(() => expect(rows()[0].querySelector('input').checked).toBe(false));
+    });
+
+    it('keeps the switch state of another conversation when a pending click resolves', async () => {
+        let activeId = 'A';
+        getActiveSessionId.mockImplementation(async () => activeId);
+        const pending = deferred();
+        const states = { A: true, B: true };
+        sendMessage.mockImplementation(message => {
+            if (message.action === 'mcpSessionList') {
+                return { servers: [{ id: 'a', name: 'A', active: states[message.sessionId] === true, tools: 1, bytes: 10 }] };
+            }
+            if (message.action === 'mcpSessionSet') {
+                return pending.promise;
+            }
+            return {};
+        });
+        await api.refreshMcpServersControl();
+        expect(rows()[0].querySelector('input').checked).toBe(true);
+        const box = rows()[0].querySelector('input');
+        box.checked = false;
+        box.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+        expect(rows()[0].querySelector('input').checked).toBe(false);
+        activeId = 'B';
+        await api.refreshMcpServersControl();
+        expect(sendMessage).toHaveBeenCalledWith({ action: 'mcpSessionList', sessionId: 'B' });
+        expect(rows()[0].querySelector('input').checked).toBe(true);
+        pending.resolve({ servers: [{ id: 'a', name: 'A', active: false, tools: 1, bytes: 10 }] });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(rows()[0].querySelector('input').checked).toBe(true);
+    });
+
     it('refreshes on active session changes, visibility return and window focus', () => {
         const listeners = {};
+        const storageListeners = [];
         const refreshMcpServersControl = vi.fn();
         const install = new Function(
             'chrome', 'document', 'window', 'sidebarChannel', 'sidebarDraft', 'stopSidebarSpeech',
@@ -253,7 +334,7 @@ return { refreshMcpServersControl, setMcpSidebarServerActive, mcpServersBtnClick
             `${installListenersCode}
 return installSidebarListeners;`
         )(
-            { storage: { onChanged: { addListener: vi.fn() } } },
+            { storage: { onChanged: { addListener: fn => storageListeners.push(fn) } } },
             {
                 visibilityState: 'visible',
                 addEventListener: (name, fn) => { listeners[`document:${name}`] = fn; }
@@ -267,5 +348,13 @@ return installSidebarListeners;`
         listeners['document:visibilitychange']();
         listeners['window:focus']();
         expect(refreshMcpServersControl).toHaveBeenCalledTimes(3);
+        for (const listener of storageListeners) {
+            listener({ mcpServersChanged: { newValue: 'token' } }, 'session');
+        }
+        expect(refreshMcpServersControl).toHaveBeenCalledTimes(4);
+        for (const listener of storageListeners) {
+            listener({ other: { newValue: 'token' } }, 'local');
+        }
+        expect(refreshMcpServersControl).toHaveBeenCalledTimes(4);
     });
 });

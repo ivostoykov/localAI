@@ -1356,10 +1356,14 @@ function renderMcpServersMenu(shadowRoot, menu, button, servers) {
             mcpSidebarRows.set(server.id, refs);
         }
         const tools = Number(server.tools) || 0;
+        const unusable = typeof server.reason === 'string' && server.reason.length > 0;
+        const summary = unusable ? server.reason : `${tools} ${tools === 1 ? 'tool' : 'tools'}`;
         refs.input.checked = server.active === true;
-        refs.input.setAttribute('aria-label', `${server.name ?? ''}: ${tools} ${tools === 1 ? 'tool' : 'tools'}`);
+        refs.input.disabled = unusable;
+        refs.input.setAttribute('aria-label', `${server.name ?? ''}: ${summary}`);
         refs.name.textContent = server.name ?? '';
-        refs.count.textContent = `${tools} ${tools === 1 ? 'tool' : 'tools'}`;
+        refs.count.textContent = summary;
+        refs.row.classList.toggle('mcp-server-switch-unusable', unusable);
         return refs.row;
     });
     let total = menu.querySelector('.mcp-servers-total');
@@ -1368,13 +1372,40 @@ function renderMcpServersMenu(shadowRoot, menu, button, servers) {
         total.className = 'mcp-servers-total';
     }
     const totalTools = servers
-        .filter(server => server.active === true)
+        .filter(server => !server.reason && server.active === true)
         .reduce((sum, server) => sum + (Number(server.tools) || 0), 0);
     total.textContent = `Offered to the model: ${totalTools} ${totalTools === 1 ? 'tool' : 'tools'}`;
-    const wanted = [total, ...rows];
+    const hasUnusable = servers.some(server => typeof server.reason === 'string' && server.reason.length > 0);
+    let optionsButton = menu.querySelector('.mcp-servers-options');
+    if (hasUnusable && !optionsButton) {
+        optionsButton = doc.createElement('button');
+        optionsButton.type = 'button';
+        optionsButton.className = 'mcp-servers-options';
+        optionsButton.textContent = 'Open Options';
+        optionsButton.addEventListener('click', event => {
+            event.stopPropagation();
+            const path = event.composedPath?.() ?? [];
+            const target = path.find(node => node?.classList?.contains('mcp-servers-options')) ?? optionsButton;
+            void openMcpServersOptions(target);
+        });
+    } else if (!hasUnusable && optionsButton) {
+        optionsButton.remove();
+        optionsButton = null;
+    }
+    const wanted = [total, ...rows, ...(optionsButton ? [optionsButton] : [])];
     const same = menu.children.length === wanted.length && wanted.every((node, index) => menu.children[index] === node);
     if (!same) { menu.replaceChildren(...wanted); }
     button.setAttribute('aria-label', `MCP servers for this conversation, ${totalTools} ${totalTools === 1 ? 'tool' : 'tools'} offered`);
+}
+
+async function openMcpServersOptions() {
+    closeMcpServersMenu();
+    try {
+        await chrome.runtime.sendMessage({ action: 'openOptionsPage' });
+        if (chrome.runtime.lastError) { throw new Error(chrome.runtime.lastError.message); }
+    } catch (error) {
+        reportMcpSidebarError('Could not open the Options page.', error, true);
+    }
 }
 
 async function refreshMcpServersControl(options = {}) {
@@ -1422,7 +1453,12 @@ async function refreshMcpServersControl(options = {}) {
         closeMcpServersMenu(shadowRoot);
         return;
     }
-    const servers = Array.isArray(reply?.servers) ? reply.servers : [];
+    const servers = (Array.isArray(reply?.servers) ? reply.servers : []).map(server => ({ ...server }));
+    for (const pending of mcpSidebarPendingMutations) {
+        if (pending.sessionId !== sessionId) { continue; }
+        const match = servers.find(server => server.id === pending.id);
+        if (match) { match.active = pending.active; }
+    }
     mcpSidebarServers = servers;
     mcpSidebarSessionId = sessionId;
     if (servers.length === 0) {
@@ -1449,7 +1485,7 @@ function setMcpSidebarServerActive(id, active) {
         return Promise.resolve();
     }
     const clickedSessionId = mcpSidebarSessionId;
-    const mutation = { id, active: active === true };
+    const mutation = { id, active: active === true, sessionId: clickedSessionId };
     mcpSidebarPendingMutations.push(mutation);
     server.active = mutation.active;
     renderMcpServersMenu(shadowRoot, menu, button, mcpSidebarServers);
@@ -1470,6 +1506,7 @@ function setMcpSidebarServerActive(id, active) {
                 reportMcpSidebarError('Could not update the MCP server for this conversation.', undefined, true);
                 return;
             }
+            mutation.sessionId = sessionId;
             mcpSidebarSessionId = sessionId;
         }
         let reply;
@@ -1491,6 +1528,7 @@ function setMcpSidebarServerActive(id, active) {
         if (Array.isArray(reply?.servers)) {
             const updated = reply.servers.map(entry => ({ ...entry }));
             for (const pending of mcpSidebarPendingMutations) {
+                if (pending.sessionId !== sessionId) { continue; }
                 const match = updated.find(entry => entry.id === pending.id);
                 if (match) { match.active = pending.active; }
             }

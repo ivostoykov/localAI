@@ -133,6 +133,10 @@ function installSidebarListeners() {
     chrome.storage.onChanged.addListener(onModelOptionsChanged);
     chrome.storage.onChanged.addListener(onSessionsStorageChanged);
     chrome.storage.onChanged.addListener(onComposerSkillsChanged);
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+        if (areaName !== 'session' || !changes || !Object.hasOwn(changes, 'mcpServersChanged')) { return; }
+        if (typeof refreshMcpServersControl === 'function') { void refreshMcpServersControl(); }
+    });
     void loadComposerSkills();
 
     installSidebarEscape();

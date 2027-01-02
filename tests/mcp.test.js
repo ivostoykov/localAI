@@ -15,7 +15,7 @@ beforeEach(() => {
     api = {
         runtime: { id: 'local', getURL: path => 'chrome-extension://local/' + path, getManifest: () => ({ version: '1' }) },
         declarativeNetRequest: { updateSessionRules: vi.fn(), getSessionRules: async () => [] },
-        storage: { local: { set: vi.fn() } }
+        storage: { local: { set: vi.fn() }, session: { set: vi.fn(async () => undefined) } }
     };
     fetch = vi.fn(async (_, init) => {
         const { method, id } = JSON.parse(init.body);
@@ -403,6 +403,25 @@ const lookup = { ...tool, annotations: { readOnlyHint: true },
 const tick = (row, name = 'find', enabled = true) => send('SetTool', { id: row.id, name, enabled });
 const grant = row => send('SetPermission', { id: row.id, permission: 'readonly' });
 const switchServer = (row, active, sessionId = 'chat') => send('SessionSet', { id: row.id, sessionId, active }, sidebar);
+const conversationsWrite = action => new Promise((resolve, reject) => {
+    const open = db.open('LocalAIMcp', 2);
+    open.onsuccess = () => {
+        const tx = open.result.transaction('conversations', 'readwrite');
+        action(tx.objectStore('conversations'));
+        tx.oncomplete = () => { open.result.close(); resolve(); };
+        tx.onerror = () => reject(tx.error);
+    };
+    open.onerror = () => reject(open.error);
+});
+const conversationsRead = key => new Promise((resolve, reject) => {
+    const open = db.open('LocalAIMcp', 2);
+    open.onsuccess = () => {
+        const request = open.result.transaction('conversations').objectStore('conversations').get(key);
+        request.onsuccess = () => { open.result.close(); resolve(request.result); };
+        request.onerror = () => reject(request.error);
+    };
+    open.onerror = () => reject(open.error);
+});
 function mockTools(tools, reply = { content: [{ type: 'text', text: 'answer' }] }) {
     fetch.mockImplementation(async (_, init) => {
         if (init.method === 'DELETE') return new Response(null);
@@ -547,6 +566,142 @@ it('keeps only the newest 500 session switches', async () => {
     expect((await offer('chat0')).definitions).toHaveLength(1);
     expect((await offer('chat1')).definitions).toHaveLength(0);
 });
+it('reads old switches as off choices and leaves the old key untouched', async () => {
+    const row = await enabled();
+    await conversationsWrite(store => {
+        store.delete('choices');
+        store.put([['chat', [row.id]]], 'switches');
+    });
+    restart();
+    expect((await offer('chat')).definitions).toHaveLength(0);
+    expect((await offer('other')).definitions).toHaveLength(1);
+    expect((await send('List')).servers[0].default).toBe(true);
+    await switchServer(row, true, 'chat');
+    expect((await offer('chat')).definitions).toHaveLength(1);
+    expect(await conversationsRead('switches')).toEqual([['chat', [row.id]]]);
+    expect(await conversationsRead('choices')).toEqual([['chat', { on: [row.id], off: [] }]]);
+});
+it('records switches in both directions and follows defaults without an override', async () => {
+    const row = await enabled();
+    expect((await switchServer(row, false)).servers[0].active).toBe(false);
+    restart();
+    expect((await offer('chat')).definitions).toHaveLength(0);
+    expect((await offer('other')).definitions).toHaveLength(1);
+    expect((await send('SetDefault', { id: row.id, enabled: false })).server.default).toBe(false);
+    expect((await offer('other')).definitions).toHaveLength(0);
+    expect((await switchServer(row, true, 'other')).servers[0].active).toBe(true);
+    expect((await offer('other')).definitions).toHaveLength(1);
+    expect((await offer('chat')).definitions).toHaveLength(0);
+    restart();
+    expect((await offer('other')).definitions).toHaveLength(1);
+    expect((await offer('chat')).definitions).toHaveLength(0);
+    const fresh = await save({ url: base.url + '2' });
+    expect(fresh.default).toBe(true);
+    expect((await send('SetDefault', { id: fresh.id, enabled: false })).server.default).toBe(false);
+    expect((await send('SetDefault', { id: fresh.id, enabled: 'no' })).error.code).toBe('invalid-permission');
+    const edited = await save({ ...fresh, name: 'Renamed' });
+    expect(edited.default).toBe(false);
+    const disconnected = await send('Disconnect', edited);
+    expect(disconnected.server.default).toBe(false);
+    const reconnected = await send('Connect', disconnected.server);
+    expect(reconnected.server.default).toBe(false);
+});
+it('turning a default off aborts running calls only where no choice keeps the server on', async () => {
+    const row = await enabled();
+    await grant(row);
+    await switchServer(row, true, 'other');
+    const started = [];
+    const remaining = Promise.withResolvers();
+    fetch.mockImplementation(async (_, init) => {
+        if (init.body && JSON.parse(init.body).method === 'tools/call') {
+            const { id } = JSON.parse(init.body);
+            const signal = init.signal;
+            signal.toolRequestId = id;
+            started.push(signal);
+            if (started.length === 1) {
+                return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+            }
+            return remaining.promise;
+        }
+        return json(JSON.parse(init.body).id, {});
+    });
+    const chatResult = invoke(await offer('chat'));
+    const otherResult = invoke(await offer('other'));
+    await vi.waitFor(() => expect(started).toHaveLength(2));
+    await send('SetDefault', { id: row.id, enabled: false });
+    expect((await chatResult).error).toBe('The MCP call was cancelled.');
+    expect(started[0].aborted).toBe(true);
+    expect(started[1].aborted).toBe(false);
+    remaining.resolve(json(started[1].toolRequestId ?? 1, { content: [{ type: 'text', text: 'kept' }] }));
+    expect((await otherResult).content).toContain('kept');
+});
+it('lists every saved server with a short reason when it cannot be used', async () => {
+    const connected = await enabled();
+    const noTools = (await connect({ url: base.url + '2' })).server;
+    const disconnected = (await save({ url: base.url + '3' })).id;
+    fetch.mockRejectedValueOnce(new Error('offline'));
+    const failed = await connect({ url: base.url + '4' });
+    const failedId = failed.server.id;
+    await new Promise((resolve, reject) => {
+        const open = db.open('LocalAIMcp', 2);
+        open.onsuccess = () => {
+            const tx = open.result.transaction('servers', 'readwrite');
+            const store = tx.objectStore('servers');
+            const request = store.get(connected.id);
+            request.onsuccess = () => store.put({ ...request.result, id: 'expired', name: 'Expired', url: base.url + '/expired',
+                auth: 'oauth', oauth: null, status: 'error', error: { code: 'sign-in-expired', message: 'private token example.org' } });
+            tx.oncomplete = () => { open.result.close(); resolve(); };
+            tx.onerror = () => reject(tx.error);
+        };
+        open.onerror = () => reject(open.error);
+    });
+    restart();
+    const connectingId = (await save({ url: base.url + '5' })).id;
+    const pending = Promise.withResolvers();
+    fetch.mockImplementationOnce(async () => pending.promise);
+    const connecting = send('Connect', { id: connectingId });
+    await vi.waitFor(async () => {
+        const list = await send('List');
+        expect(list.servers.find(server => server.id === connectingId)?.status).toBe('connecting');
+    });
+    const { servers } = await send('SessionList', { sessionId: 'chat' }, sidebar);
+    const byId = id => servers.find(server => server.id === id);
+    expect(byId(connected.id)).toMatchObject({ name: connected.name, active: true, tools: 1 });
+    expect(byId(connected.id).reason).toBeUndefined();
+    expect(byId(noTools.id)).toMatchObject({ reason: 'No tools ticked', tools: 0 });
+    expect(byId(disconnected)).toMatchObject({ reason: 'Disconnected' });
+    expect(byId(failedId)).toMatchObject({ reason: 'Connection failed' });
+    expect(byId(connectingId)).toMatchObject({ reason: 'Connecting' });
+    expect(byId('expired')).toMatchObject({ reason: 'Sign-in expired' });
+    for (const server of servers) {
+        expect(JSON.stringify(server)).not.toContain('private');
+        expect(JSON.stringify(server)).not.toContain('example.org');
+    }
+    expect((await offer('chat')).definitions).toHaveLength(1);
+    pending.resolve(new Response(null, { status: 500 }));
+    await connecting;
+});
+it('signals committed server changes and logs a signal failure without breaking the change', async () => {
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    const values = [];
+    api.storage.session.set.mockImplementation(async changes => { values.push(changes.mcpServersChanged); });
+    const row = await enabled();
+    expect(values.length).toBeGreaterThan(0);
+    values.length = 0;
+    await tick(row, 'find', false);
+    expect(values).toHaveLength(1);
+    await send('SetDefault', { id: row.id, enabled: false });
+    expect(values).toHaveLength(2);
+    await send('Disconnect', row);
+    expect(values).toHaveLength(3);
+    expect(await send('Remove', row)).toEqual({ removed: true });
+    expect(values).toHaveLength(4);
+    expect(values.every(value => typeof value === 'string' && value.length > 0)).toBe(true);
+    expect(new Set(values).size).toBe(values.length);
+    api.storage.session.set.mockRejectedValueOnce(new Error('private storage failure'));
+    expect((await save({ name: 'Two' })).name).toBe('Two');
+    expect(debug).toHaveBeenCalled();
+});
 it.each([true,false])('reinitialises legacy calls after restart and retries expiry only for readOnly=%s', async readOnly => {
     legacyServer(new Response(null, { status: 400 }), 202, id => json(id, { tools: [readOnly ? lookup : tool] }));
     const row = (await connect()).server;
@@ -677,7 +832,8 @@ it('lists all eligible servers as active before a conversation exists without ch
     await connect({ url: base.url + '2' });
     await switchServer(row, false);
     const all = await send('SessionList', { sessionId: null }, sidebar);
-    expect(all.servers).toEqual([expect.objectContaining({ id: row.id, active: true, tools: 1 })]);
+    expect(all.servers.filter(server => !server.reason)).toEqual([expect.objectContaining({ id: row.id, active: true, tools: 1 })]);
+    expect(all.servers.find(server => server.id !== row.id)).toMatchObject({ reason: 'No tools ticked' });
     expect((await switchServer(row, true, null)).error).toBeTruthy();
     expect((await offer()).definitions).toEqual([]);
 });

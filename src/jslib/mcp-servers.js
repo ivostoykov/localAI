@@ -47,7 +47,7 @@ const mcpMessage = (() => {
     const sessions = new Map(), pending = new Map();
     const refreshing = new Map(), signingIn = new Map();
     const running = new Set();
-    let database, records, switches;
+    let database, records, choices;
 
     function abortCalls(id, sessionId) {
         for (const job of running) {
@@ -55,8 +55,24 @@ const mcpMessage = (() => {
         }
     }
 
+    function isActive(row, sessionId) {
+        if (!row) return false;
+        const choice = sessionId == null ? null : choices?.get(sessionId);
+        if (choice?.on?.has(row.id)) return true;
+        if (choice?.off?.has(row.id)) return false;
+        return row.default !== false;
+    }
+
     function active(id, sessionId) {
-        return !switches.get(sessionId)?.includes(id);
+        return isActive(records.get(id), sessionId);
+    }
+
+    async function announceChange() {
+        try {
+            await chrome.storage.session.set({ mcpServersChanged: crypto.randomUUID() });
+        } catch (error) {
+            console.debug('>>> Local AI - MCP server change could not be announced.', error);
+        }
     }
 
     async function transaction(mode, action, table = 'servers') {
@@ -80,7 +96,22 @@ const mcpMessage = (() => {
             open.onsuccess = () => resolve(open.result);
         });
         const rows = await transaction('readonly', store => store.getAll());
-        switches = new Map(await transaction('readonly', store => store.get('switches'), 'conversations'));
+        const storedChoices = await transaction('readonly', store => store.get('choices'), 'conversations');
+        const legacySwitches = Array.isArray(storedChoices) ? null
+            : await transaction('readonly', store => store.get('switches'), 'conversations');
+        choices = new Map();
+        if (Array.isArray(storedChoices)) {
+            for (const entry of storedChoices) {
+                if (!Array.isArray(entry) || typeof entry[0] !== 'string') continue;
+                choices.set(entry[0], { on: new Set(Array.isArray(entry[1]?.on) ? entry[1].on : []),
+                    off: new Set(Array.isArray(entry[1]?.off) ? entry[1].off : []) });
+            }
+        } else if (Array.isArray(legacySwitches)) {
+            for (const entry of legacySwitches) {
+                if (!Array.isArray(entry) || typeof entry[0] !== 'string') continue;
+                choices.set(entry[0], { on: new Set(), off: new Set(Array.isArray(entry[1]) ? entry[1] : []) });
+            }
+        }
         const recovered = new Map();
         for (const row of rows.sort((a, b) => a.order - b.order)) {
             if (row.status === 'connecting') {
@@ -90,8 +121,10 @@ const mcpMessage = (() => {
                     try { await rule(row, false); } catch { row.error = failure('origin-rule'); }
                 }
                 await transaction('readwrite', store => store.put(row));
+                await announceChange();
             }
             row.permission ??= 'ask';
+            row.default ??= true;
             recovered.set(row.id, row);
         }
         records = recovered;
@@ -100,13 +133,15 @@ const mcpMessage = (() => {
     async function put(row) {
         await transaction('readwrite', store => store.put(row));
         records.set(row.id, row);
+        await announceChange();
     }
 
     function view(row) {
         const { id, name, url, auth, omitOrigin, status, protocolVersion, serverInfo, toolsUpdatedAt, error } = row;
         return { id, name, url, auth, omitOrigin, status, protocolVersion, serverInfo, toolsUpdatedAt, error,
             requestedScopes: row.requestedScopes || '', signedIn: Boolean(row.oauth), grantedScopes: row.oauth?.scopes ?? null,
-            permission: row.permission, hasToken: row.auth === 'bearer' && Boolean(row.token), tools: mcpTools.views(row) };
+            permission: row.permission, default: row.default !== false,
+            hasToken: row.auth === 'bearer' && Boolean(row.token), tools: mcpTools.views(row) };
     }
 
     function settings(input, old) {
@@ -134,9 +169,9 @@ const mcpMessage = (() => {
         }
         const reset = changed || token !== old?.token;
         const row = old || { id: crypto.randomUUID(), order: (Array.from(records.values()).at(-1)?.order || 0) + 1,
-            revision: 0, ruleId: Math.max(0, ...Array.from(records.values(), item => item.ruleId)) + 1 };
+            revision: 0, ruleId: Math.max(0, ...Array.from(records.values(), item => item.ruleId)) + 1, default: true };
         return {
-            ...row, name: input.name.trim(), auth, token, url: url.href, omitOrigin: omitOrigin === true,
+            ...row, default: row.default !== false, name: input.name.trim(), auth, token, url: url.href, omitOrigin: omitOrigin === true,
             requestedScopes,
             ...(reset && { registration: null, oauth: null }),
             ...(signOut && { permission: 'ask', oauth: null, revision: row.revision + 1 }),
@@ -357,6 +392,14 @@ const mcpMessage = (() => {
         });
     }
 
+    function unavailableReason(row, enabledCount) {
+        if (row.status === 'connecting') return 'Connecting';
+        if (row.status === 'disconnected') return 'Disconnected';
+        if (row.status === 'error') return row.error?.code === 'sign-in-expired' ? 'Sign-in expired' : 'Connection failed';
+        if (row.status === 'connected') return enabledCount ? null : 'No tools ticked';
+        return 'Connection failed';
+    }
+
     async function conversation(request) {
         const { sessionId, id, active: on } = request;
         const preview = request.action === 'mcpSessionList' && sessionId === null;
@@ -364,22 +407,26 @@ const mcpMessage = (() => {
         if (request.action === 'mcpSessionSet') {
             if (!records.has(id)) throw new Error('not-found');
             if (typeof on !== 'boolean') throw new Error('invalid-permission');
-            const next = new Map(switches);
-            const off = new Set(next.get(sessionId));
-            if (on) off.delete(id);
-            else { off.add(id); abortCalls(id, sessionId); }
+            const next = new Map(choices);
+            const existing = next.get(sessionId);
+            const choice = { on: new Set(existing?.on), off: new Set(existing?.off) };
+            if (on) { choice.on.add(id); choice.off.delete(id); }
+            else { choice.on.delete(id); choice.off.add(id); abortCalls(id, sessionId); }
             next.delete(sessionId);
-            next.set(sessionId, [...off]);
+            next.set(sessionId, choice);
             if (next.size > 500) next.delete(next.keys().next().value);
-            await transaction('readwrite', store => store.put([...next], 'switches'), 'conversations');
-            switches = next;
+            const stored = [...next].map(([key, value]) => [key, { on: [...value.on], off: [...value.off] }]);
+            await transaction('readwrite', store => store.put(stored, 'choices'), 'conversations');
+            choices = next;
         }
         const servers = [];
         for (const row of records.values()) {
-            if (row.status !== 'connected') continue;
             const enabled = mcpTools.views(row).filter(tool => tool.enabled);
-            if (enabled.length) servers.push({ id: row.id, name: row.name, active: preview || active(row.id, sessionId),
-                tools: enabled.length, bytes: enabled.reduce((sum, tool) => sum + tool.bytes, 0) });
+            const reason = unavailableReason(row, enabled.length);
+            const entry = { id: row.id, name: row.name, active: isActive(row, preview ? null : sessionId),
+                tools: enabled.length, bytes: enabled.reduce((sum, tool) => sum + tool.bytes, 0) };
+            if (reason) entry.reason = reason;
+            servers.push(entry);
         }
         return { servers };
     }
@@ -409,6 +456,17 @@ const mcpMessage = (() => {
                 await put(saved);
                 return { server: view(saved) };
             }
+            if (action === 'mcpSetDefault') {
+                if (typeof request.enabled !== 'boolean') throw new Error('invalid-permission');
+                const saved = { ...row, default: request.enabled === true };
+                await put(saved);
+                if (!saved.default) {
+                    for (const job of running) {
+                        if (job.id === id && !active(id, job.sessionId)) job.controller.abort();
+                    }
+                }
+                return { server: view(saved) };
+            }
             if (action === 'mcpSave') {
                 const saved = settings(server, row);
                 if (row && (saved.revision !== row.revision || saved.omitOrigin !== row.omitOrigin)) {
@@ -424,6 +482,7 @@ const mcpMessage = (() => {
                 if (action === 'mcpRemove') {
                     await transaction('readwrite', store => store.delete(id));
                     records.delete(id);
+                    await announceChange();
                     if (row.oauth) mcpOAuth.revoke(row.oauth);
                     return { removed: true };
                 }

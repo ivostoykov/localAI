@@ -398,7 +398,6 @@
             <p class="help-text">Use HTTPS, or HTTP only for localhost, 127.0.0.0/8 or [::1]. Bearer tokens and sign-in require HTTPS.</p>
             <p id="mcpStatus" role="status"></p>
             <p id="mcpTotalSummary"></p>
-            <p id="mcpTotalWarning" class="mcp-warning" hidden></p>
             <p id="mcpEmpty">No MCP servers yet.</p>
             <ul id="mcpServerList"></ul>
             <h2 id="mcpFormTitle">Add server</h2>
@@ -437,6 +436,7 @@
       <div class="mcp-server-head">
         <strong class="mcp-server-name"></strong>
         <span class="mcp-server-status"></span>
+        <label class="mcp-server-default"><input form="optionsMcpForm" type="checkbox" class="mcp-server-default-checkbox"> Use in conversations by default</label>
       </div>
       <p class="mcp-server-url"></p>
       <p class="mcp-server-meta"></p>
@@ -450,7 +450,6 @@
         </select>
       </label>
       <p class="mcp-server-summary"></p>
-      <p class="mcp-server-warning mcp-warning" hidden></p>
       <details class="mcp-server-tools">
         <summary></summary>
         <label class="mcp-tool-filter" hidden>Filter tools
