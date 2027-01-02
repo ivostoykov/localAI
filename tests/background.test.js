@@ -792,6 +792,17 @@ describe('background.js', () => {
             global.manifest = { name: 'Test' };
         });
 
+        it('keeps reply totals outside the model payload in either delivery mode', async () => {
+            const body = { message: { content: 'Answer' } };
+            const tokens = { input: 23, output: 4 };
+            await handleResponse(body, 1, 'a', null, tokens);
+            await handleStreamEnd(body, 1, '', false, 'b', null, tokens);
+            for (const [, message] of global.chrome.tabs.sendMessage.mock.calls) {
+                expect(message.replyTokens).toEqual(tokens);
+                expect(JSON.parse(message.response)).toEqual(body);
+            }
+        });
+
         it('sends a single streamEnd message with the final response payload', async () => {
             await handleResponse({ message: { content: 'Hello' } }, 123);
 
@@ -1413,5 +1424,31 @@ describe('prompt last-page data (#63)', () => {
         expect(pageHash).toBeNull();
         expect(attachments.some(attachment => attachment?.cmd === 'page')).toBe(false);
         expect(env.snapshots[0][0].messages[0]).toEqual({ role: 'user', content: 'Summarise @{{page}}' });
+    });
+});
+
+describe('balance requests (#258)', () => {
+    it('only serves a confirmed sidebar and ignores caller-supplied addresses', async () => {
+        const code = backgroundCode.match(/async function handleRuntimeMessage\([\s\S]*?\n}/)[0];
+        const registry = { isConfirmedSender: async sender => sender.confirmed };
+        const current = vi.fn(async () => ({ cloud: false }));
+        const handle = new Function('sidebarFrameRegistry', 'cloudUsage', code + ';return handleRuntimeMessage;')(registry, { current });
+        const request = { action: 'getCloudUsage', url: 'https://other.example' };
+        expect(await handle(request, {})).toEqual({ error: 'Unconfirmed sidebar.' });
+        expect(current).not.toHaveBeenCalled();
+        expect(await handle(request, { confirmed: true })).toEqual({ cloud: false });
+        expect(current).toHaveBeenCalledExactlyOnceWith();
+    });
+
+    it('invalidates balances on endpoint changes without resetting the throttle', async () => {
+        const code = backgroundCode.match(/chrome.storage.onChanged.addListener\(async \(changes, areaName\) => \{[\s\S]*?\n}\);/)[0];
+        const remove = vi.fn();
+        const addListener = vi.fn();
+        new Function('chrome', 'storageOptionKey', code)({ storage: { onChanged: { addListener }, session: { remove } } }, 'laiOptions');
+        const listener = addListener.mock.calls[0][0];
+        await listener({ laiOptions: { oldValue: { aiUrl: 'a' }, newValue: { aiUrl: 'a' } } }, 'sync');
+        expect(remove).not.toHaveBeenCalled();
+        await listener({ laiOptions: { oldValue: { aiUrl: 'a' }, newValue: { aiUrl: 'b' } } }, 'sync');
+        expect(remove).toHaveBeenCalledExactlyOnceWith(['usageResult', 'usageTicket']);
     });
 });

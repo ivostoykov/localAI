@@ -295,6 +295,7 @@ async function initSidebar(deadline) {
         root.addEventListener('drop', async e => await onUserInputFileDropped(e));
     }
 
+    initUsage(shadowRoot.querySelector('#laiUsage'));
     initRibbonWithRetry(Date.now() + 30000);
 
     const laiChatMessageList = shadowRoot.getElementById('laiChatMessageList');
@@ -2267,6 +2268,9 @@ async function messageProcessor(response) {
                 showMessage(`Failed to render the response as markdown - ${error.message}`, 'warning');
             }
             if (finalised && response.action === 'streamEnd') {
+                lastReplyTokens = response.replyTokens;
+                renderUsage();
+                void refreshUsage();
                 try {
                     await maybeShowFeedbackCard(recipient, response);
                 } catch (error) {
@@ -2638,18 +2642,23 @@ async function checkCommandHandler(userInput) {
         return true;
     }
 
-    const recall = /^\/(showmessages(?:\s+0*([1-9]\d*))?|lastmessage|error|lasterror)$/.exec(userInput.value.trim().toLowerCase());
-    if (recall) {
-        const errorsOnly = recall[1].endsWith('error');
-        const limit = recall[1] === 'lastmessage' ? 1 : Number(recall[2] || 50);
-        showMessages(limit, errorsOnly);
+    const prompt = userInput.value.trim().toLowerCase();
+    const recall = /^\/(showmessages(?:\s+0*([1-9]\d*))?|lastmessage|error|lasterror)$/.exec(prompt);
+    if (prompt === '/usage' || recall) {
+        if (recall) {
+            const errorsOnly = recall[1].endsWith('error');
+            const limit = recall[1] === 'lastmessage' ? 1 : Number(recall[2] || 50);
+            showMessages(limit, errorsOnly);
+        } else {
+            showUsage();
+        }
         userInput.value = '';
         adjustHeight(userInput);
         laiHideSuggestions();
         return true;
     }
 
-    if (userInput.value.trim().toLowerCase() === '/close') {
+    if (prompt === '/close') {
         const shadowRoot = getShadowRoot();
         if (!shadowRoot) {
             console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - /close: extension DOM not found.`);
@@ -2999,6 +3008,114 @@ function adjustFontSize(elm, direction) {
     if (isNaN(fontSizeNumber)) { return; }
     elm.style.fontSize = `${fontSizeNumber + scaleFactor}px`;
     Array.from(elm.children).forEach(child => adjustFontSize(child, direction));
+}
+
+let usageState = { cloud: false };
+let lastReplyTokens = null;
+let usageRevision = 0;
+const compactTokens = new Intl.NumberFormat('en-GB', { notation: 'compact', maximumFractionDigits: 1 });
+
+function usageFigures() {
+    const { cloud, balance } = usageState;
+    const figures = [];
+    const details = [];
+    const money = value => '$' + value.toFixed(2);
+    const localTime = value => new Date(value).toLocaleString();
+    const colour = used => used >= 95 ? 'usage-red' : used >= 80 ? 'usage-amber' : '';
+
+    if (balance) {
+        const { limits, left, allowance, credit, endsAt } = balance;
+        for (const { label, used, resetsAt } of limits) {
+            const percent = Math.round(used) + '%';
+            figures.push({ text: label[0] + ' ' + percent, style: colour(used) });
+            details.push(`${label} limit: ${percent} used` + (resetsAt == null ? '' : `, resets ${localTime(resetsAt)}`));
+        }
+        if (left != null) {
+            details.push(`Included: ${money(left)} left` + (allowance == null ? '' : ` of ${money(allowance)}`));
+            if (endsAt != null) details.push('Period ends ' + localTime(endsAt));
+        }
+        if (credit != null) details.push('Purchased credit: ' + money(credit));
+        if (credit != null && (left === 0 || (left == null && !limits.length))) {
+            figures.push({ text: money(credit) + ' credit' });
+        } else if (left != null) {
+            figures.push({ text: money(left) + ' left', style: allowance > 0 ? colour(100 - left / allowance * 100) : '' });
+        }
+    } else if (cloud) {
+        details.push('Usage is not available.');
+    }
+    const tokens = [];
+    for (const [side, arrow] of [['input', '↑'], ['output', '↓']]) {
+        const count = lastReplyTokens?.[side];
+        if (!Number.isSafeInteger(count) || count < 0) continue;
+        tokens.push(arrow + compactTokens.format(count).replace('K', 'k').replace('m', 'M'));
+        details.push(`Last reply: ${count.toLocaleString('en-GB')} ${side} tokens`);
+    }
+    if (tokens.length) figures.push({ text: tokens.join(' '), style: 'usage-tokens' });
+    if (balance) details.push('Balance read ' + localTime(balance.readAt));
+    if (!details.length) details.push('No reply yet.');
+    return { figures, details };
+}
+
+function showUsage() {
+    const content = document.createElement('div');
+    content.className = 'lai-usage-details';
+    content.textContent = usageFigures().details.join('\n');
+    showPanelCard('Usage', content);
+}
+
+function renderUsage() {
+    const root = getShadowRoot();
+    const button = root?.querySelector('#laiUsage');
+    if (!button) return;
+    const { figures, details } = usageFigures();
+    button.hidden = !figures.length;
+    button.title = details.join('\n');
+    button.setAttribute('aria-label', 'Show usage. ' + details.join('. '));
+    button.replaceChildren();
+    for (const { text, style } of figures) {
+        const span = document.createElement('span');
+        span.className = style || '';
+        span.textContent = text;
+        button.append(span);
+    }
+    const card = root.querySelector('.lai-usage-details');
+    if (card) card.textContent = button.title;
+}
+
+async function refreshUsage() {
+    const revision = ++usageRevision;
+    try {
+        const result = await chrome.runtime.sendMessage({ action: 'getCloudUsage' });
+        if (revision === usageRevision) usageState = result || { cloud: false };
+    } catch {
+        console.debug('Usage is unavailable.');
+        if (revision === usageRevision) usageState = { cloud: usageState.cloud };
+    }
+    renderUsage();
+}
+
+function onUsageChanged(changes, area) {
+    if (area === 'session' && changes.usageResult && usageState.cloud) {
+        const result = changes.usageResult.newValue;
+        usageState.balance = result?.address === usageState.address ? result?.balance : null;
+        renderUsage();
+    }
+    const options = changes[storageOptionKey];
+    if (area === 'sync' && options && ['aiUrl', 'aiModel'].some(key => options.oldValue?.[key] !== options.newValue?.[key])) {
+        usageState = { cloud: false };
+        renderUsage();
+        void refreshUsage();
+    }
+}
+
+function initUsage(button) {
+    button.addEventListener('click', showUsage);
+    document.addEventListener('laiActiveSessionChanged', () => {
+        lastReplyTokens = null;
+        renderUsage();
+    });
+    chrome.storage.onChanged.addListener(onUsageChanged);
+    void refreshUsage();
 }
 
 function updateStatusBar(status) {

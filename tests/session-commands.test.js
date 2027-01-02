@@ -121,10 +121,12 @@ describe('session command handling (#142)', () => {
         ].join('\n');
         const showMessage = vi.fn();
         const showMessages = vi.fn();
+        const showUsage = vi.fn();
         const laiHideSuggestions = vi.fn();
         const onCloseSidebarClick = vi.fn(async () => undefined);
         const getRegExpMatches = (regex, input) => [...String(input?.value ?? '').matchAll(regex)];
         return {
+            showUsage,
             showMessages,
             showMessage,
             onCloseSidebarClick,
@@ -135,7 +137,7 @@ describe('session command handling (#142)', () => {
                 'runSessionSystemCommand', 'showMessage', 'laiHideSuggestions',
                 'manifest', 'getLineNumber', 'getShadowRoot', 'aiUserCommands', 'getRegExpMatches',
                 'isSystemCommandName', 'onCloseSidebarClick', 'toggleDebug', 'dumpLastRawResponse',
-                'chrome', 'storageOptionKey', 'showMessages',
+                'chrome', 'storageOptionKey', 'showMessages', 'showUsage',
                 `${code}
 return checkCommandHandler;`
             )(
@@ -152,7 +154,7 @@ return checkCommandHandler;`
                 toggleDebug,
                 dumpLastRawResponse,
                 chrome,
-                'laiOptions', showMessages
+                'laiOptions', showMessages, showUsage
             )
         };
     };
@@ -176,6 +178,15 @@ return checkCommandHandler;`
         expect(await handler(input)).toBe(false);
         expect(input.value).toBe(value);
         expect(showMessages).not.toHaveBeenCalled();
+    });
+
+    it.each([' /USAGE ', '/usage please', 'explain /usage'])('handles %s only on its own', async value => {
+        const { handler, showUsage } = loadHandler();
+        const input = { value };
+        const exact = value.trim().toLowerCase() === '/usage';
+        expect(await handler(input)).toBe(exact);
+        expect(input.value).toBe(exact ? '' : value);
+        expect(showUsage).toHaveBeenCalledTimes(exact ? 1 : 0);
     });
 
     it.each(['/close', ' /CLOSE '])('handles %s through the ribbon close path', async value => {

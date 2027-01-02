@@ -1,5 +1,14 @@
 # Local AI - Changelog
 
+## [1.35.24] - 2027-01-02
+
+### New
+
+- The status bar shows the input and output tokens of the last reply, including tool calls (#258).
+- With an Ollama Cloud model it also shows how much of your allowance is used: the session and weekly limits, or the amount left. Amber means at least 80% used, red at least 95% (#258).
+- Click the figures, or send `/usage` on its own, for exact numbers and reset times (#258).
+- The extension asks Ollama for the balance only when a cloud model is selected, at most once a minute for all tabs (#258).
+
 ## [1.35.23] - 2027-01-02
 
 ### New

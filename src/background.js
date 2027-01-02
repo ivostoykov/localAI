@@ -15,6 +15,7 @@ function importBackgroundScript(path) {
 
 importBackgroundScript('jslib/constants.js');
 importBackgroundScript('jslib/cloud-key.js');
+importBackgroundScript('jslib/cloud-usage.js');
 importBackgroundScript('jslib/user-scripts.js');
 importBackgroundScript('jslib/script-consent.js');
 importBackgroundScript('jslib/utils.js');
@@ -102,7 +103,8 @@ clearLegacyActiveSessionId();
 chrome.storage.onChanged.addListener(async (changes, areaName) => {
     if (areaName !== 'sync') { return; }
     for (let [key, { oldValue, newValue }] of Object.entries(changes)) {
-        if (key === storageOptionKey) {
+        if (key === storageOptionKey && oldValue?.aiUrl !== newValue?.aiUrl) {
+            await chrome.storage.session.remove(['usageResult', 'usageTicket']);
         }
     }
 });
@@ -240,6 +242,9 @@ async function handleRuntimeMessage(request, sender) {
         case 'getTabState':
             return await readTabStartupStateForSender(sender);
 
+        case 'getCloudUsage':
+            if (!await sidebarFrameRegistry.isConfirmedSender(sender)) return { error: 'Unconfirmed sidebar.' };
+            return cloudUsage.current();
         case 'getOpenSessions':
             return await getOpenSessionsForSender(sender);
 
@@ -966,10 +971,10 @@ async function isCloudModelRequest(modelNames = [], apiUrl = '') {
     return names.some(name => /(?:-cloud|:cloud)$/i.test(name));
 }
 
-async function handleResponse(responseData = '', senderTabId, requestId = '', senderTab = null) {
+async function handleResponse(responseData = '', senderTabId, requestId = '', senderTab = null, replyTokens) {
     try {
         if (!responseData) {
-            const delivery = await chrome.tabs.sendMessage(senderTabId, { action: "streamEnd", requestId }, { frameId: 0 });
+            const delivery = await chrome.tabs.sendMessage(senderTabId, { action: "streamEnd", replyTokens, requestId }, { frameId: 0 });
             if (chrome.runtime.lastError) { throw new Error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - chrome.runtime.lastError: ${chrome.runtime.lastError.message}`); }
             return delivery;
         }
@@ -977,6 +982,7 @@ async function handleResponse(responseData = '', senderTabId, requestId = '', se
         console.debug(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - response (type: ${typeof (responseData)})`, responseData);
         const delivery = await chrome.tabs.sendMessage(senderTabId, {
             action: "streamEnd",
+            replyTokens,
             requestId,
             response: JSON.stringify(responseData)
         }, { frameId: 0 });
@@ -991,10 +997,11 @@ async function handleResponse(responseData = '', senderTabId, requestId = '', se
     return;
 }
 
-async function handleStreamEnd(responseData = '', senderTabId, rawResponse = '', debugEnabled = false, requestId = '', senderTab = null) {
+async function handleStreamEnd(responseData = '', senderTabId, rawResponse = '', debugEnabled = false, requestId = '', senderTab = null, replyTokens) {
     try {
         const delivery = await chrome.tabs.sendMessage(senderTabId, {
             action: "streamEnd",
+            replyTokens,
             requestId,
             response: JSON.stringify(responseData),
             rawResponse: debugEnabled ? rawResponse : ''
@@ -1530,6 +1537,7 @@ async function fetchDataAction(request, sender) {
         let promptContextChecked = Boolean(requestNumCtx);
         let contextOverflowWarned = false;
         let peakContextTokens = 0;
+        const replyTokens = { input: 0, output: 0 };
         try {
             await throwIfRequestCancelled(controller, tabId);
             navigationSession = createNavigationSession(tabId, controller.signal);
@@ -1602,6 +1610,14 @@ async function fetchDataAction(request, sender) {
                 if (!mcp) await dumpInFrontConsole(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - response received.`, { "responseText": responseText, "body": body }, 'log', sender?.tab?.id);
                 if (response.status > 299) { throw new Error(`${response.status}: ${response.statusText} - ${body?.error || 'No response error provided...'}`); }
 
+                for (const [side, value] of [['input', body?.prompt_eval_count], ['output', body?.eval_count]]) {
+                    const count = value == null ? null : getTokenCount(value);
+                    if (replyTokens[side] === null || !Number.isSafeInteger(count) || count < 0) {
+                        replyTokens[side] = null;
+                    } else {
+                        replyTokens[side] += count;
+                    }
+                }
                 const requestedTools = body?.message?.tool_calls ?? [];
                 if(requestedTools.length < 1){  break;  }
 
@@ -1722,12 +1738,12 @@ async function fetchDataAction(request, sender) {
                 if (request.data.stream) {
                     streamState.status = 'complete';
                     await streamRequestState?.checkpoint(streamState, true);
-                    const delivery = await handleStreamEnd(body, sender?.tab?.id, responseText, !mcp && (laiOptions?.debug ?? false), requestId, sender?.tab);
+                    const delivery = await handleStreamEnd(body, sender?.tab?.id, responseText, !mcp && (laiOptions?.debug ?? false), requestId, sender?.tab, replyTokens);
                     if (wasTerminalMessageDelivered(delivery, requestId)) {
                         await streamRequestState?.remove(requestId);
                     }
                 } else {
-                    await handleResponse(body, sender?.tab?.id, requestId, sender?.tab);
+                    await handleResponse(body, sender?.tab?.id, requestId, sender?.tab, replyTokens);
                 }
             // }
 
