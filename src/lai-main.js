@@ -53,6 +53,46 @@ function feedbackCardUrls(runtimeManifest = manifest) {
     };
 }
 
+function showPanelCard(title, content) {
+    const list = getShadowRoot()?.querySelector('#laiChatMessageList');
+    if (!list) {
+        console.debug('Cannot display the card. Chat list unavailable.', title);
+        showMessage('The chat list is unavailable.', 'error');
+        return;
+    }
+    const card = document.createElement('section');
+    card.className = 'lai-panel-card';
+    card.setAttribute('aria-label', title);
+    const heading = document.createElement('strong');
+    heading.textContent = title;
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = '×';
+    close.title = 'Close';
+    close.setAttribute('aria-label', `Close ${title}`);
+    close.addEventListener('click', event => {
+        event.stopPropagation();
+        card.remove();
+    });
+    card.append(heading, close, content);
+    list.querySelector('.lai-panel-card')?.remove();
+    list.append(card);
+    list.scrollTop = list.scrollHeight;
+}
+
+function showMessages(limit = 50, errorsOnly = false) {
+    const messages = errorsOnly ? sidebarMessages.filter(entry => entry.type === 'error') : sidebarMessages;
+    const content = document.createElement('div');
+    content.className = 'lai-message-log';
+    for (const { time, type, text } of messages.slice(-limit).reverse()) {
+        const row = document.createElement('p');
+        row.textContent = `${time.toLocaleTimeString()} · ${type} · ${text}`;
+        content.append(row);
+    }
+    if (!messages.length) content.textContent = errorsOnly ? 'No errors recorded.' : 'No messages recorded.';
+    showPanelCard(errorsOnly ? 'Errors' : 'Messages', content);
+}
+
 function buildFeedbackCard() {
     const card = document.createElement('section');
     card.className = 'lai-feedback-card';
@@ -192,8 +232,6 @@ async function initSidebar(deadline) {
             console.error(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - feedbackMessage not found`, {path, e});
             return;
         }
-        lastRegisteredErrorMessage = Array.from(feedbackMessage.children).map(el => el.textContent);
-        handleErrorButton();
         feedbackMessage.replaceChildren();
         feedbackMessage.classList.remove('feedback-message-active')
     });
@@ -212,7 +250,6 @@ async function initSidebar(deadline) {
 
     const ribbon = getRibbon();
     if (!ribbon) { console.warn(`>>> ${manifest?.name ?? ''} - [${getLineNumber()}] - Main ribbon not found!`, ribbon); }
-    ribbon?.querySelector('#errorMsgBtn')?.addEventListener('click', showLastErrorMessage);
     ribbon?.querySelector('.temp-range-wrapper')?.addEventListener('click', modifiersClicked, true);
 
 
@@ -890,7 +927,7 @@ async function onPromptTextAreaKeyDown(e) {
             await queryAI(userInput, selectedSkills);
         } catch (e) {
             laiHandleStreamActions('Request failed');
-            showMessage(`ERROR: ${e.message}`, e);
+            showMessage(`ERROR: ${e.message}`, 'error');
         } finally {
             attachedRecipeResultId = null;
             document.dispatchEvent(new CustomEvent('laiPromptSent'));
@@ -2601,6 +2638,17 @@ async function checkCommandHandler(userInput) {
         return true;
     }
 
+    const recall = /^\/(showmessages(?:\s+0*([1-9]\d*))?|lastmessage|error|lasterror)$/.exec(userInput.value.trim().toLowerCase());
+    if (recall) {
+        const errorsOnly = recall[1].endsWith('error');
+        const limit = recall[1] === 'lastmessage' ? 1 : Number(recall[2] || 50);
+        showMessages(limit, errorsOnly);
+        userInput.value = '';
+        adjustHeight(userInput);
+        laiHideSuggestions();
+        return true;
+    }
+
     if (userInput.value.trim().toLowerCase() === '/close') {
         const shadowRoot = getShadowRoot();
         if (!shadowRoot) {
@@ -2657,25 +2705,6 @@ async function checkCommandHandler(userInput) {
                         popUserCommandEditor(idx);
                     }
                 }
-                res = true;
-                break;
-            case 'error':
-            case 'lasterror':
-                showMessage(lastRegisteredErrorMessage.toReversed().slice(0, 5), 'error');
-                continueLoop = false;
-                res = true;
-                break;
-            case 'lastmessage':
-                continueLoop = false;
-                let lastMsg = '';
-                try {
-                    const hist = JSON.parse(shadowRoot?.querySelector('#feedbackMessage')?.dataset?.history ?? "[]");
-                    lastMsg = `${hist[hist.length - 1] ?? 'Unknown'}`;
-                } catch (err) {
-                    lastMsg = "Error getting message history!";
-                    console.debug(`${manifest?.name} - [${getLineNumber()}] Error getting message history!`, err)
-                }
-                showMessage(lastMsg, 'info', 10000);
                 res = true;
                 break;
             case 'list':

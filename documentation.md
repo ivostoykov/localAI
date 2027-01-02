@@ -275,6 +275,14 @@ To list all available commands type `/list` and press `Enter`.
 
 On the top of the list there are two buttons: `Close` (<img src="src/img/remove-all.svg" height="26" alt="Close"/>) on the right and `New` (<img src="src/img/new.svg" height="26" alt="New"/>) on the left. Custom commands could be imported (<img src="src/img/import.svg" height="26" alt="Close"/>) and exported (<img src="src/img/export.svg" height="26" alt="Close"/>) from here.
 
+The sidebar keeps the last 50 pop-up messages, including repeats, until the panel is unloaded. After the first warning or error, click **Show messages** on the ribbon to read them again. The card shows the newest first. Close it with **×**. It stays out of the chat history and is never sent to the model.
+
+Send one of these commands on its own. Capitalisation does not matter.
+
+- `/showMessages` shows all retained messages. Add a number, as in `/showMessages 5`, to see just the latest five.
+- `/lastMessage` shows the latest message.
+- `/error` or `/lastError` shows all retained errors.
+
 Built-in commands include `/add`, `/list`, `/error`, `/dump` (writes the last reply's raw model response to the browser console for the page where the sidebar is open; a reply keeps its raw response only while Debug was on), `/debug` and `/nodebug` (switch Debug logging, the same setting as the Options checkbox), `/pin` and `/unpin` (pin or unpin the sidebar for every tab, the same setting as the Options checkbox), `/session` (opens the [sessions dialog](#session)), `/new` or `/clear` (starts a new session and keeps the current one saved), `/delete` or `/del` (deletes the current session and starts a new one), `/skills` or `/skill` (opens the [Skills panel](#skills)), and `/options` (aliases `/option` and `/opt`) to open the [Options](#options) page.
 
 Send `/close` on its own to hide the panel, just as the ribbon close button does. Capitalisation and surrounding whitespace are ignored. A reply already in progress continues in the background. Prompts such as `/close foo` and `please /close` are sent as ordinary text.

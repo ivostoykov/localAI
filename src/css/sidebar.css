@@ -231,6 +231,7 @@ local-ai *,
     text-align: center;
 }
 
+.lai-panel-card,
 .lai-feedback-card {
     position: relative;
     width: 90%;
@@ -245,6 +246,34 @@ local-ai *,
     background-color: #f7f7f7;
     color: #333;
     font-size: 0.9em;
+}
+
+.lai-panel-card {
+    flex-shrink: 0;
+    overflow-wrap: anywhere;
+}
+
+.lai-message-log {
+    width: 100%;
+    max-height: 40vh;
+    overflow-y: auto;
+    white-space: pre-wrap;
+}
+
+.lai-message-log p {
+    margin: 0.4em 0;
+}
+
+@media (prefers-color-scheme: dark) {
+    .lai-panel-card {
+        background: #292929;
+        border-color: #666;
+        color: #eee;
+    }
+
+    .lai-panel-card > button {
+        color: inherit;
+    }
 }
 
 .lai-feedback-card > span {
@@ -267,6 +296,7 @@ local-ai *,
     outline-offset: 2px;
 }
 
+.lai-panel-card > button,
 .lai-feedback-card button {
     position: absolute;
     top: 0.35rem;
