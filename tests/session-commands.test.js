@@ -120,10 +120,12 @@ describe('session command handling (#142)', () => {
             extractFunction(laiMainCode, 'checkCommandHandler')
         ].join('\n');
         const showMessage = vi.fn();
+        const showMessages = vi.fn();
         const laiHideSuggestions = vi.fn();
         const onCloseSidebarClick = vi.fn(async () => undefined);
         const getRegExpMatches = (regex, input) => [...String(input?.value ?? '').matchAll(regex)];
         return {
+            showMessages,
             showMessage,
             onCloseSidebarClick,
             toggleDebug,
@@ -133,7 +135,7 @@ describe('session command handling (#142)', () => {
                 'runSessionSystemCommand', 'showMessage', 'laiHideSuggestions',
                 'manifest', 'getLineNumber', 'getShadowRoot', 'aiUserCommands', 'getRegExpMatches',
                 'isSystemCommandName', 'onCloseSidebarClick', 'toggleDebug', 'dumpLastRawResponse',
-                'chrome', 'storageOptionKey',
+                'chrome', 'storageOptionKey', 'showMessages',
                 `${code}
 return checkCommandHandler;`
             )(
@@ -150,10 +152,31 @@ return checkCommandHandler;`
                 toggleDebug,
                 dumpLastRawResponse,
                 chrome,
-                'laiOptions'
+                'laiOptions', showMessages
             )
         };
     };
+
+    it.each([
+        ['/showMessages', 50, false], [' /SHOWmessages 5 ', 5, false],
+        ['/lastMessage', 1, false], ['/error', 50, true], ['/LastError', 50, true]
+    ])('recalls messages for %s', async (value, limit, errorsOnly) => {
+        const { handler, showMessages } = loadHandler();
+        const input = { value };
+        expect(await handler(input)).toBe(true);
+        expect(input.value).toBe('');
+        expect(showMessages).toHaveBeenCalledExactlyOnceWith(limit, errorsOnly);
+    });
+
+    it.each(['/error please', 'explain /lastError', '/lastMessage again', '/showMessages abc',
+        '/showMessages 0', '/showMessages -1', '/showMessages 1.5', 'text /showMessages 5'
+    ])('leaves %s unchanged for the model', async value => {
+        const { handler, showMessages } = loadHandler();
+        const input = { value };
+        expect(await handler(input)).toBe(false);
+        expect(input.value).toBe(value);
+        expect(showMessages).not.toHaveBeenCalled();
+    });
 
     it.each(['/close', ' /CLOSE '])('handles %s through the ribbon close path', async value => {
         const shadowRoot = {};
