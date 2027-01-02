@@ -1,5 +1,11 @@
 # Local AI - Changelog
 
+## [1.35.25] - 2027-01-02
+
+### Fixes
+
+- The usage figures no longer overlap the prompt toolbar. The toolbar or status text, the figures and the microphone are now side by side in one row (#262).
+
 ## [1.35.24] - 2027-01-02
 
 ### New

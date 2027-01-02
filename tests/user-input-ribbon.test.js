@@ -102,3 +102,14 @@ describe('Insert Prompt picker in the sidebar iframe', () => {
         expect(document.querySelector('.prompt-menu')).toBeNull();
     });
 });
+
+describe('status bar layout (#262)', () => {
+    it('keeps the toolbar or status text, the usage figures and the microphone side by side', () => {
+        const { document } = new JSDOM(sidebarSource).window;
+        const row = document.querySelector('.input-controls-container');
+        expect(Array.from(row.children, element => element.id || element.classList[0]))
+            .toEqual(['statusbar', 'laiUsage', 'mic-container']);
+        expect(Array.from(row.firstElementChild.children, element => element.classList[0]))
+            .toEqual(['user-input-ribbon', 'notification']);
+    });
+});
