@@ -552,13 +552,12 @@ local-ai *,
 } */
 
 .statusbar {
-    container-type: inline-size;
     background-color: #ddd;
     font-size: .8em;
     overflow: hidden;
     text-wrap: nowrap;
     text-overflow: ellipsis;
-    position: sticky;
+    position: relative;
     /* bottom: 1px; */
     height: 30px;
     border: 1px solid #aaa;
@@ -576,9 +575,12 @@ local-ai *,
     flex: 1;
 }
 
+/* The prompt toolbar (z-index 2) covers the status bar on hover; the figures stay above it. */
 #laiUsage {
     flex: none;
-    background: transparent;
+    position: relative;
+    z-index: 3;
+    background: #ddd;
     border: 0;
     color: #222;
     cursor: pointer;
@@ -599,7 +601,7 @@ local-ai *,
     width: 100%;
 }
 
-@container (max-width: 340px) {
+@container (max-width: 400px) {
     #laiUsage .usage-tokens { display: none; }
     #laiUsage:has(.usage-tokens:only-child)::after { content: 'Usage'; }
 }
@@ -666,6 +668,7 @@ local-ai *,
 /* status bar user input ribbon*/
 
 .input-controls-container {
+    container-type: inline-size;
     width: 100%;
     position: relative;
     height: 30px;

@@ -277,9 +277,13 @@ On the top of the list there are two buttons: `Close` (<img src="src/img/remove-
 
 The status bar shows input (↑) and output (↓) tokens for the last completed reply, including tool calls. For example, ↑5.1k means about 5,100 input tokens. Switching conversations clears the counts.
 
+![Usage figures in the status bar](media/usage_figures.png)
+
 For Ollama Cloud, **S** and **W** show the share of the session and weekly limits used. Other plans show the included amount left, then purchased credit. Amber means at least 80% used and red means at least 95%. The extension checks the balance when the sidebar starts, when you select a cloud model and after a reply. All tabs share one check per minute at most. If the check fails, the token counts stay visible.
 
 Click the figures or send `/usage` on its own for exact counts, available credit, local reset times and the time of the last balance check. Narrow panels hide token counts first.
+
+![Usage card](media/usage_card.png)
 
 The sidebar keeps the last 50 pop-up messages, including repeats, until the panel is unloaded. After the first warning or error, click **Show messages** on the ribbon to read them again. The card shows the newest first. Close it with **×**. It stays out of the chat history and is never sent to the model.
 
