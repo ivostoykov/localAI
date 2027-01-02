@@ -264,18 +264,6 @@ local-ai *,
     margin: 0.4em 0;
 }
 
-@media (prefers-color-scheme: dark) {
-    .lai-panel-card {
-        background: #292929;
-        border-color: #666;
-        color: #eee;
-    }
-
-    .lai-panel-card > button {
-        color: inherit;
-    }
-}
-
 .lai-feedback-card > span {
     flex: 0 0 100%;
     font-weight: bold;
