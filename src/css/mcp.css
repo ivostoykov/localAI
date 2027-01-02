@@ -14,7 +14,6 @@
 #mcpServers .help-text { overflow-wrap: anywhere; max-width: 40rem; }
 #mcpServers button { min-width: 0; width: auto; }
 #mcpTotalSummary { margin: .5rem 0; overflow-wrap: anywhere; }
-.mcp-warning { color: #8a4b00; overflow-wrap: anywhere; }
 #mcpServerList { list-style: none; padding: 0; }
 .mcp-server {
     border-top: 1px solid #ccc;
@@ -33,6 +32,14 @@
     overflow-wrap: anywhere;
 }
 .mcp-server-status {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+#mcpServers .mcp-server-head .mcp-server-default {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    margin: 0;
     min-width: 0;
     overflow-wrap: anywhere;
 }

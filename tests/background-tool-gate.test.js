@@ -12,8 +12,10 @@ const extract = name => backgroundCode.match(new RegExp(`(?:async )?function ${n
 const gateCode = [
     sessionTurnNumberCode,
     backgroundCode.match(/const MAX_REJECTED_TOOL_ROUNDS = \d+;/)[0],
+    backgroundCode.match(/const MCP_CONTEXT_WARNING_RATIO = [\d.]+;\n/)[0],
     backgroundCode.match(/function parsePositiveInteger\([\s\S]*?\n}\n/)[0],
-    ...['getOfferedToolNames', 'getToolCallRejection', 'getRejectedToolCallMessage', 'resolveToolCalls', 'fetchDataAction',
+    ...['formatMcpToolContextWarning', 'getMcpContextWindow', 'getOfferedToolNames', 'getToolCallRejection',
+        'getRejectedToolCallMessage', 'resolveToolCalls', 'fetchDataAction',
         'registerRequestController', 'unregisterRequestController', 'throwIfRequestCancelled', 'sendStreamAbort',
         'createStreamRequestId', 'sendStreamError', 'wasTerminalMessageDelivered'].map(extract)
 ].join('\n');
@@ -94,6 +96,7 @@ function createEnv({
             skillTools.READ_SKILL_TOOL.function.name
         ],
         getAiUrl: vi.fn(async () => 'http://localhost:11434/api/chat'),
+        getModelInfo: vi.fn(async () => ({})),
         showUIMessage: vi.fn(),
         validateAndGetTabId: vi.fn(async () => null),
         getAiModel: vi.fn(async () => 'model'),
@@ -881,15 +884,48 @@ describe('MCP request boundaries', () => {
         expect(env.sentBodies[0].tools?.some(t => env.round.has(t.function.name))).toBeFalsy();
         expect(env.deps.modelCanUseTools).toHaveBeenCalledOnce();
     });
-    it('warns for a large offer and removes only MCP tools at the limit', async () => {
+    it('warns once when offered tools use more than a quarter of the model context and still sends them', async () => {
         const env = environment([toolsReply(call('mcp_crm_find')), finalReply]);
-        env.round.definitions[0].function.description = 'x'.repeat(17000);
+        env.round.definitions[0].function.description = 'x'.repeat(4200);
+        env.deps.getModelInfo.mockResolvedValue({ contextWindow: 4096 });
+        const session = { id: 'session-1', messages: [], titleGenerated: true };
+        env.deps.getSessionForRequest.mockResolvedValue(session);
+        let saved;
+        env.deps.saveSession.mockImplementation(async value => {
+            saved = structuredClone(value);
+            return true;
+        });
+        expect((await env.run()).status).toBe('success');
+        expect(env.deps.showUIMessage).toHaveBeenCalledOnce();
+        const [warning, type] = env.deps.showUIMessage.mock.calls[0];
+        expect(type).toBe('warning');
+        expect(warning).toContain('MCP: 1 ticked tool uses about');
+        expect(warning).toContain("of this model's context. It is still sent.");
+        expect(warning).toContain('Untick tools you do not need');
+        expect(warning).not.toMatch(/limit|exceed/i);
+        expect(saved.mcpContextWarned).toBe(true);
+        expect(env.sentBodies[0].tools.some(tool => env.round.has(tool.function.name))).toBe(true);
+
+        env.deps.showUIMessage.mockClear();
+        env.deps.getSessionForRequest.mockImplementation(async () => structuredClone(saved));
+        expect((await env.run()).status).toBe('success');
+        expect(env.deps.showUIMessage).not.toHaveBeenCalled();
+    });
+    it('gives no MCP context warning when the context size is unknown', async () => {
+        const env = environment([finalReply]);
+        env.round.definitions[0].function.description = 'x'.repeat(20000);
+        env.deps.getModelInfo.mockResolvedValue({});
+        expect((await env.run()).status).toBe('success');
+        expect(env.deps.showUIMessage).not.toHaveBeenCalled();
+    });
+    it('removes only MCP tools at the limit', async () => {
+        const env = environment([toolsReply(call('mcp_crm_find')), finalReply]);
         env.round.invoke.mockImplementationOnce(async () => {
             env.round.exhausted = true;
             return { content: 'failed', error: 'failed' };
         });
         expect((await env.run()).status).toBe('success');
-        expect(env.deps.showUIMessage.mock.calls.map(args => args[1])).toEqual(['warning','error']);
+        expect(env.deps.showUIMessage.mock.calls.map(args => args[1])).toEqual(['error']);
         expect(env.sentBodies[1].tools).toEqual(INTERNAL);
     });
 });
