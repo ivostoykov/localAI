@@ -277,6 +277,8 @@ On the top of the list there are two buttons: `Close` (<img src="src/img/remove-
 
 The sidebar keeps the last 50 pop-up messages, including repeats, until the panel is unloaded. After the first warning or error, click **Show messages** on the ribbon to read them again. The card shows the newest first. Close it with **×**. It stays out of the chat history and is never sent to the model.
 
+![Messages card](media/messages_card.png)
+
 Send one of these commands on its own. Capitalisation does not matter.
 
 - `/showMessages` shows all retained messages. Add a number, as in `/showMessages 5`, to see just the latest five.

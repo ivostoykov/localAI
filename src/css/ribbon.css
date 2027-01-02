@@ -511,6 +511,7 @@
 }
 .mcp-server-switch-row input {
     flex: 0 0 auto;
+    width: auto;
     max-width: none;
 }
 .mcp-server-switch-name {

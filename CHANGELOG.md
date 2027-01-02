@@ -1,5 +1,25 @@
 # Local AI - Changelog
 
+## [1.35.23] - 2027-01-02
+
+### New
+
+- The sidebar keeps its last 50 messages. After the first warning or error, a button in the ribbon opens them in a card, and so does `/showMessages`. `/showMessages 5` shows only the latest five (#257).
+- **Use in conversations by default** in Options → MCP Servers decides whether conversations use a server. The **MCP** menu in the sidebar can change it for one conversation (#257).
+- The **MCP** menu lists every saved server and says why one cannot be used, for example because its sign-in has expired (#257).
+
+### Changes
+
+- The **MCP** button is visible whenever a server is saved and tools are on (#257).
+- The MCP size warning now depends on the model's context. It appears once in a conversation, when the ticked tools use more than a quarter of the context (#257).
+- `/error`, `/lastError` and `/lastMessage` open the card, and run only when sent on their own. In a longer prompt they are ordinary text (#257).
+
+### Fixes
+
+- `/lastMessage` shows the right message after a repeated one (#257).
+- An open sidebar follows changes to MCP servers in Options straight away (#257).
+- Options says that a newly connected server needs at least one ticked tool (#257).
+
 ## [1.35.22] - 2026-12-30
 
 ### New
