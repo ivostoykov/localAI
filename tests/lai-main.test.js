@@ -3163,3 +3163,70 @@ return recycleActiveSession;`
         expect(clearChatHistoryUI.mock.invocationCallOrder[0]).toBeLessThan(createNewSessionClicked.mock.invocationCallOrder[0]);
     });
 });
+
+describe('sidebar messages (#257)', () => {
+    function panel() {
+        const { document } = new JSDOM(`<body class="active">
+            <button id="errorMsgBtn" class="invisible"></button>
+            <div id="feedbackMessage"></div><div id="laiChatMessageList"></div></body>`).window;
+        const ui = fs.readFileSync('src/jslib/sidebar-ui.js', 'utf8');
+        const api = new Function('document', 'getShadowRoot', 'getSideBar', 'console',
+            ui + '\n' + laiMainCode + '\nreturn { showMessage, showMessages, showPanelCard, getShownChatTurns, laiGetRecipient, appendStreamChunkToRecipient };'
+        )(document, () => document, () => document.body, { error: vi.fn() });
+        return { ...api, list: document.querySelector('#laiChatMessageList'), button: document.querySelector('button') };
+    }
+
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('keeps the newest 50 in order and preserves repeats after dismissal', () => {
+        const { showMessage, showMessages, list, button } = panel();
+        showMessage(Array.from({ length: 50 }, (_, i) => String(i)), 'unknown');
+        expect(button.classList.contains('invisible')).toBe(true);
+        showMessage(['<b>repeat</b>', '<b>repeat</b>'], 'warning');
+        expect(button.classList.contains('invisible')).toBe(false);
+        vi.advanceTimersByTime(3100);
+        showMessages();
+        const rows = list.querySelectorAll('p');
+        expect(rows).toHaveLength(50);
+        expect(rows[0].textContent).toMatch(/warning · <b>repeat<\/b>$/);
+        expect(rows[1].textContent).toBe(rows[0].textContent);
+        expect(rows[2].textContent).toMatch(/info · 49$/);
+        expect(rows[49].textContent).toMatch(/info · 2$/);
+        expect(list.querySelector('b')).toBeNull();
+    });
+
+    it('replaces the card, filters errors and never records a recall', () => {
+        const { showMessage, showMessages, showPanelCard, list } = panel();
+        showMessages();
+        expect(list.textContent).toContain('No messages recorded');
+        showMessage('failure', 'error');
+        showMessage('fine', 'success');
+        showMessages(50, true);
+        expect(list.textContent).toContain('failure');
+        expect(list.textContent).not.toContain('fine');
+        showMessages(1);
+        expect(list.querySelectorAll('p')).toHaveLength(1);
+        expect(list.textContent).toContain('fine');
+        showPanelCard('Other', document.createElement('div'));
+        expect(list.children).toHaveLength(1);
+        expect(list.textContent).not.toContain('fine');
+    });
+
+    it('keeps the card out of chat turns and preserves the streaming recipient and controls', () => {
+        const { showMessages, list, appendStreamChunkToRecipient, getShownChatTurns, laiGetRecipient } = panel();
+        list.innerHTML = '<div class="lai-chat-history lai-ai-input"><button>Copy</button><div class="lai-input-text" id="laiActiveAiInput"></div></div>';
+        const recipient = list.querySelector('#laiActiveAiInput');
+        const copy = list.querySelector('button');
+        appendStreamChunkToRecipient(recipient, { contentDelta: 'one' });
+        showMessages();
+        expect(laiGetRecipient()).toBe(recipient);
+        expect(getShownChatTurns(list, recipient.parentElement)).toEqual([]);
+        list.querySelector('.lai-panel-card button').click();
+        appendStreamChunkToRecipient(laiGetRecipient(), { contentDelta: ' two' });
+        expect(list.children).toHaveLength(1);
+        expect(list.querySelector('button')).toBe(copy);
+        expect(list.querySelector('#laiActiveAiInput')).toBe(recipient);
+        expect(recipient.textContent).toBe('one two');
+    });
+});

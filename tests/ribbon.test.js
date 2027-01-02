@@ -1117,3 +1117,14 @@ describe('Ollama Cloud mark', () => {
         expect(mark.hidden).toBe(false);
     });
 });
+
+it('opens all messages from the ribbon without replaying the pop-up', () => {
+    const showMessages = vi.fn();
+    const handler = new Function('showMessages',
+        ribbonCode.match(/function showLastErrorMessage\([\s\S]*?\n}/)[0] + '; return showLastErrorMessage;'
+    )(showMessages);
+    const button = document.createElement('button');
+    button.addEventListener('click', handler);
+    button.click();
+    expect(showMessages).toHaveBeenCalledExactlyOnceWith();
+});

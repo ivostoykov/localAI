@@ -716,7 +716,7 @@ function userCmdItemBtnClicked(e) {
 
 function showLastErrorMessage(e) {
     e.stopPropagation();
-    showMessage(lastRegisteredErrorMessage.toReversed().slice(0, 5), 'error');
+    showMessages();
 }
 
 async function modelLabelClicked(e) {

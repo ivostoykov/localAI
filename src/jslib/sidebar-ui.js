@@ -1,15 +1,16 @@
 var aiUserCommands = [];
 var userCmdItemBtns = { 'edit': null, 'execute': null, 'paste': null, 'delete': null };
 var userScrolled = false;
-var lastRegisteredErrorMessage = [];
-lastRegisteredErrorMessage.lastLength = 0;
+var sidebarMessages = [];
 var userPredefinedCmd = [
   { "commandName": "add", "commandDescription": "Create a new predefined prompt" },
   { "commandName": "edit(command_name)", "commandDescription": "Edit the command corresponding to name, provided in the brackets" },
-  { "commandName": "error", "commandDescription": "Show last error" },
+  { "commandName": "error", "commandDescription": "Show all retained errors" },
+  { "commandName": "lastError", "commandDescription": "Alias for /error" },
+  { "commandName": "showMessages", "commandDescription": "Show recent messages (up to 50). Add a number to show fewer." },
   { "commandName": "dump", "commandDescription": "Write the last raw model response to the console" },
   { "commandName": "model", "commandDescription": "Show model info" },
-  { "commandName": "lastMessage", "commandDescription": "Show last message" },
+  { "commandName": "lastMessage", "commandDescription": "Show the latest sidebar message" },
   { "commandName": "list", "commandDescription": "Show all defined commands" },
   { "commandName": "tools", "commandDescription": "Switch tools on (temporary)" },
   { "commandName": "notools", "commandDescription": "Switch tools off (temporary)" },
@@ -78,8 +79,16 @@ function laiSetImg(el) {
 function showMessage(messagesToShow, type, timeout) {
   if (!messagesToShow) { return; }
   if (!Array.isArray(messagesToShow)) { messagesToShow = [messagesToShow]; }
-  messagesToShow = [...new Set(messagesToShow)];
   if (messagesToShow.length < 1) { return; }
+  const types = ['success', 'error', 'info', 'warning'];
+  type = types.find(el => el === type) || 'info';
+  for (const message of messagesToShow) {
+    const text = String(message);
+    sidebarMessages.push({ time: new Date(), type, text });
+    if (sidebarMessages.length > 50) sidebarMessages.shift();
+    if (type === 'error') console.error(text);
+  }
+  messagesToShow = [...new Set(messagesToShow)];
   const shadowRoot = getShadowRoot();
   if (!shadowRoot) { return; }
   const sideBar = getSideBar();
@@ -99,52 +108,29 @@ function showMessage(messagesToShow, type, timeout) {
     }, 0);
   }
   let msg = shadowRoot.querySelector('#feedbackMessage');
-  let msgHistory = JSON.parse(msg?.dataset?.history ?? "[]");
-  if (msgHistory && !Array.isArray(msgHistory)) { msgHistory = [msgHistory]; }
+  if (type === 'warning' || type === 'error') {
+    shadowRoot.querySelector('#errorMsgBtn')?.classList.remove('invisible');
+  }
   let oldTimerId = msg.getAttribute('data-timerId');
   if (oldTimerId) {
     clearTimeout(parseInt(oldTimerId, 10));
   }
 
-  const types = ['success', 'error', 'info', 'warning'];
-  type = types.find(el => el === type) || 'info';
   if(!timeout){  timeout = type === 'error' ? 7500 : 3000;  }
 
   for (let i = 0; i < messagesToShow.length; i++) {
     const msgText = document.createElement('p');
     msgText.textContent = messagesToShow[i];
-    msgHistory.push(`${type}: ${messagesToShow[i]}`);
     msg.appendChild(msgText);
   }
-
-  msgHistory = [...new Set(msgHistory)];
-  msg.dataset.history = JSON.stringify(msgHistory);
 
   msg.classList.remove('success', 'error', 'info', 'warning');
   msg.classList.add('feedback-message-active', type || 'info');
   const timerId = setTimeout(() => {
-    if (type === 'error') {
-      lastRegisteredErrorMessage = Array.from(msg.children).map(el => el.textContent);
-    }
-    handleErrorButton();
     msg.replaceChildren();
     msg.classList.remove('feedback-message-active');
   }, timeout);
   if (timerId) {
     msg.setAttribute('data-timerId', timerId);
   }
-}
-
-function handleErrorButton() {
-  if (lastRegisteredErrorMessage.length === lastRegisteredErrorMessage.lastLength) { return; }
-  const shadowRoot = getShadowRoot();
-  const errorBtn = shadowRoot.querySelector('#errorMsgBtn');
-  if (!errorBtn) { return; }
-  if (lastRegisteredErrorMessage.length > 0) {
-    errorBtn.classList.remove('invisible');
-  } else {
-    errorBtn.classList.add('invisible');
-  }
-
-  lastRegisteredErrorMessage.lastLength = lastRegisteredErrorMessage.length;
 }
