@@ -935,7 +935,7 @@ function formatMcpToolContextWarning(toolCount = 0, bytes = 0, contextSize = 0) 
     const size = parsePositiveInteger(contextSize);
     if (!size) { return ''; }
     const tokens = Math.ceil((Number(bytes) || 0) / 4);
-    if (tokens / size < MCP_CONTEXT_WARNING_RATIO) { return ''; }
+    if (tokens / size <= MCP_CONTEXT_WARNING_RATIO) { return ''; }
     const count = Math.max(0, Math.floor(Number(toolCount) || 0));
     const singular = count === 1;
     return `MCP: ${count} ticked ${singular ? 'tool uses' : 'tools use'} about ${tokens.toLocaleString('en-GB')} tokens, ${Math.round(tokens / size * 100)}% of this model's context. ${singular ? 'It is still sent.' : 'All of them are still sent.'} Untick tools you do not need to leave more room for the conversation.`;

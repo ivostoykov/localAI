@@ -293,6 +293,35 @@ return { refreshMcpServersControl, setMcpSidebarServerActive, mcpServersBtnClick
         await vi.waitFor(() => expect(rows()[0].querySelector('input').checked).toBe(false));
     });
 
+    it('keeps the switch state of another conversation when a pending click resolves', async () => {
+        let activeId = 'A';
+        getActiveSessionId.mockImplementation(async () => activeId);
+        const pending = deferred();
+        const states = { A: true, B: true };
+        sendMessage.mockImplementation(message => {
+            if (message.action === 'mcpSessionList') {
+                return { servers: [{ id: 'a', name: 'A', active: states[message.sessionId] === true, tools: 1, bytes: 10 }] };
+            }
+            if (message.action === 'mcpSessionSet') {
+                return pending.promise;
+            }
+            return {};
+        });
+        await api.refreshMcpServersControl();
+        expect(rows()[0].querySelector('input').checked).toBe(true);
+        const box = rows()[0].querySelector('input');
+        box.checked = false;
+        box.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+        expect(rows()[0].querySelector('input').checked).toBe(false);
+        activeId = 'B';
+        await api.refreshMcpServersControl();
+        expect(sendMessage).toHaveBeenCalledWith({ action: 'mcpSessionList', sessionId: 'B' });
+        expect(rows()[0].querySelector('input').checked).toBe(true);
+        pending.resolve({ servers: [{ id: 'a', name: 'A', active: false, tools: 1, bytes: 10 }] });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(rows()[0].querySelector('input').checked).toBe(true);
+    });
+
     it('refreshes on active session changes, visibility return and window focus', () => {
         const listeners = {};
         const storageListeners = [];

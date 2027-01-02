@@ -588,14 +588,15 @@ describe('background.js', () => {
         });
 
         it('handles one tool', () => {
-            expect(formatMcpToolContextWarning(1, 5200, 5200)).toBe(
-                "MCP: 1 ticked tool uses about 1,300 tokens, 25% of this model's context. It is still sent. Untick tools you do not need to leave more room for the conversation."
+            expect(formatMcpToolContextWarning(1, 5200, 5000)).toBe(
+                "MCP: 1 ticked tool uses about 1,300 tokens, 26% of this model's context. It is still sent. Untick tools you do not need to leave more room for the conversation."
             );
         });
 
-        it('warns at and above a quarter of the context and stays quiet below or when unknown', () => {
+        it('warns only above a quarter of the context and stays quiet at or below it or when unknown', () => {
             expect(formatMcpToolContextWarning(2, 396, 400)).toBe('');
-            expect(formatMcpToolContextWarning(2, 400, 400)).toContain('25%');
+            expect(formatMcpToolContextWarning(2, 400, 400)).toBe('');
+            expect(formatMcpToolContextWarning(2, 420, 400)).toContain('26%');
             expect(formatMcpToolContextWarning(2, 800, 400)).toContain('50%');
             expect(formatMcpToolContextWarning(2, 800, 0)).toBe('');
             expect(formatMcpToolContextWarning(2, 800, 'unknown')).toBe('');

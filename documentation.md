@@ -512,7 +512,7 @@ When a connected server has no ticked tools, Options shows: **Connected. Tick at
 
 Per server and in total, Options shows how many tools are ticked, their combined definition size in kB and a rough token estimate (four characters per token). Only connected servers with the default ticked count in the total.
 
-When the offered tools use a quarter or more of the model's context, a warning appears once in that conversation. It states how many tools are offered, their estimated tokens and their share of the context. All ticked tools are still sent. No warning appears when the context size is unknown.
+When the offered tools use more than a quarter of the model's context, a warning appears once in that conversation. It states how many tools are offered, their estimated tokens and their share of the context. All ticked tools are still sent. No warning appears when the context size is unknown.
 
 When a server has more than 10 tools, a filter field appears for its list. Typing filters by name, title and description.
 

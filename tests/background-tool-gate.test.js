@@ -884,7 +884,7 @@ describe('MCP request boundaries', () => {
         expect(env.sentBodies[0].tools?.some(t => env.round.has(t.function.name))).toBeFalsy();
         expect(env.deps.modelCanUseTools).toHaveBeenCalledOnce();
     });
-    it('warns once when offered tools reach a quarter of the model context and still sends them', async () => {
+    it('warns once when offered tools use more than a quarter of the model context and still sends them', async () => {
         const env = environment([toolsReply(call('mcp_crm_find')), finalReply]);
         env.round.definitions[0].function.description = 'x'.repeat(4200);
         env.deps.getModelInfo.mockResolvedValue({ contextWindow: 4096 });

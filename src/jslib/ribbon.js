@@ -1455,6 +1455,7 @@ async function refreshMcpServersControl(options = {}) {
     }
     const servers = (Array.isArray(reply?.servers) ? reply.servers : []).map(server => ({ ...server }));
     for (const pending of mcpSidebarPendingMutations) {
+        if (pending.sessionId !== sessionId) { continue; }
         const match = servers.find(server => server.id === pending.id);
         if (match) { match.active = pending.active; }
     }
@@ -1484,7 +1485,7 @@ function setMcpSidebarServerActive(id, active) {
         return Promise.resolve();
     }
     const clickedSessionId = mcpSidebarSessionId;
-    const mutation = { id, active: active === true };
+    const mutation = { id, active: active === true, sessionId: clickedSessionId };
     mcpSidebarPendingMutations.push(mutation);
     server.active = mutation.active;
     renderMcpServersMenu(shadowRoot, menu, button, mcpSidebarServers);
@@ -1505,6 +1506,7 @@ function setMcpSidebarServerActive(id, active) {
                 reportMcpSidebarError('Could not update the MCP server for this conversation.', undefined, true);
                 return;
             }
+            mutation.sessionId = sessionId;
             mcpSidebarSessionId = sessionId;
         }
         let reply;
@@ -1526,6 +1528,7 @@ function setMcpSidebarServerActive(id, active) {
         if (Array.isArray(reply?.servers)) {
             const updated = reply.servers.map(entry => ({ ...entry }));
             for (const pending of mcpSidebarPendingMutations) {
+                if (pending.sessionId !== sessionId) { continue; }
                 const match = updated.find(entry => entry.id === pending.id);
                 if (match) { match.active = pending.active; }
             }
