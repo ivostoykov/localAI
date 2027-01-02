@@ -3,6 +3,7 @@ var userCmdItemBtns = { 'edit': null, 'execute': null, 'paste': null, 'delete': 
 var userScrolled = false;
 var sidebarMessages = [];
 var userPredefinedCmd = [
+  { "commandName": "usage", "commandDescription": "Show cloud usage and token counts for the last reply" },
   { "commandName": "add", "commandDescription": "Create a new predefined prompt" },
   { "commandName": "edit(command_name)", "commandDescription": "Edit the command corresponding to name, provided in the brackets" },
   { "commandName": "error", "commandDescription": "Show all retained errors" },

@@ -180,11 +180,11 @@ describe('context size handling (#249)', () => {
                 canUseTools: true,
                 fetchResponses: [
                     { ok: true, status: 200 },
-                    { ok: false, status: 400, body: { error: overflowError } },
+                    { ok: false, status: 400, body: { error: overflowError, eval_count: 600 } },
                     { ok: true, status: 200 }
                 ],
                 replies: [
-                    { message: { role: 'assistant', content: '', tool_calls: [{ type: 'function', function: { name: 'browse_url', arguments: { url: 'https://a.example/' } } }] } },
+                    { eval_count: 4, message: { role: 'assistant', content: '', tool_calls: [{ type: 'function', function: { name: 'browse_url', arguments: { url: 'https://a.example/' } } }] } },
                     { message: { role: 'assistant', content: 'Final' }, prompt_eval_count: 100, eval_count: 20 }
                 ]
             });
@@ -198,7 +198,7 @@ describe('context size handling (#249)', () => {
             expect(env.sentBodies[2]).not.toHaveProperty('truncate');
             expect(env.deps.resolveToolCalls).toHaveBeenCalledTimes(1);
             expect(env.deps.showUIMessage).toHaveBeenCalledExactlyOnceWith(overflowWarning, 'warning', sender.tab);
-            expect(env.deps.handleStreamEnd).toHaveBeenCalled();
+            expect(env.deps.handleStreamEnd.mock.calls[0].at(-1)).toEqual({ input: null, output: 24 });
         });
 
         it('keeps truncate false on every successful tool round', async () => {
@@ -313,6 +313,8 @@ describe('context size handling (#249)', () => {
 
             await env.run({ options: { num_ctx: 1000 } });
 
+            expect(env.deps.handleStreamEnd.mock.calls[0].at(-1)).toEqual({ input: 1100, output: 40 });
+            expect(JSON.stringify(env.sentBodies)).not.toContain('replyTokens');
             expect(env.deps.showUIMessage).toHaveBeenCalledExactlyOnceWith(
                 expect.stringContaining('uses 920 of 1,000 context tokens'), 'warning', sender.tab);
         });

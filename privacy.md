@@ -1,6 +1,6 @@
 # Privacy Policy for Local AI helper
 
-Effective date: 28 December 2026
+Effective date: 2 January 2027
 
 This policy covers the Local AI helper browser extension (localAI) for Chrome, Firefox and browsers based on them.
 
@@ -20,6 +20,7 @@ This policy covers the Local AI helper browser extension (localAI) for Chrome, F
 - custom prompts, skills and scripts
 - the script run log: up to 1,000 entries for up to 90 days, with the site, time, script name, decision, outcome and up to 1 KiB of parameters, but not the results
 - the optional Ollama Cloud API key, kept unencrypted in the extension’s IndexedDB database `LocalAIKeys`. It is never synced or exported. **Remove key** deletes this browser’s copy.
+- the latest cloud balance, server address and check time in browser session storage
 - cached model lists and small interface preferences
 - MCP server entries, bearer tokens, OAuth access and refresh tokens, token expiry, granted and requested permissions, issuer, client ID, session identifiers, cached tool catalogues, selected tools, approval permissions and per-conversation server switches in the extension-local IndexedDB database `LocalAIMcp`, kept unencrypted and not synced
 
@@ -34,6 +35,7 @@ The extension does not encrypt the data it stores. Anyone with access to your br
 | You send a prompt | The prompt, the conversation, your instructions, and page content, attachments, skills or results used with it | The AI endpoint you configure |
 | Session titles, memory and optional decision requests | The text needed for that request | The AI endpoint, or the separate endpoint you configure for that feature |
 | You connect directly to Ollama Cloud | The API key with requests to `https://ollama.com`, including connection checks and model lookups. Chat sends the prompt data listed above. Session titles and optional decision requests send the text they need when configured to use this endpoint. | Ollama Cloud |
+| The sidebar starts with a cloud model, you select one or a reply finishes with one selected | A balance request at most once a minute across all tabs. It contains no prompts or page content. Direct requests include your Ollama Cloud API key. | Your configured Ollama server or Ollama Cloud directly |
 | You choose a cloud model through a local Ollama | The same data as for a prompt | Ollama Cloud, through your Ollama |
 | You open the model list in the sidebar or refresh the models in Options | A request for the public list of cloud models, without prompts or page content | ollama.com |
 | The model searches the web and you allow it | The search query | The search provider you choose |

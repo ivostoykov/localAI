@@ -552,6 +552,7 @@ local-ai *,
 } */
 
 .statusbar {
+    container-type: inline-size;
     background-color: #ddd;
     font-size: .8em;
     overflow: hidden;
@@ -569,9 +570,38 @@ local-ai *,
 
 .statusbar .notification {
     position: relative;
-    width: 80%;
-    display: inline-block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     flex: 1;
+}
+
+#laiUsage {
+    flex: none;
+    background: transparent;
+    border: 0;
+    color: #222;
+    cursor: pointer;
+    font: inherit;
+    padding: 2px 6px;
+}
+
+#laiUsage span + span::before {
+    content: ' · ';
+    color: #222;
+}
+
+#laiUsage .usage-amber { color: #784300; }
+#laiUsage .usage-red { color: #a00000; }
+
+.lai-usage-details {
+    white-space: pre-line;
+    width: 100%;
+}
+
+@container (max-width: 340px) {
+    #laiUsage .usage-tokens { display: none; }
+    #laiUsage:has(.usage-tokens:only-child)::after { content: 'Usage'; }
 }
 
 .statusbar .mic-container {

@@ -97,6 +97,7 @@ const cloudKey = (() => {
             transaction.onabort = () => reject(new Error('The API key could not be saved.'));
             transaction.objectStore(storeName).put({ origin: providerOrigin, key });
         });
+        await chrome.storage?.session?.remove?.(['usageResult', 'usageTicket']);
     }
 
     async function remove() {
@@ -108,6 +109,7 @@ const cloudKey = (() => {
             transaction.onabort = () => reject(new Error('The API key could not be removed.'));
             transaction.objectStore(storeName).delete(providerOrigin);
         });
+        await chrome.storage?.session?.remove?.(['usageResult', 'usageTicket']);
     }
 
     async function request(url, init = {}) {

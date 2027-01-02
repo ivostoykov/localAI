@@ -129,7 +129,7 @@ describe('lai-main.js', () => {
                 configurable: true,
                 value: callback => frames.push(callback)
             });
-            sidebar.innerHTML = '<div id="feedbackMessage"></div><textarea id="laiUserInput"></textarea>' +
+            sidebar.innerHTML = '<button id="laiUsage"></button><div id="feedbackMessage"></div><textarea id="laiUserInput"></textarea>' +
                 '<div class="lai-user-area"></div><div class="lai-resize-handle"></div>' +
                 '<div id="laiChatMessageList"><span></span></div>';
             chatList = sidebar.querySelector('#laiChatMessageList');
@@ -156,7 +156,7 @@ describe('lai-main.js', () => {
                 getShadowRoot: () => sidebar,
                 getRibbon: () => sidebar,
                 getLineNumber: () => 'test:1',
-                chrome: { runtime: { id: 'test', getURL: path => path, sendMessage } },
+                chrome: { runtime: { id: 'test', getURL: path => path, sendMessage }, storage: { onChanged: { addListener: vi.fn() } } },
                 checkExtensionState: () => true,
                 ResizeObserver: class {
                     constructor(callback) { onResize = callback; }
@@ -457,6 +457,18 @@ describe('lai-main.js', () => {
             await expect(messageProcessor({ action, requestId: 'other' }, {})).resolves.toEqual({ requestId: null });
             await expect(messageProcessor({ action }, {})).resolves.toEqual({ requestId: null });
             expect(document.body.innerHTML).toBe(before);
+        });
+
+        it('updates usage on completion and keeps it through aborted and failed replies', async () => {
+            document.body.innerHTML = '<div class="lai-ai-input"><span class="lai-input-text" id="laiActiveAiInput"></span></div><textarea id="laiUserInput"></textarea><button id="laiAbort"></button><button id="laiUsage"></button>';
+            document.body.classList.add('active');
+            global.getSideBar = vi.fn(() => document.body);
+            for (const action of ['streamEnd', 'streamAbort', 'streamError']) {
+                setActiveStreamRequestId('own');
+                await messageProcessor({ action, requestId: 'own', replyTokens: action === 'streamEnd' ? { input: 21 } : null,
+                    response: JSON.stringify({ message: { content: '' } }) });
+                expect(document.querySelector('#laiUsage').textContent).toBe('↑21');
+            }
         });
 
         it.each(['streamEnd', 'streamAbort', 'streamError'])('acknowledges and clears its own %s terminal message', async (action) => {
@@ -3228,5 +3240,70 @@ describe('sidebar messages (#257)', () => {
         expect(list.querySelector('button')).toBe(copy);
         expect(list.querySelector('#laiActiveAiInput')).toBe(recipient);
         expect(recipient.textContent).toBe('one two');
+    });
+});
+
+describe('usage display (#258)', () => {
+    async function setup(result = { cloud: false }, tokens = null) {
+        const { document, Event } = new JSDOM(`<body>
+            <div class="statusbar"><div class="notification"></div><button id="laiUsage" hidden></button></div>
+            <div id="laiChatMessageList"></div></body>`).window;
+        const sendMessage = vi.fn(async () => result);
+        const chrome = { runtime: { sendMessage }, storage: { onChanged: { addListener: vi.fn() } } };
+        const button = document.querySelector('button');
+        const api = new Function('document', 'getShadowRoot', 'getSideBar', 'chrome', 'storageOptionKey', 'tokens',
+            laiMainCode + '\nlastReplyTokens = tokens; return { initUsage, updateStatusBar, showUsage, getShownChatTurns };'
+        )(document, () => document, () => document.body, chrome, 'laiOptions', tokens);
+        api.initUsage(button);
+        await Promise.resolve();
+        return { ...api, button, document, Event, sendMessage, list: document.querySelector('#laiChatMessageList'),
+            changed: chrome.storage.onChanged.addListener.mock.calls[0][0] };
+    }
+
+    it('shows exact counts in an unsaved card and keeps figures across status updates', async () => {
+        const { button, list, getShownChatTurns, updateStatusBar, document, Event } =
+            await setup(undefined, { input: 5101, output: 430 });
+        updateStatusBar('Working');
+        expect(button.textContent).toBe('↑5.1k ↓430');
+        expect(button.getAttribute('aria-label')).toContain('5,101 input tokens');
+        expect(document.querySelector('.notification').textContent).toBe('Working');
+        button.click();
+        expect(list.textContent).toContain('430 output tokens');
+        expect(getShownChatTurns(list)).toEqual([]);
+        document.dispatchEvent(new Event('laiActiveSessionChanged'));
+        expect(button.hidden).toBe(true);
+        expect(list.textContent).toContain('No reply yet.');
+    });
+
+    it('colours each unrounded limit separately and follows other tabs and model changes', async () => {
+        const now = Date.now();
+        const balance = { limits: [{ label: 'Session', used: 79.9, resetsAt: now }, { label: 'Weekly', used: 95 }], readAt: now };
+        const { button, changed, list, sendMessage } = await setup({ cloud: true, address: 'a', balance }, { output: 120000 });
+        expect(button.children[0].textContent).toBe('S 80%');
+        expect(button.children[0].className).toBe('');
+        expect(button.children[1].className).toBe('usage-red');
+        expect(button.children[2].textContent).toBe('↓120k');
+        button.click();
+        expect(list.textContent).toContain('resets ' + new Date(now).toLocaleString());
+        changed({ usageResult: { newValue: { address: 'a', balance: null } } }, 'session');
+        expect(button.textContent).toBe('↓120k');
+        expect(list.textContent).toContain('Usage is not available.');
+        sendMessage.mockResolvedValue({ cloud: false });
+        changed({ laiOptions: { newValue: { aiModel: 'local' } } }, 'sync');
+        await Promise.resolve();
+        expect(sendMessage).toHaveBeenCalledTimes(2);
+        expect(list.textContent).not.toContain('Usage is not available.');
+    });
+
+    it.each([[20, 'usage-amber'], [5, 'usage-red'], [0, '']])('shows amounts with %i left', async (left, style) => {
+        const now = Date.now();
+        const balance = { limits: [], left, allowance: 100, credit: 25, endsAt: now, readAt: now };
+        const { button, list } = await setup({ cloud: true, balance }, { input: 1200000 });
+        expect(button.firstChild.className).toBe(style);
+        expect(button.firstChild.textContent).toBe(left ? '$' + left.toFixed(2) + ' left' : '$25.00 credit');
+        expect(button.lastChild.textContent).toBe('↑1.2M');
+        button.click();
+        expect(list.textContent).toContain('Period ends ' + new Date(now).toLocaleString());
+        expect(list.textContent).toContain('Balance read ');
     });
 });

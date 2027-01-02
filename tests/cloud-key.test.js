@@ -62,6 +62,16 @@ describe('cloud-key.js', () => {
     });
 
     describe('key storage', () => {
+        it('invalidates cached and pending balances on save and removal without lifting the rate limit', async () => {
+            const remove = vi.fn();
+            const keys = loadCloudKey(fetchMock, { chrome: { storage: { session: { remove } } } });
+            await keys.save(FAKE_KEY);
+            await keys.request('https://ollama.com/api/balance');
+            expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer ' + FAKE_KEY);
+            await keys.remove();
+            expect(remove.mock.calls).toEqual([[['usageResult', 'usageTicket']], [['usageResult', 'usageTicket']]]);
+        });
+
         it('saves a trimmed key, reports it and removes it', async () => {
             await cloudKey.save(`  ${FAKE_KEY}  `);
 
