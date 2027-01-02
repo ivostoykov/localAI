@@ -201,7 +201,7 @@ return installSidebarListeners;`
         );
 
         installListeners();
-        expect(storageListeners).toHaveLength(4);
+        expect(storageListeners).toHaveLength(5);
         expect(storageListeners).toContain(onComposerSkillsChanged);
         expect(loadComposerSkills).toHaveBeenCalledOnce();
         expect(renderSessionNameLabel).toHaveBeenCalledOnce();

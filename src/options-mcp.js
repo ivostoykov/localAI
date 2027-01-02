@@ -9,7 +9,6 @@ function attachOptionsMcp() {
     const status = field('mcpStatus');
     const saveStatus = field('mcpSaveStatus');
     const totalSummary = field('mcpTotalSummary');
-    const totalWarning = field('mcpTotalWarning');
     const template = field('mcpServerRow');
     const nameInput = field('mcpName');
     const urlInput = field('mcpUrl');
@@ -24,7 +23,6 @@ function attachOptionsMcp() {
     const cancelEditButton = field('mcpCancelEdit');
     const formTitle = field('mcpFormTitle');
     const formControls = [nameInput, urlInput, authSelect, tokenInput, scopesInput, omitOrigin, cancelEditButton, saveButton];
-    const SIZE_WARNING_BYTES = 16 * 1024;
     let servers = [];
     let editingId = null;
     let saving = false;
@@ -243,18 +241,13 @@ function attachOptionsMcp() {
         const stats = serverStats(server);
         row.querySelector('.mcp-server-summary').textContent =
             `${stats.count} of ${stats.total} tools ticked · ${formatKb(stats.bytes)} · ${formatTokens(stats.bytes)}`;
-        const warning = row.querySelector('.mcp-server-warning');
-        warning.hidden = stats.bytes <= SIZE_WARNING_BYTES;
-        warning.textContent = warning.hidden ? '' : 'Warning: this server’s ticked tool definitions exceed 16 kB.';
     }
 
     function updateTotalSummary() {
-        const connected = servers.filter(server => server.status === 'connected');
+        const connected = servers.filter(server => server.status === 'connected' && server.default !== false);
         const bytes = connected.reduce((sum, server) => sum + serverStats(server).bytes, 0);
         const count = connected.reduce((sum, server) => sum + serverStats(server).count, 0);
         totalSummary.textContent = `Total: ${count} tools ticked · ${formatKb(bytes)} · ${formatTokens(bytes)}`;
-        totalWarning.hidden = bytes <= SIZE_WARNING_BYTES;
-        totalWarning.textContent = totalWarning.hidden ? '' : 'Warning: the offered tool definitions exceed 16 kB.';
     }
 
     function actionButton(label, disabled, handler) {
@@ -392,6 +385,8 @@ function attachOptionsMcp() {
                 if (tool) { tool.enabled = mutation.enabled; }
             } else if (mutation.kind === 'permission') {
                 server.permission = mutation.permission;
+            } else if (mutation.kind === 'default') {
+                server.default = mutation.enabled;
             }
         }
         return server;
@@ -399,7 +394,7 @@ function attachOptionsMcp() {
 
     function hasLaterMutationFor(list, mutation) {
         return list.some(entry => entry !== mutation && entry.kind === mutation.kind &&
-            (entry.kind === 'permission' || entry.name === mutation.name));
+            (entry.kind !== 'tool' || entry.name === mutation.name));
     }
 
     function revertMutation(server, mutation) {
@@ -408,6 +403,8 @@ function attachOptionsMcp() {
             if (tool) { tool.enabled = mutation.previousEnabled; }
         } else if (mutation.kind === 'permission') {
             server.permission = mutation.previousPermission;
+        } else if (mutation.kind === 'default') {
+            server.default = mutation.previousEnabled;
         }
     }
 
@@ -425,7 +422,9 @@ function attachOptionsMcp() {
         }
         const payload = mutation.kind === 'tool'
             ? { action: 'mcpSetTool', id, name: mutation.name, enabled: mutation.enabled }
-            : { action: 'mcpSetPermission', id, permission: mutation.permission };
+            : mutation.kind === 'default'
+                ? { action: 'mcpSetDefault', id, enabled: mutation.enabled }
+                : { action: 'mcpSetPermission', id, permission: mutation.permission };
         const reply = await send(payload);
         const list = pendingMutations.get(id) || [];
         const index = list.indexOf(mutation);
@@ -464,7 +463,7 @@ function attachOptionsMcp() {
                 if (pendingList.length === 0) { pendingMutations.delete(id); }
             }
             markStateChanged();
-            setStatus('The MCP tool selection could not be updated. Reload the Options page and try again.');
+            setStatus('The MCP setting could not be updated. Reload the Options page and try again.');
             render();
             afterStateSettled();
         });
@@ -508,10 +507,12 @@ function attachOptionsMcp() {
         const hintElement = row.querySelector('.mcp-server-hint');
         const signInPending = server.auth === 'oauth' && !server.signedIn &&
             (pendingAction === 'mcpConnect' || server.status === 'connecting');
-        hintElement.hidden = !signInPending;
-        hintElement.textContent = signInPending
+        const needsTools = server.status === 'connected' && serverStats(server).count === 0;
+        const hintText = signInPending
             ? 'Finish signing in in the window that opened. Disconnect cancels the sign-in.'
-            : '';
+            : needsTools ? 'Connected. Tick at least one tool to use this server.' : '';
+        hintElement.hidden = !hintText;
+        hintElement.textContent = hintText;
 
         const errorElement = row.querySelector('.mcp-server-error');
         if (server.error && !['mcpConnect', 'mcpRefresh'].includes(pendingAction)) {
@@ -521,6 +522,22 @@ function attachOptionsMcp() {
             errorElement.hidden = true;
             errorElement.textContent = '';
         }
+
+        const defaultCheckbox = row.querySelector('.mcp-server-default-checkbox');
+        defaultCheckbox.checked = server.default !== false;
+        defaultCheckbox.onchange = () => {
+            const currentServer = servers.find(entry => entry.id === server.id);
+            if (!currentServer) {
+                defaultCheckbox.checked = server.default !== false;
+                return;
+            }
+            const enabled = defaultCheckbox.checked;
+            const previous = currentServer.default !== false;
+            if (enabled === previous) { return; }
+            currentServer.default = enabled;
+            updateTotalSummary();
+            enqueueMutation(server.id, { kind: 'default', enabled, previousEnabled: previous });
+        };
 
         const permissionSelect = row.querySelector('.mcp-permission-select');
         permissionSelect.value = server.permission === 'readonly' ? 'readonly' : 'ask';
